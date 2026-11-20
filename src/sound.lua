@@ -1,83 +1,81 @@
--- src/sound.lua — Alarm-sound catalog, label/key resolution, and playback.
+-- src/sound.lua — Alarm-sound catalog and playback.
 --
--- Extracted from main.lua so the overlay/panel wiring stays focused on UI.
--- Holds the SOUNDS catalog (the single source of truth for which sounds exist),
--- the label<->key helpers, the derived combo-label list, the default-combo index
--- derivation, and the audio.Play wrapper that plays a bundled .ogg on finish.
+-- The SOUNDS catalog is the single source of truth for which sounds exist. The
+-- editor's combo box uses each entry's position as its id (integers are
+-- always unique and safe as PrettyUI entry ids; "" for None might not be).
 
 local M = {}
 
--- Sound options for the add/edit combo: display label -> resource key. The key
--- is the file name in resources/ without extension; RS3 exposes .ogg audio
--- only, and every entry below is bundled as resources/<key>.ogg (oggenc, q4).
+-- Display label -> resource key. The key is the file name in resources/
+-- without extension; RS3 exposes .ogg audio only, and every entry below is
+-- bundled as resources/<key>.ogg (oggenc, q4). "" is None (silent).
 local SOUNDS = {
 	{ label = "None", key = "" },
-	{ label = "Alarm 2", key = "alarm2" },
-	{ label = "Bell", key = "bell" },
+	{ label = "Generic Alarm", key = "alarm2" },
+	{ label = "Reception Bell", key = "bell" },
 	{ label = "Elevator", key = "elevator" },
 	{ label = "Notification 1", key = "notification1" },
 	{ label = "Notification 2", key = "notification2" },
 	{ label = "Notification 3", key = "notification3" },
-	{ label = "Nuclear", key = "nuclear" },
+	{ label = "Nuclear Meltdown", key = "nuclear" },
 	{ label = "Oil Rig", key = "oilrig" },
 }
 M.SOUNDS = SOUNDS
 
--- Derived combo label list, built once from the catalog.
-local SOUND_LABELS = {}
-for _, s in ipairs(SOUNDS) do
-	SOUND_LABELS[#SOUND_LABELS + 1] = s.label
-end
-M.SOUND_LABELS = SOUND_LABELS
-
--- Resolve a combo selection to a resource key. Returns nil for an unknown
--- label (e.g. if the combo's selectedLabel can't be read), so the caller keeps
--- the timer's existing sound instead of guessing an alarm.
-function M.soundKeyForLabel(label)
-	for _, s in ipairs(SOUNDS) do
-		if s.label == label then
-			return s.key
-		end
+-- Entries for a PrettyUI ComboBox: { label, id = catalog index }.
+function M.comboEntries()
+	local entries = {}
+	for i, s in ipairs(SOUNDS) do
+		entries[i] = { label = s.label, id = i }
 	end
-	return nil
+	return entries
 end
 
--- Resolve a resource key back to its combo label, for edit pre-fill.
-function M.soundLabelForKey(key)
-	for _, s in ipairs(SOUNDS) do
+-- Catalog index for a key (1, None, when unknown), and back.
+function M.indexForKey(key)
+	for i, s in ipairs(SOUNDS) do
 		if s.key == key then
-			return s.label
-		end
-	end
-	return "None" -- unknown / empty key shows "None"
-end
-
--- Combo index (1-based) for a sound key; 1 ("None") when the key isn't found.
-function M.defaultComboIndex(key)
-	local label = M.soundLabelForKey(key)
-	for i, l in ipairs(SOUND_LABELS) do
-		if l == label then
 			return i
 		end
 	end
 	return 1
 end
 
--- Play a timer's alarm. Resources are keyed by filename without extension, so
--- resources/oilrig.ogg is Plugin.resources.oilrig; "" (None) has no resource.
-function M.playSound(timer)
-	local resource = Plugin.resources and Plugin.resources[timer.sound]
+function M.keyForIndex(index)
+	local s = SOUNDS[index]
+	return s and s.key or nil
+end
+
+-- Play a sound by key; "" (None) or an unknown key does nothing. Resources are
+-- keyed by filename without extension: resources/oilrig.ogg is
+-- Plugin.resources.oilrig. Play loads the PluginAudioResource on demand and
+-- returns nil if loading fails (PluginResource:Load() only returns a status enum).
+function M.play(key)
+	local resource = key ~= "" and Plugin.resources and Plugin.resources[key]
 	if not resource then
 		return
 	end
-	-- The .ogg resource itself is the PluginAudioResource handed to audio.Play;
-	-- Play loads it on demand and returns nil if loading fails (official docs:
-	-- developer.runescape.com/rs/audio). Note PluginResource:Load() returns only
-	-- a PluginResourceLoadResult status enum, never the loaded resource.
 	local params = audio.SoundPlaybackParams.new()
 	params.audioBus = audio.AudioBus.SFX
-	params.volume = 0.5
-	audio.Play(resource, params)
+	params.volume = 0.5 -- Alt1 played presets at half volume too
+	return audio.Play(resource, params)
+end
+
+local previewing ---@type audio.SoundInstance? the editor's current preview
+
+-- Stop the editor's preview, if one is playing.
+function M.stopPreview()
+	if previewing then
+		pcall(previewing.Stop, previewing) -- a finished instance may be expired
+		previewing = nil
+	end
+end
+
+-- Preview a sound in the editor: stops the previous preview first, so picking
+-- through the list doesn't stack sounds. "" (None) just stops.
+function M.preview(key)
+	M.stopPreview()
+	previewing = M.play(key)
 end
 
 return M

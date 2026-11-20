@@ -31,7 +31,9 @@ local t = T.new("Break", 300)
 eq(t.name, "Break", "new: name")
 eq(t.remaining, 300, "new: remaining = length")
 eq(t.paused, false, "new: not paused")
-eq(T.new(nil, 60).name, "Timer", "new: blank name defaults to Timer")
+eq(T.new(nil, 60).name, "", "new: blank name stays blank")
+eq(T.displayName(T.new(nil, 5400)), "1h 30m", "displayName: blank name shows duration (Alt1)")
+eq(T.displayName(T.new("Herbs", 60)), "Herbs", "displayName: own name")
 
 -- progress: 0 = nothing elapsed, 1 = done
 eq(T.progress(T.new("x", 100)), 0, "progress: fresh timer is 0.0 elapsed")
@@ -88,6 +90,67 @@ eq(T.countdownLabel(3661), "1h 01:01", "countdown 3661")
 eq(T.countdownLabel(90), "01:30", "countdown 90")
 eq(T.countdownLabel(45), "45s", "countdown 45")
 eq(T.countdownLabel(65), "01:05", "countdown 65")
+
+-- input parsing (editor)
+eq(T.parseDuration("1", "30"), 5400, "parseDuration: 1h 30m")
+eq(T.parseDuration("", "5"), 300, "parseDuration: blank hours = 0")
+eq(T.parseDuration(" 2 ", ""), 7200, "parseDuration: trims, blank minutes = 0")
+eq(T.parseDuration("0", "90"), 5400, "parseDuration: minutes over 59 allowed")
+local d, msg = T.parseDuration("0", "0")
+ok_(d == nil and (msg or ""):find("greater than 0"), "parseDuration: zero rejected with Alt1's message")
+d, msg = T.parseDuration("1.5", "x")
+ok_(d == nil and (msg or ""):find("whole numbers"), "parseDuration: non-integers rejected")
+local h, m = T.splitHM(5430)
+eq(h .. ":" .. m, "1:30", "splitHM drops leftover seconds")
+
+-- names
+eq(T.cleanName("  Herb<br> run<col=ff0000> "), "Herb run", "cleanName: strips tags and trims")
+eq(T.cleanName("a < b"), "a  b", "cleanName: strips stray brackets")
+eq(T.cleanName("   "), nil, "cleanName: blank -> nil")
+eq(T.cleanName(nil), nil, "cleanName: nil -> nil")
+
+-- edits (Alt1 keeps elapsed time; restarts if the new length is used up)
+local e = T.new("x", 600)
+T.tick(e, 120) -- 2 min elapsed
+T.applyEdit(e, { name = "y", length = 900, notify = true, sound = "bell" })
+ok_(e.length == 900 and e.remaining == 780, "applyEdit: longer length keeps elapsed time")
+ok_(e.name == "y" and e.notify and e.sound == "bell", "applyEdit: fields")
+T.applyEdit(e, { name = "y", length = 60, notify = false })
+ok_(e.remaining == 60 and e.sound == "bell", "applyEdit: new length already elapsed restarts; nil sound kept")
+local fin = T.new("x", 60)
+T.tick(fin, 61)
+T.applyEdit(fin, { name = "x", length = 60, notify = false })
+eq(fin.remaining, 60, "applyEdit: finished timer restarts on save")
+local pz = T.new("x", 600)
+T.pause(pz)
+T.applyEdit(pz, { name = "x", length = 600, notify = false })
+eq(pz.paused, true, "applyEdit: pause state kept")
+
+-- pulse: per timer, off by default, kept through edits and loads
+eq(T.new("p", 60).pulse, false, "pulse: off for a new timer")
+local pt = T.new("p", 60)
+T.applyEdit(pt, { name = "p", length = 60, pulse = true })
+eq(pt.pulse, true, "pulse: set by an edit")
+eq(T.normalise({ { length = 60, pulse = true } })[1].pulse, true, "pulse: kept when loaded")
+eq(T.normalise({ { length = 60 } })[1].pulse, false, "pulse: missing -> off")
+
+-- reordering
+local a, b, c = T.new("a", 60), T.new("b", 60), T.new("c", 60)
+local list = { a, b, c }
+eq(T.move(list, b, -1), true, "move: up")
+ok_(list[1] == b and list[2] == a and list[3] == c, "move: swapped with the one above")
+eq(T.move(list, b, -1), false, "move: already first")
+eq(T.move(list, c, 1), false, "move: already last")
+eq(T.move(list, a, 1), true, "move: down")
+ok_(list[2] == c and list[3] == a, "move: swapped with the one below")
+eq(T.move(list, T.new("z", 60), 1), false, "move: not in the list")
+
+-- normalise stored data
+local n = T.normalise({ { name = "a", length = 60, remaining = 999 }, "junk", { length = "120" } })
+eq(#n, 2, "normalise: drops non-table entries")
+eq(n[1].remaining, 60, "normalise: remaining clamped to length")
+ok_(n[2].length == 120 and n[2].remaining == 120 and n[2].name == "" and n[2].sound == "", "normalise: defaults")
+eq(#T.normalise(nil), 0, "normalise: nil -> empty")
 
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

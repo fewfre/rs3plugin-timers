@@ -1,196 +1,446 @@
 -- main.lua — Persistent Timers plugin entry point.
 --
--- Boots the always-visible overlay and the management panel, and drives the
--- 50 Hz Event.Logic tick loop that decrements every timer, fires finish events
--- (sound + row flash), and persists state to PersistentDB so that timers
--- survive a client relog or close (on every user action, on shutdown, and
--- every 30 s while a timer is running as a crash fallback).
+-- Wires the modules together, owns the app's actions (every state change goes
+-- through them), and drives the 50 Hz Event.Logic loop that counts timers down
+-- and fires finish events (alarm sound + optional popup).
 --
--- Layout:
---   * src/timers.lua           – pure timer model (create/tick/pause/resume/
---                               restart, countdown formatting, load/save).
---   * src/management_panel.lua – add/edit/delete UI, extracted to keep this
---                               file focused on wiring + the tick loop.
---   * src/timer_ui.lua         – always-visible overlay rows, refresh, the done
---                               style and finish-flash decay.
---   * src/sound.lua            – alarm-sound catalog, label/key resolution, and
---                               the audio.Play wrapper; keyed by filename
---                               without extension in the SOUNDS table.
---   * resources/*.ogg          – bundled alarm sounds.
+-- Layout (pure core vs. client-facing shell, as in Chore Tracker):
+--   * src/timers.lua  – pure timer model: tick/pause/restart, edit rules,
+--                       formatting, input parsing. Tested by spec/timers_spec.lua.
+--   * src/clock.lua   – pure wall-clock tracking: time away, missed ticks.
+--                       Tested by spec/clock_spec.lua.
+--   * src/store.lua   – PersistentDB: timer list (+ save time) and overlay settings.
+--   * src/sound.lua   – alarm-sound catalog and audio.Play.
+--   * src/overlay.lua – always-visible, Alt-draggable PrettyUI panel of timers.
+--   * src/editor.lua  – PrettyUI add/edit window.
+--   * src/ribbon.lua  – the ribbon icon's plugin window (Event.ContentLayerReady).
+--   * src/popup.lua   – the movable "timer finished" popup.
+--   * src/chat_clock.lua – the exact time at load from a chat line (chatAccess).
+--   * src/textfit.lua – cut labels to a pixel width.
 --
--- Model divergence from Alt1Timers (see src/timers.lua header):
---   * Alt1 stored wall-clock epoch ms; the sandbox has no `os` clock, so we
---     store a frozen `remaining` (seconds) and decrement per logic tick.
---   * Alt1's web-only features (OS title-bar text, cursor tooltip) have no RS3
---     equivalent. `notify` becomes a visual flash on the timer row (finished
---     rows also keep a "done" colour); `sound` is an RS3 audio-resource key.
+-- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
+-- requiredDependencies; the client loads it first as the global `prettyui`.
 --
--- ponytail: Event.Logic at 50 Hz is good enough for a countdown. If drift
--- over very long timers matters, switch to Event.Draw's timeDeltaSecs.
+-- Persistence: on every change, when a timer finishes, on shutdown, and every
+-- 30 s while a timer is running (crash fallback).
+--
+-- Time away: timers count down by Event.Logic ticks while logged in. At load,
+-- with the optional chatAccess permission, a chat line's timestamp gives the exact
+-- time (src/chat_clock.lua); the game's minute clock (CLOCK_TIME_DATE_MINUTES,
+-- updated only while the game clock is shown) catches up the rest and any stalls
+-- (src/clock.lua). Catch-up errs late, never early.
 
 local Timers = require("src/timers")
-local ManagementPanel = require("src/management_panel")
+local Clock = require("src/clock")
+local store = require("src/store")
 local sound = require("src/sound")
-local TimerUi = require("src/timer_ui")
+local Overlay = require("src/overlay")
+local Editor = require("src/editor")
+local Ribbon = require("src/ribbon")
+local Popup = require("src/popup")
+local ChatClock = require("src/chat_clock")
 
+local LOGIC_SUB = "persistenttimers"
+local LAYER_SUB = "persistenttimers"
 local LOGIC_HZ = 50
 local DT = 1 / LOGIC_HZ
 local REFRESH_TICKS = 25 -- 500 ms, matching Alt1's update cadence
-local PERSIST_TICKS = 30 * LOGIC_HZ -- crash fallback save while a timer runs
-local MAX_MINUTES = 1440 -- 24h slider ceiling; a longer timer's edit locks the slider
-local FLASH_TICKS = 3 * LOGIC_HZ -- 3 s of finish-flash highlight, decayed per tick
-
-local timers = Timers.load()
-
--- Shared state. `manageState` is handed to the management-panel module so its
--- closures and main.lua's closures all mutate the same table by reference.
--- `overlay` lives here so buildManagePanel (in the child module) reads the
--- resolved layer without needing a separate call-time parameter.
----@class ManageState
----@field manage ui.Panel?
----@field manageOpen boolean
----@field form table
----@field editing any
----@field overlay ui.ComponentCollection?
----@type ManageState
-local manageState = { manage = nil, manageOpen = false, form = {}, editing = nil, overlay = nil }
+local PERSIST_TICKS = 30 * LOGIC_HZ
+local FAST_CLOCK_TICKS = LOGIC_HZ -- read the clock every tick for this long, until it answers
+-- The game clock changes every minute while it is shown; this long without a change
+-- means it is hidden (its variable only updates then), so time away can't be counted.
+local CLOCK_STALE_TICKS = 75 * LOGIC_HZ
 
 ---@class Timer
----@field name string
----@field length integer
----@field remaining number
+---@field name string "" shows the duration instead (Timers.displayName)
+---@field length number seconds
+---@field remaining number seconds
 ---@field paused boolean
----@field notify boolean
----@field sound string
+---@field notify boolean popup when finished
+---@field pulse boolean pulse the row while finished
+---@field sound string resource key, "" for none
 
--- persist() and the overlay/panel modules below are interdependent, so they're
--- defined in dependency order rather than forward-declared.
-local function persist()
-	Timers.save(timers)
+if not prettyui then
+	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
+	return
 end
 
--- Cross-module late binding: the overlay (src/timer_ui.lua) and the management
--- panel (src/management_panel.lua) are mutually dependent — the overlay's edit
--- button needs the panel's openEditForm, the panel needs the overlay's refreshUI.
--- A shared `callbacks` table breaks the cycle: the overlay reads
--- callbacks.openEditForm at click time, by which point main has wired it.
-local callbacks = {}
+local timers = store.loadTimers() ---@type Timer[]
+local clock = Clock.new(store.loadClock())
 
--- The always-visible overlay (rows, refresh, finish-flash) lives in
--- src/timer_ui.lua. It reads the shared manageState so it sees the layer
--- resolved by build().
-local timerUi = TimerUi.create({
-	state       = manageState,
-	timers      = timers,
-	persist     = persist,
-	Timers      = Timers,
-	FLASH_TICKS = FLASH_TICKS,
-	callbacks   = callbacks,
-})
-local refreshUI = timerUi.refreshUI
-
---------------------------------------------------------------- finish --------
-
--- ponytail: the RS3 plugin API exposes no chat-send / OS-notification call
--- (the ChatMessage event is receive-only), so "notify" is a visual row flash.
-local function onFinished(timer)
-	if timer.notify then
-		timerUi.flashFinished(timer)
+-- Timers running at load, before any catch-up: what the chat line reports on.
+local runningAtLoad = {}
+for _, t in ipairs(timers) do
+	if Timers.isRunning(t) then
+		runningAtLoad[#runningAtLoad + 1] = t
 	end
-	sound.playSound(timer)
-	persist() -- save the finished state now rather than at the next 30 s save
 end
 
---------------------------------------------------------------- manage panel ---
+-- The game's wall clock, in minutes since the Unix epoch; nil if not available yet.
+local function clockMinute()
+	local ok, value = pcall(function()
+		return var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value
+	end)
+	return ok and value or nil
+end
 
--- The management panel (add/edit/delete UI) lives in src/management_panel.lua.
--- Pass `manageState` as the shared reference; the module reads
--- `state.overlay` so it sees the layer resolved by build().
-local mgmt = ManagementPanel.create({
-	timers            = timers,
-	persist           = persist,
-	refreshUI         = refreshUI,
-	SOUND_LABELS      = sound.SOUND_LABELS,
-	MAX_MINUTES       = MAX_MINUTES,
-	Timers            = Timers,
-	DEFAULT_SOUND     = Timers.DEFAULT_SOUND, -- default combo key ("" == None)
-	soundKeyForLabel  = sound.soundKeyForLabel,
-	soundLabelForKey  = sound.soundLabelForKey,
-	defaultComboIndex = sound.defaultComboIndex,
-	state             = manageState,
-})
+local app = {
+	Timers = Timers,
+	sound = sound,
+	timers = timers,
+	overlaySettings = store.loadOverlay(),
+	actions = {},
+	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
+}
 
--- Wire the cross-module callback (overlay's edit button -> openEditForm), and
--- the panel builders build() depends on.
-local buildManagePanel = mgmt.buildManagePanel
-local openManagePanel  = mgmt.openManagePanel
-callbacks.openEditForm = mgmt.openEditForm
+-- The plugin build layer every plugin draws on; nil outside the game view.
+function app.layer()
+	return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
+end
 
---------------------------------------------------------------- build + tick --
+-- Callbacks PrettyUI fires (clicks, onChange, onConfirm, drags) run as the PrettyUI
+-- plugin, not as us: there `prettyui` is nil and PersistentDB fails with "missing
+-- local plugin information" (seen in the client). So every callback we hand to
+-- PrettyUI goes through app.defer, which queues it to run at the start of our
+-- next Event.Logic tick (~20 ms), in our own context.
+local deferred = {}
 
-local LOGIC_SUB = "persistenttimers"
-local manageBtn ---@type ui.Button?
+function app.defer(fn)
+	return function(...)
+		deferred[#deferred + 1] = { fn = fn, n = select("#", ...), ... }
+	end
+end
 
--- Called by the client when the plugin is disabled or reloaded (`prl`). Defined
--- before build() so a build error can't leave UI behind without a shutdown.
--- Unsubscribe directly (not via pcall: that aborted the client on self-reload,
--- per UberMouse/rsplugins docs/api-concepts.md), save, and destroy everything we
--- put on the shared plugin build layer so a reload doesn't stack duplicates.
+local function runDeferred()
+	-- One at a time, so an error leaves the rest queued for the next tick.
+	while #deferred > 0 do
+		local job = table.remove(deferred, 1)
+		job.fn(table.unpack(job, 1, job.n))
+	end
+end
+
+local chatClock -- forward: made once countDown exists (below)
+local overlay = Overlay.create(app)
+local editor = Editor.create(app)
+local ribbon = Ribbon.create(app)
+local popup = Popup.create(app)
+local confirmDialog ---@type prettyui.Dialog?
+
+local function persist()
+	store.saveTimers(timers, Clock.saveValue(clock))
+end
+
+local function indexOf(timer)
+	for i, t in ipairs(timers) do
+		if t == timer then
+			return i
+		end
+	end
+end
+
+------------------------------------------------------------------ actions ----
+
+local actions = app.actions
+
+function actions.openEditor(timer)
+	editor.open(timer)
+end
+
+function actions.saveTimer(timer, fields)
+	if timer and indexOf(timer) then
+		Timers.applyEdit(timer, fields)
+	else
+		local t = Timers.new(fields.name, fields.length)
+		t.notify = fields.notify == true
+		t.pulse = fields.pulse == true
+		t.sound = fields.sound or Timers.DEFAULT_SOUND
+		timers[#timers + 1] = t
+	end
+	persist()
+	overlay.invalidate() -- a row may have been added; rebuild on the next tick
+	ribbon.refresh()
+end
+
+function actions.togglePause(timer)
+	if Timers.isPaused(timer) then
+		Timers.resume(timer)
+	else
+		Timers.pause(timer)
+	end
+	persist()
+	overlay.refresh()
+end
+
+function actions.restart(timer)
+	Timers.restart(timer)
+	persist()
+	overlay.refresh()
+	ribbon.refresh()
+end
+
+function actions.deleteTimer(timer)
+	local i = indexOf(timer)
+	if not i then
+		return
+	end
+	table.remove(timers, i)
+	if editor.isEditing(timer) then
+		editor.destroy() -- its Save would otherwise write into a deleted timer
+	end
+	persist()
+	overlay.invalidate()
+	ribbon.refresh()
+end
+
+function actions.confirmDelete(timer)
+	local layer = app.layer()
+	if not layer then
+		return -- nothing to draw on (e.g. a loading screen); the user can retry
+	end
+	if confirmDialog then
+		confirmDialog:Destroy()
+	end
+	confirmDialog = prettyui.Confirm.new(layer, {
+		categoryID = "auto",
+		title = "DELETE TIMER",
+		body = 'Delete "' .. Timers.displayName(timer) .. '"?',
+		confirmLabel = "DELETE",
+		confirmVariant = "negative",
+		-- Runs as PrettyUI (see app.defer); returning nil lets the dialog close itself.
+		onConfirm = function()
+			confirmDialog = nil
+			app.defer(actions.deleteTimer)(timer)
+		end,
+		onCancel = function()
+			confirmDialog = nil
+		end,
+	})
+end
+
+function actions.saveOverlay()
+	store.saveOverlay(app.overlaySettings)
+end
+
+function actions.setOverlayVisible(visible)
+	if app.overlaySettings.visible == visible then
+		return
+	end
+	app.overlaySettings.visible = visible
+	actions.saveOverlay()
+	overlay.invalidate()
+	ribbon.refresh()
+end
+
+-- Move a timer one place up (-1) or down (+1) in the list. Returns true if it moved.
+function actions.moveTimer(timer, delta)
+	if not Timers.move(timers, timer, delta) then
+		return false
+	end
+	persist()
+	overlay.invalidate()
+	return true
+end
+
+-- How long the popup stays, in whole seconds (0 = until closed). Returns false,
+-- changing nothing, for anything else (blank, negative, fractional).
+function actions.setPopupSeconds(value)
+	local seconds = store.popupSeconds(value)
+	if not seconds then
+		return false
+	end
+	app.overlaySettings.popupSeconds = seconds
+	actions.saveOverlay()
+	return true
+end
+
+-- Show a sample finish popup, so it can be dragged into place.
+function actions.showTestPopup()
+	popup.show("Test: drag the title bar to move it")
+end
+
+function actions.resetPopupPosition()
+	app.overlaySettings.popupX, app.overlaySettings.popupY = nil, nil
+	actions.saveOverlay()
+	if popup.isShown() then
+		popup.destroy()
+		actions.showTestPopup()
+	end
+end
+
+function actions.setOverlayHeader(show)
+	app.overlaySettings.showHeader = show == true
+	actions.saveOverlay()
+	overlay.invalidate()
+	ribbon.refresh()
+end
+
+function actions.resetOverlayPosition()
+	local d = store.OVERLAY_DEFAULTS
+	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
+	app.overlaySettings.width = d.width
+	app.overlaySettings.visible = true
+	actions.saveOverlay()
+	overlay.invalidate()
+	ribbon.refresh()
+end
+
+------------------------------------------------------------------- finish ----
+
+-- Timers that finished in the same tick (several at once is likely in the login
+-- catch-up). Each distinct alarm plays once rather than stacking, and the popup is
+-- built once with all their names.
+local function onFinished(list)
+	local played, names, jingle = {}, {}, false
+	for _, timer in ipairs(list) do
+		if not played[timer.sound] then
+			played[timer.sound] = true
+			sound.play(timer.sound)
+		end
+		if timer.notify then
+			-- Alt1 showed an OS notification; our popup is the in-game equivalent. A
+			-- timer without an alarm gets the game's popup jingle instead.
+			names[#names + 1] = Timers.displayName(timer)
+			jingle = jingle or timer.sound == ""
+		end
+	end
+	if #names > 0 then
+		popup.show(names)
+		if jingle then
+			pcall(function()
+				audio.Play(id.Sound.ARCH_INFO_POPUP)
+			end)
+		end
+	end
+	persist()
+	overlay.refresh()
+	ribbon.refresh()
+end
+
+------------------------------------------------------------ lifecycle ----
+
+-- Called by the client on disable or reload (`prl`). Defined before any UI is
+-- built. Unsubscribes directly (not via pcall: that aborted the client on
+-- self-reload, per UberMouse/rsplugins docs/api-concepts.md), saves, and
+-- destroys everything this plugin created.
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
+	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
+	chatClock.shutdown()
 	persist()
-	timerUi.destroyAll()
-	if manageState.manage then
-		manageState.manage:Destroy()
-		manageState.manage = nil
+	actions.saveOverlay()
+	if confirmDialog then
+		confirmDialog:Destroy()
+		confirmDialog = nil
 	end
-	if manageBtn then
-		manageBtn:Destroy()
-		manageBtn = nil
+	editor.destroy()
+	ribbon.destroy()
+	overlay.destroy()
+	popup.destroy()
+end
+
+Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
+
+
+-- Count every timer down by `seconds`, firing finishes (together).
+local function countDown(seconds)
+	local finished = {}
+	for _, t in ipairs(timers) do
+		if Timers.tick(t, seconds) then
+			finished[#finished + 1] = t
+		end
+	end
+	if #finished > 0 then
+		onFinished(finished)
 	end
 end
 
-local function build()
-	local overlay = ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
-	if not overlay then
-		return -- layer unavailable in this context; nothing to draw
+-- Read the game clock and count down whatever it says we missed: the time away
+-- on the first reading, missed ticks after that.
+local lastMinute -- the last clock value read, to notice it changing
+local ticksSinceChange = 0 -- logic ticks since it last changed (or since load)
+
+local function syncClock()
+	local firstReading = clock.wall == nil
+	local minute = clockMinute()
+	if minute ~= lastMinute then
+		lastMinute = minute
+		ticksSinceChange = 0
 	end
-	-- ponytail: the plugin build layer is a component collection at runtime; cast
-	-- so the narrowed type flows into the field and the .new() parent param.
-	---@cast overlay ui.ComponentCollection
-	manageState.overlay = overlay
+	local behind = Clock.observe(clock, minute)
+	if behind > 0 then
+		countDown(behind)
+	end
+	if firstReading and clock.wall then
+		persist() -- anchor the save time to the clock early
+	end
+end
 
-	manageBtn = ui.Button.new(overlay)
-	manageBtn.clickthrough = false
-	manageBtn.stylesheetID = id.StyleSheet.BUTTON_DEFAULT
-	manageBtn.label = "+ Manage"
-	manageBtn:SetPos(0, 0)
-	manageBtn:SetSize(90, 24)
-	manageBtn:Subscribe(ui.Hook.ONCLICK, "persistenttimers_toggle", function()
-		if manageState.manageOpen then
-			manageState.manageOpen = false
-			manageState.editing = nil
-		else
-			openManagePanel()
+-- The exact time from the chat line (src/chat_clock.lua): catch up to it, and
+-- return the line's text, a summary of what happened while away.
+local function onChatTime(seconds)
+	local behind = Clock.observeSeconds(clock, seconds)
+	if behind > 0 then
+		countDown(behind)
+	end
+	persist()
+	overlay.refresh()
+	local away = clock.saved and math.max(0, seconds - clock.saved) or 0
+	local finished = 0
+	for _, t in ipairs(runningAtLoad) do
+		if t.remaining <= 0 then
+			finished = finished + 1
 		end
-		refreshUI()
-	end)
+	end
+	local n = #runningAtLoad
+	return string.format("[Persistent Timers] Away %s: %d timer%s counted down%s.",
+		Timers.initialLabel(away), n, n == 1 and "" or "s",
+		finished > 0 and string.format(", %d finished", finished) or "")
+end
 
-	-- overlay is now resolved in manageState; the module sees it through state
-	buildManagePanel()
-	refreshUI()
+chatClock = ChatClock.create(onChatTime)
+
+-- At load only (the summary is about the time away), and only when something was
+-- running and there's a saved time. Chat access granted mid-session is used from
+-- the next login.
+local function requestChatTime()
+	if #runningAtLoad > 0 and clock.saved then
+		chatClock.request()
+	end
 end
 
 local tickCount = 0
 Event.Logic.Subscribe(LOGIC_SUB, function()
-	for _, t in ipairs(timers) do
-		if Timers.tick(t, DT) then
-			onFinished(t)
+	runDeferred()
+	Clock.advance(clock, DT)
+	countDown(DT)
+	tickCount = tickCount + 1
+	ticksSinceChange = ticksSinceChange + 1
+	local refreshDue = tickCount % REFRESH_TICKS == 0
+	-- Every tick until the first reading lands (so stale times never show), for at
+	-- most a second; then, and after it lands, with the refresh.
+	if refreshDue or (not clock.wall and tickCount <= FAST_CLOCK_TICKS) then
+		local wasUnknown = not clock.wall
+		syncClock()
+		if wasUnknown and clock.wall then
+			overlay.refresh()
+		end
+		-- Warn while the game clock looks hidden, unless chat gives the exact time at
+		-- login instead; clear as soon as it changes again.
+		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not chatClock.available()
+		if stale ~= app.clockStale then
+			app.clockStale = stale
+			overlay.invalidate()
 		end
 	end
-	tickCount = tickCount + 1
-	-- decays finish flashes every tick; redraws on demand or every 500 ms
-	timerUi.onTick(tickCount % REFRESH_TICKS == 0)
+	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
+	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
+		overlay.invalidate()
+	end
+	overlay.onTick(refreshDue)
+	popup.onTick(DT)
+	if refreshDue then
+		ribbon.refresh()
+	end
 	-- User actions and PluginShutdown already save; this only bounds what a
 	-- crash can lose, and skips the write when nothing is counting down.
 	if tickCount % PERSIST_TICKS == 0 and Timers.anyRunning(timers) then
@@ -198,4 +448,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	end
 end)
 
-build()
+syncClock() -- catch up before the overlay first draws (the clock is usually readable at load)
+overlay.build()
+chatClock.devSelfGrant(store)
+requestChatTime()

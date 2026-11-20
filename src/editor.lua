@@ -1,0 +1,221 @@
+-- src/editor.lua — The add/edit timer window (PrettyUI Window).
+--
+-- A titled, draggable PrettyUI Window centred on the plugin build layer. Mirrors
+-- Alt1's TimerEditForm: name, hours + minutes, notify, alarm sound (previewed
+-- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
+-- so each open builds a fresh window and closing destroys it.
+
+local M = {}
+
+local MIN_WIDTH = 340
+-- Built this tall (so no scrollbar shows while the form is laid out), then
+-- shrunk to fit its content.
+local BUILD_HEIGHT = 700
+-- PrettyUI 1.3.0 Window: title bar 32, bottom border 8.
+local TITLE_BAR, BOTTOM_BORDER = 32, 8
+local ERROR_COLOUR = 0xFF6A5AFF
+local NAME_MAX = 24
+-- PrettyUI 1.3.0 layout: window border 8 and flow padding 14 on each side. (No
+-- scrollbar: the window fits its content.)
+local SIDES = 2 * 8 + 2 * 14
+local BUTTON_GAP = 8
+local FLOW_GAP = 8 -- PrettyUI's gap between items on a flow row
+local LABEL_W = 64 -- "Hours" / "Minutes" labels
+
+-- A FancyButton's width, as PrettyUI computes it (Cinzel text + 25 px segments +
+-- end caps); a rough estimate if getSize isn't there.
+local function fancyWidth(label)
+	local getSize = prettyui.FancyButton and prettyui.FancyButton.getSize
+	if getSize then
+		local ok, width = pcall(getSize, label)
+		if ok and type(width) == "number" then
+			return width
+		end
+	end
+	return 50 + math.ceil((#label * 9 + 24) / 25) * 25
+end
+
+-- app fields used:
+--   Timers, sound, layer() -> parent
+--   actions: saveTimer(timer?, fields)  fields = { name, length, notify, pulse, sound? }
+function M.create(app)
+	local Timers = app.Timers
+	local sound = app.sound
+
+	local window ---@type prettyui.Window?
+	local editing = nil -- the timer being edited, nil when adding
+
+	local function destroy()
+		sound.stopPreview()
+		if window then
+			local w = window
+			window = nil
+			editing = nil
+			w:Destroy()
+		end
+	end
+
+	-- Open the editor: `timer` to edit it, nil to add a new one.
+	local function open(timer)
+		destroy()
+		local layer = app.layer()
+		if not layer then
+			return
+		end
+		editing = timer
+
+		-- Wide enough for the two buttons side by side ("Add timer" + "Cancel"
+		-- overflow 340). Sized for the longer label in both modes, so adding and
+		-- editing open the same window.
+		local saveLabel = timer and "Save" or "Add timer"
+		local widest = math.max(fancyWidth("Save"), fancyWidth("Add timer"))
+		local width = math.max(MIN_WIDTH, widest + BUTTON_GAP + fancyWidth("Cancel") + SIDES)
+
+		local w = prettyui.Window.new(layer, {
+			categoryID = "auto",
+			title = timer and "EDIT TIMER" or "ADD TIMER",
+			x = -width // 2,
+			y = -BUILD_HEIGHT // 2,
+			xAnchor = 0.5,
+			yAnchor = 0.5,
+			width = width,
+			height = BUILD_HEIGHT,
+			scrollable = true,
+			destroyOnClose = true,
+			onClose = function()
+				-- The close button (or Close()) destroys the window itself.
+				window = nil
+				editing = nil
+				sound.stopPreview() -- only upvalues and a method call, safe as PrettyUI
+			end,
+		})
+		window = w
+
+		-- 0 shows as a placeholder (greyed, gone once typing starts), not as text to
+		-- delete; a blank field counts as 0 (Timers.parseDuration).
+		local hours, minutes = 0, 0
+		if timer then
+			hours, minutes = Timers.splitHM(timer.length)
+		end
+
+		w:AddText("Name")
+		local nameField = w:AddTextField({
+			text = timer and timer.name or "",
+			placeholder = "Optional - shows the duration if blank",
+			maxLength = NAME_MAX,
+		})
+
+		-- Hours in the left half, minutes in the right: each half is a label and a
+		-- field, laid out in one flow row with PrettyUI's 8 px gaps between items.
+		local inner = width - SIDES
+		local half = (inner - FLOW_GAP) // 2
+		local fieldW = half - LABEL_W - FLOW_GAP
+		w:AddText({ text = "Hours", width = LABEL_W, marginTop = 8 })
+		local hoursField = w:AddTextField({
+			inline = true,
+			width = fieldW,
+			text = hours > 0 and tostring(hours) or "",
+			placeholder = "0",
+			filterMode = ui.InputFieldFilterMode.NUMERIC,
+			maxLength = 4,
+		})
+		w:AddText({ text = "Minutes", inline = true, width = LABEL_W })
+		local minutesField = w:AddTextField({
+			inline = true,
+			width = fieldW,
+			text = minutes > 0 and tostring(minutes) or "",
+			placeholder = "0",
+			filterMode = ui.InputFieldFilterMode.NUMERIC,
+			maxLength = 4,
+		})
+		local errorText = w:AddText({ text = "", colour = ERROR_COLOUR, maxLines = 1 })
+
+		local notify = w:AddCheckboxButton({
+			{
+				text = "Popup when finished",
+				value = "notify",
+				selected = timer ~= nil and timer.notify,
+				-- src/popup.lua: movable, position saved.
+				tooltip = "Shows a popup with the timer's name when it finishes."
+					.. " Drag the popup by its title bar to move it, or place it with"
+					.. " 'Show test popup' in the plugin window.",
+			},
+			{
+				text = "Pulse when finished",
+				value = "pulse",
+				selected = timer ~= nil and timer.pulse,
+				tooltip = "The timer's bar slowly brightens and dims (once every 2 seconds)"
+					.. " until you restart it.",
+			},
+		})
+
+		w:AddText({ text = "Alarm sound", marginTop = 8 })
+		local soundCombo = w:AddComboBox({
+			entries = sound.comboEntries(),
+			selectedID = sound.indexForKey(timer and timer.sound or Timers.DEFAULT_SOUND),
+			onChange = app.defer(function(_, entryID)
+				sound.preview(sound.keyForIndex(entryID) or "") -- as Alt1 does; replaces the last preview
+			end),
+		})
+
+		-- Save and Cancel run a tick after the click (app.defer). By then this window
+		-- may be gone (closed, or destroyed because its timer was deleted), and a stale
+		-- save must not run: with `editing` cleared it would add a new timer.
+		local function current()
+			return window == w
+		end
+
+		local function save()
+			if not current() then
+				return
+			end
+			local length, problem = Timers.parseDuration(hoursField:GetText(), minutesField:GetText())
+			if not length then
+				errorText.content = problem
+				return
+			end
+			app.actions.saveTimer(timer, {
+				name = Timers.cleanName(nameField:GetText()) or "",
+				length = length,
+				notify = notify:IsSelected("notify"),
+				pulse = notify:IsSelected("pulse"),
+				-- nil (unreadable selection) keeps the timer's current sound
+				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
+			})
+			-- Close (destroyOnClose) rather than Destroy: it is PrettyUI's own path
+			-- for closing a window from one of its buttons.
+			w:Close()
+		end
+
+		-- Button and onChange callbacks run as PrettyUI, so they go through app.defer
+		-- (main.lua). onClose stays direct: it only clears locals and stops the preview.
+		-- Fixed width, so "Save" fills the same space as "Add timer" (the window is
+		-- sized for that).
+		w:AddFancyButton(saveLabel, app.defer(save), { variant = "positive", marginTop = 12, width = widest })
+		w:AddFancyButton("Cancel", app.defer(function()
+			if current() then
+				w:Close()
+			end
+		end), { inline = true })
+
+		-- Fit the window to the form (PrettyUI keeps contentHeight up to date as
+		-- things are added), at most the screen's height, and centre it again.
+		-- SetPos then SetSize: PrettyUI's drag bounds keep a bare SetPos from sticking.
+		local fit = (w.contentHeight or BUILD_HEIGHT) + TITLE_BAR + BOTTOM_BORDER
+		local height = math.min(fit, (layer.height or fit) - 20)
+		w.root:SetPos(-width // 2, -height // 2, 0.5, 0.5)
+		w:SetSize(width, height)
+		w:Show()
+	end
+
+	return {
+		open = open,
+		destroy = destroy,
+		-- True while the editor is open on this timer.
+		isEditing = function(timer)
+			return window ~= nil and editing == timer
+		end,
+	}
+end
+
+return M

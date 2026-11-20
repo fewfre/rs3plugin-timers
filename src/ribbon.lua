@@ -1,0 +1,155 @@
+-- src/ribbon.lua — Content for the client's plugin window (ribbon icon).
+--
+-- "hasRibbonIcon": true gives the plugin a ribbon icon; clicking it opens the
+-- client's Plugins window and fires Event.ContentLayerReady with the layer to
+-- fill. Following PrettyUI's ContentLayer pattern, a SimpleView is mounted on
+-- event.component (destroying the previous one on each remount). It is the
+-- way back to a hidden overlay, and a second place to add timers.
+
+local M = {}
+
+-- app fields used:
+--   timers, Timers, overlaySettings
+--   actions: openEditor(nil), setOverlayVisible(bool), resetOverlayPosition()
+function M.create(app)
+	local Timers = app.Timers
+	local actions = app.actions
+
+	local view ---@type prettyui.SimpleView?
+	local summary ---@type ui.Text?
+	local overlayToggle ---@type prettyui.CheckboxButton?
+
+	local function summaryText()
+		local running, done = 0, 0
+		for _, t in ipairs(app.timers) do
+			if Timers.isRunning(t) then
+				running = running + 1
+			elseif t.remaining <= 0 then
+				done = done + 1
+			end
+		end
+		local n = #app.timers
+		return string.format("%d timer%s: %d running, %d finished.", n, n == 1 and "" or "s", running, done)
+	end
+
+	local function destroy()
+		if view then
+			view:Destroy()
+		end
+		view, summary, overlayToggle = nil, nil, nil
+	end
+
+	-- Event.ContentLayerReady handler.
+	local function mount(event)
+		destroy()
+		local parent = event.component
+		-- One column: every control on its own line, so nothing runs past the
+		-- window's edge however narrow the client makes it; scrolls if too tall.
+		local v = prettyui.SimpleView.new(parent, {
+			categoryID = "auto",
+			width = parent.width,
+			height = parent.height,
+			scrollable = true,
+		})
+		view = v
+		v:AddTitle("Persistent Timers")
+		summary = v:AddText(summaryText())
+		-- Callbacks run as PrettyUI, so they go through app.defer (main.lua).
+		v:AddFancyButton("Add timer", app.defer(function()
+			actions.openEditor(nil)
+		end), { variant = "positive", marginTop = 8 })
+		v:AddText("Timers keep counting while you are logged out. Allow chat access for an exact"
+			.. " catch-up (one line in chat at login); without it, keep the game clock shown"
+			.. " (Settings > Interfaces > Game Clock).")
+
+		v:AddTitle("Overlay")
+		overlayToggle = v:AddCheckboxButton({
+			{ text = "Show timers overlay", value = "overlay", selected = app.overlaySettings.visible },
+			{
+				text = "Show overlay header",
+				value = "header",
+				selected = app.overlaySettings.showHeader ~= false,
+				tooltip = "The TIMERS title with the add and hide buttons. Without it, add timers"
+					.. " here and show or hide the overlay with the box above.",
+			},
+		}, {
+			onChange = app.defer(function(_, _, value, selected)
+				if value == "header" then
+					actions.setOverlayHeader(selected)
+				else
+					actions.setOverlayVisible(selected)
+				end
+			end),
+		})
+		v:AddSimpleButton("Reset position and size", app.defer(function()
+			actions.resetOverlayPosition()
+		end))
+		v:AddText("Hold Alt and drag the overlay to move it, or drag its left or right edge to resize it.")
+
+		v:AddTitle("Popup alerts")
+		v:AddText("Close popups after (seconds):")
+		local secondsField
+		local secondsError
+		secondsField = v:AddTextField({
+			width = 64,
+			text = tostring(app.overlaySettings.popupSeconds),
+			filterMode = ui.InputFieldFilterMode.NUMERIC,
+			maxLength = 5,
+			tooltip = "0 keeps a popup open until you close it.",
+			onChange = app.defer(function()
+				local ok = actions.setPopupSeconds(secondsField:GetText())
+				secondsError.content = ok and "" or "Enter a whole number, 0 or more."
+			end),
+		})
+		secondsError = v:AddText({ text = "", colour = 0xFF6A5AFF })
+		v:AddSimpleButton("Show test popup", app.defer(function()
+			actions.showTestPopup()
+		end))
+		v:AddSimpleButton("Reset popup position", app.defer(function()
+			actions.resetPopupPosition()
+		end))
+
+		v:AddText("Drag a popup by its title bar to move it.")
+	end
+
+	-- True while the client still has the plugin window's interface loaded. Closing
+	-- the window unloads it, and its components must not be written to after that
+	-- (PrettyUI checks the same way before touching its own).
+	local function loaded()
+		local interfaceID = summary and summary.interfaceID
+		if interfaceID == nil then
+			return summary ~= nil
+		end
+		local ok, iface = pcall(function()
+			return ui.Interfaces:GetInterface(interfaceID)
+		end)
+		return ok and iface ~= nil
+	end
+
+	-- Keep the summary and the toggles in step with changes made elsewhere.
+	local function refresh()
+		if not view then
+			return
+		end
+		if not loaded() then
+			-- The window was closed: forget it (nothing left to destroy). The next
+			-- ContentLayerReady mounts a fresh one.
+			view, summary, overlayToggle = nil, nil, nil
+			return
+		end
+		if summary then
+			summary.content = summaryText()
+		end
+		if overlayToggle and overlayToggle:IsSelected("overlay") ~= app.overlaySettings.visible then
+			overlayToggle:SetSelected("overlay", app.overlaySettings.visible, false) -- no onChange
+		end
+		local header = app.overlaySettings.showHeader ~= false
+		if overlayToggle and overlayToggle:IsSelected("header") ~= header then
+			overlayToggle:SetSelected("header", header, false)
+		end
+	end
+
+	return { mount = mount, refresh = refresh, destroy = destroy }
+end
+
+return M
