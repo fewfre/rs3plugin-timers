@@ -1,7 +1,8 @@
 -- src/popup.lua — The "timer finished" popup.
 --
 -- A small PrettyUI Window on the plugin build layer: drag its title bar to move
--- it (no Alt needed) and the position is saved; its X closes it. (PrettyUI's
+-- it (no Alt needed; like the game's own windows, only while the interface is
+-- unlocked) and the position is saved; its X closes it. (PrettyUI's
 -- own AchievementPopup is fixed at the top centre and ignores the mouse.)
 -- Names of timers that finish while it is up collect in the one popup. It
 -- closes after overlaySettings.popupSeconds (0 = only when closed), counted only
@@ -96,7 +97,7 @@ function M.create(app)
 			minHeight = height,
 			scrollable = false,
 			destroyOnClose = true,
-			respectInterfaceLock = false, -- like the overlay: always movable
+			respectInterfaceLock = true, -- PrettyUI's default: stays put while the interface is locked
 			onClose = function()
 				-- Its X (or Close()) destroys it; only clear our state.
 				window = nil

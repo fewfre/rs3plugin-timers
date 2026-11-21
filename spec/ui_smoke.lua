@@ -28,8 +28,12 @@ LAYER_GONE = false -- true: no plugin layer (e.g. a loading screen)
 DEAD = {} -- interface ids the client has unloaded
 ui = { Interfaces = { GetComponent = function() if not LAYER_GONE then return LAYER end end,
     GetInterface = function(_, id) if not DEAD[id] then return {} end end },
-  Layer={new=comp}, Rectangle={new=comp}, Text={new=comp},
-  AlignMode={BOTTOMRIGHT=2, CENTRE=1}, Hook={ONCLICK=7, ONMOUSEOVER=8, ONMOUSELEAVE=9}, InputFieldFilterMode={NUMERIC=3} }
+  Layer={new=comp}, Rectangle={new=comp}, Text={new=comp}, Sprite={new=comp},
+  AlignMode={BOTTOMRIGHT=2, CENTRE=1}, InputFieldFilterMode={NUMERIC=3},
+  Hook={ONCLICK=7, ONMOUSEOVER=8, ONMOUSELEAVE=9, ONHOLD=10, ONRELEASE=11, ONDRAGCOMPLETE=12} }
+-- the raw mouse, in window pixels (MOUSE_SCALE pixels per interface unit)
+MOUSE = { x = 0, y = 0 }
+Mouse = { GetPosition = function() return { x = MOUSE.x, y = MOUSE.y } end }
 -- id.Sound: every name resolves (these three to fixed numbers, any other to its
 -- own from 1001) except those a test marks as gone from the game
 REMOVED_SOUNDS = {}
@@ -41,9 +45,10 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
   return soundNumbers[name] end })
 id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound=MOCK_SOUND,
-  Sprite={RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502} }
+  Sprite={RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
+    RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end } },
-  Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 } } }
+  Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 }, TOPLEVEL_V2_MOVE = { id = 556 } } }
 INSTANCES = {}
 local function playingNames() local n = {} for _, i in ipairs(INSTANCES) do if i.playing then n[#n+1] = i.name end end return table.concat(n, ",") end
 ALT = false
@@ -123,6 +128,7 @@ audio = { AudioBus={MASTER=0, SFX=1}, SoundPlaybackParams={ new=function() retur
   return inst end }
 
 TICK = 0
+CONTEXTS = {}
 local livePanels, droppedAt = 0, nil
 SUBSCRIPTION_LOST = false
 local function panelCreated()
@@ -190,6 +196,15 @@ local function host(root)
     self.added[#self.added+1]=c; return c end
   function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
   h.AddSimpleButton = h.AddFancyButton
+  -- like PrettyUI's Slider: snaps to its step; SetValue(v, false) skips onChange
+  function h:AddSlider(o) local sl = { o = o, value = o.value or o.min or 0, onChange = asPrettyUI(o.onChange) }
+    function sl:GetValue() return self.value end
+    function sl:SetValue(v, notify)
+      v = math.max(o.min, math.min(o.max, o.min + math.floor((v - o.min) / o.step + 0.5) * o.step))
+      local changed = v ~= self.value; self.value = v
+      if changed and notify ~= false and self.onChange then self.onChange(self, v) end
+    end
+    self.added[#self.added+1]=sl; return sl end
   function h:SetContentHeight(v) self.contentHeight = v end
   function h:Destroy() root:Destroy() end
   function h:find(label) for _, a in ipairs(self.added) do if a.label == label then return a end end end
@@ -198,7 +213,11 @@ end
 prettyui = {
   NewComponent = function(kind, parent) return kind.new(parent) end,
   Text = { new = function(p, o) local t = comp(p); t.content = o.text; return t end },
-  Tooltip = { attach = function(_, _, v) local t = track({ text = v }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end },
+  Tooltip = { attach = function(_, _, v) local t = track({ text = v }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
+    -- tooltip contexts by collection (PrettyUI registers one for each panel's content)
+    registerContext = function(c, parent, position) CONTEXTS[c] = { parent = parent, position = position } end,
+    unregisterContext = function(c) CONTEXTS[c] = nil end },
+  Sprites = { TITLEBAR_LEFT = 601, TITLEBAR_CENTRE_LEFT = 602 },
   SpriteButton = { new = function(p, sprite, action, o)
     -- its tooltip builds a container in p, which PrettyUI only allows in content
     -- (the plugin layer itself is fine: a static parent)
@@ -244,7 +263,16 @@ prettyui = {
       function p.dockResize:Refresh() self:_Refresh(true) end
     end
     p.width = o.width
-    p.dock = { scroll = { scrollY = 0 } } -- PrettyUI's scroll controller; scrollY moves the content up
+    -- PrettyUI's docked surface: the frame's content container, and in it the
+    -- scroll controller (its root fills the container until moved; scrollY moves
+    -- the content up)
+    local frame = comp(root); frame.isContent = true
+    local scrollRoot = comp(frame); scrollRoot.x, scrollRoot.y = 0, 0
+    p.dock = { container = frame, scroll = { scrollY = 0, root = scrollRoot }, background = { alpha = o.backgroundAlpha } }
+    p.backgroundAlpha = o.backgroundAlpha
+    function p.dock.scroll:SetSize(w, h, wa, ha) self.size = { w, h, wa, ha } end
+    -- like PrettyUI's DragBounds: Clamp() after the root moves
+    p.dockBounds = { Clamp = function() CLAMPS = (CLAMPS or 0) + 1 end }
     -- like PrettyUI's: resize handles call it; it updates width and contentWidth
     function p:SetSize(w, h) self.width = w; self.contentWidth = w - 8; root.width = w end
     p.opts = {}; for k, v in pairs(o) do p.opts[k] = v end
@@ -325,13 +353,17 @@ assert(outlines == 1, "one outlined row: " .. outlines)
 -- a click anywhere else on the overlay closes the action menu
 local catcher = PANEL.content.kids[1]
 assert(catcher.hooks and catcher.hooks[ui.Hook.ONCLICK] and catcher.clickthrough == false, "click catcher sits behind everything")
-local titleText; for _, k in ipairs(PANEL.content.kids) do if k.content == "TIMERS" then titleText = k end end
+-- the header sits in the frame container, above the scroll area (moved down under it)
+local titleText; for _, k in ipairs(PANEL.dock.container.kids) do if k.content == "TIMERS" then titleText = k end end
+assert(PANEL.dock.scroll.root.y == 26 and PANEL.dock.scroll.size[2] == -26 and PANEL.dock.scroll.size[4] == 1.0,
+  "scroll area under the header")
+assert(CONTEXTS[PANEL.dock.container], "the header's tooltips are placed through a context")
 assert(titleText.hooks and titleText.hooks[ui.Hook.ONCLICK], "clicking the title closes the menu too")
 btn("MENU").action(); logic()
 assert(objs[MENU], "menu open")
 catcher.hooks[ui.Hook.ONCLICK](catcher, 10, 10); logic()
 assert(not objs[MENU], "clicking the overlay closes the menu")
-local hint; for _, t in ipairs(TIPS) do if type(t.text) == "table" and t.text.text:find("Hold Alt and drag to move") and t.text.text:find("resize") then hint = t end end
+local hint; for _, t in ipairs(TIPS) do if type(t.text) == "table" and t.text.text:find("Unlock the game's interface") and t.text.text:find("resize") then hint = t end end
 assert(hint and hint.text.placement == "above", "move hint above the title")
 
 -- add a timer via +: 0h 1m, name with markup, notify, Reception Bell
@@ -425,7 +457,7 @@ ticks(60 * 50 + 30)
 assert(played[#played] == "#11" and #played == before + 1, "alarm on finish")
 assert(popupShows("Herb run") and objs[POPUP], "finish popup shows the name")
 assert(POPUP.opts.x == (1600 - 300) // 2 and POPUP.opts.y == 20, "default spot: top centre")
-assert(POPUP.opts.respectInterfaceLock == false and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt")
+assert(POPUP.opts.respectInterfaceLock == true and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt, unless locked")
 -- one name: exactly as tall as its line (title 32 + 12 + line 24 + 12 + border 8), not PrettyUI's 140 minimum
 assert(POPUP.opts.height == 88 and POPUP.opts.minHeight == 88, "popup fits one line: " .. tostring(POPUP.opts.height))
 -- the pointer over it (as when dragging) keeps it up; it closes 5 s after it leaves
@@ -526,8 +558,8 @@ assert(t1.paused == true, "pause kept across edit")
 PANEL.opts.onPositionChange(PANEL, 610, 220, false); logic()
 assert(db["persistent-timers-overlay"].x == 610)
 
--- the overlay moves with Alt alone, even while the game interface is locked
-assert(PANEL.opts.respectInterfaceLock == false)
+-- the overlay follows the game's interface lock (no Alt-drag, no resize while locked)
+assert(PANEL.opts.respectInterfaceLock == true)
 
 -- hide via HIDE, then show again from the ribbon window
 btn("HIDE").action(); logic()
@@ -566,11 +598,33 @@ assert(header:IsSelected("header") == true, "header shown by default")
 header:click("header"); logic()
 assert(db["persistent-timers-overlay"].showHeader == false, "saved")
 assert(not btn("PLUS") and not btn("HIDE"), "no add/hide buttons without the header")
-local hasTitle = false; for _, k in ipairs(PANEL.content.kids) do if k.content == "TIMERS" then hasTitle = true end end
-assert(not hasTitle, "no title")
-assert(btn("MENU").root.y == 4 + 4, "first row near the top: " .. btn("MENU").root.y)
+-- the interface is unlocked (the mock's default): a thin bar along the top,
+-- inside the frame (as the game's own interfaces show), with the frame's edges
+-- under it, to drag it by; the rows start under it
+local function titleBar()
+  local fill, edge, extra
+  for _, k in ipairs(PANEL.dock.container.kids) do
+    if k.fill == true and k.rgba == 0x402816FF then fill = k end
+    if k.spriteID == 18196 then edge = k end
+    if k.spriteID == 18197 then extra = k end
+  end
+  assert(not extra, "one border under the bar, not two")
+  return fill and edge and { fill = fill, edge = edge }
+end
+local bar = titleBar()
+assert(bar and bar.fill.y == 0 and bar.fill.height == 9 and bar.fill.width == PANEL.width - 8, "thin bar while unlocked")
+assert(bar.edge.y == 9 and bar.edge.height == 4 and bar.edge.isTiling, "the frame's top edge under it")
+assert(PANEL.dock.scroll.root.y == 13 and btn("MENU").root.y == 4 + 4, "rows under it: " .. btn("MENU").root.y)
+local unlockedH = PANEL.opts.height
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
+ticks(25)
+assert(not titleBar() and PANEL.dock.scroll.root.y == 0, "no bar while locked")
+assert(PANEL.opts.height == unlockedH - 13 and btn("MENU").root.y == 4 + 4, "first row near the top: " .. PANEL.opts.height)
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
+ticks(25)
+assert(titleBar(), "unlocked again: the bar is back")
 header:click("header"); logic()
-assert(btn("PLUS") and btn("MENU").root.y == 26 + 4, "header back")
+assert(btn("PLUS") and btn("MENU").root.y == 4 and PANEL.dock.scroll.root.y == 26, "header back")
 
 -- the plugin window shows a test popup at the saved spot, and resets it
 -- popup duration: a whole number >= 0; anything else is refused with a message
@@ -894,9 +948,11 @@ assert(layoutCombo:GetSelectedID() == 3, "the plugin window's dropdown follows: 
 btn("GRID_LAYOUT").action(); logic()
 MENU:find("Column (single)").fn(); logic()
 assert(db["persistent-timers-overlay"].layout == "column", "and back")
+-- the cells, with y measured in the frame (the scroll area starts under the header)
 local function cells()
   local out = {}
-  for _, k in ipairs(PANEL.content.kids) do if k.kids and #k.kids >= 4 then out[#out + 1] = k end end
+  for _, k in ipairs(PANEL.content.kids) do if k.kids and #k.kids >= 4 then
+    out[#out + 1] = setmetatable({ y = k.y + PANEL.dock.scroll.root.y }, { __index = k }) end end
   return out
 end
 -- column (multi): one column at 300 wide; widened to 500, two 240-wide columns, filled downwards
@@ -926,7 +982,8 @@ assert(PANEL.opts.height == 26 + (3 * 44 + 2 * 4) + 4 + 8, "height fits three li
 assert(rowsShown() == 5 and btn("PAUSE") and btn("PLAY"), "cards keep their pause and menu buttons")
 -- buttons stacked on the right: pause / restart by the name, the menu by the countdown
 local cardPause, cardMenu = btn("PAUSE"), btn("MENU")
-assert(cardPause.root.y == c[1].y + 2 and cardMenu.root.y == c[1].y + 22 and cardPause.root.x == cardMenu.root.x
+local top = PANEL.dock.scroll.root.y -- buttons are in the scrolling content too
+assert(cardPause.root.y + top == c[1].y + 2 and cardMenu.root.y + top == c[1].y + 22 and cardPause.root.x == cardMenu.root.x
   and cardMenu.root.x == c[1].x + 136 - 20 - 4, "card buttons stacked on the right: " .. cardMenu.root.x .. "," .. cardMenu.root.y)
 local cardTime, cardName
 for _, t in ipairs(c[1].kids) do
@@ -974,8 +1031,7 @@ local function multiCells(n, width)
   db["persistent-timers-overlay"] = { x = 40, y = 120, width = width, visible = true, layout = "multi" }
   dofile("main.lua")
   layerSub({ component = comp() })
-  local out = {}
-  for _, k in ipairs(PANEL.content.kids) do if k.kids and #k.kids >= 4 then out[#out + 1] = k end end
+  local out = cells()
   PluginShutdown()
   return out
 end
@@ -1004,7 +1060,7 @@ assert(c[1].width == 300 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].w
 -- scrolled down, the layout menu still drops from the icon where it now is
 PANEL.dock.scroll.scrollY = 30
 btn("LIST_LAYOUT").action(); logic()
-assert(MENU.opts.y == 120 + 4 + 2 + 20 + 2 - 30, "layout menu follows the scroll: " .. MENU.opts.y)
+assert(MENU.opts.y == 120 + 4 + 2 + 20 + 2, "the header doesn't scroll, nor its menu: " .. MENU.opts.y)
 MENU:find("Row").fn(); logic()
 -- row at 300: two cards would fit, but the scrollbar leaves room for one
 assert(PANEL.opts.scrollable, "row: scrolls too")
@@ -1092,6 +1148,118 @@ for _, i in ipairs(INSTANCES) do i.playing = false end
 print("OK: master volume alarms")
 
 
+
+-- the interface lock: unlocked, the header (or the title bar) drags the overlay
+-- with no Alt; locked, nothing does
+local function dragLayer()
+  local found
+  for _, k in ipairs(LAYER.kids) do if not k.dead and k.hooks and k.hooks[ui.Hook.ONHOLD] and k.hooks[ui.Hook.ONRELEASE] then found = k end end
+  return found
+end
+db["persistent-timers"] = { { name = "d1", length = 3600, remaining = 600 } }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
+dofile("main.lua")
+layerSub({ component = comp() })
+local d = dragLayer()
+assert(d and d.clickthrough == false, "unlocked: a drag layer over the header")
+assert(d.x == 40 + 4 and d.y == 120 + 4 and d.height == 26, "on the band: " .. d.x .. "," .. d.y)
+assert(d.width == btn("LIST_LAYOUT").root.x - 2, "up to the header buttons: " .. d.width)
+-- a drag: the overlay follows the raw mouse, held on screen, and the spot is saved
+MOUSE.x, MOUSE.y = 100, 130
+d.hooks[ui.Hook.ONCLICK](d, 50, 6)
+MOUSE.x, MOUSE.y = 160, 100
+d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+assert(PANEL.root.x == 100 and PANEL.root.y == 90, "moved with the mouse: " .. PANEL.root.x .. "," .. PANEL.root.y)
+assert(d.x == 0 and d.width == LAYER.width, "the drag layer covers the screen while held")
+assert(CLAMPS and CLAMPS > 0, "PrettyUI told where the panel is now")
+MOUSE.x, MOUSE.y = -5000, 100
+d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+assert(PANEL.root.x == 0, "held on screen: " .. PANEL.root.x)
+d.hooks[ui.Hook.ONRELEASE](d); logic()
+assert(db["persistent-timers-overlay"].x == 0 and db["persistent-timers-overlay"].y == 90, "spot saved")
+assert(d.x == 0 + 4 and d.height == 26, "back over the band")
+-- an Alt-drag by PrettyUI raises the panel over the drag layer: raised again after
+PANEL.dragState = {}; logic()
+PANEL.dragState = nil; logic()
+assert(d.front == FRONT, "drag layer raised after PrettyUI's drag")
+-- PrettyUI moved the panel (Alt-drag, or held on screen): the drag layer follows
+PANEL.root.x = 300; logic()
+assert(d.x == 300 + 4, "drag layer follows the panel: " .. d.x)
+-- locked: no drag layer (and a click on a stale one does nothing)
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
+ticks(25)
+assert(not dragLayer() and d.dead, "locked: no drag layer")
+local before = PANEL.root.x
+d.hooks[ui.Hook.ONCLICK](d, 5, 5); MOUSE.x = MOUSE.x + 50; d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+assert(PANEL.root.x == before, "and nothing moves")
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
+ticks(25)
+assert(dragLayer(), "unlocked again")
+-- the header's menu drops from the icon; a row's menu from its button, under the header
+btn("MENU").action(); logic()
+assert(MENU.opts.y == PANEL.root.y + 4 + 26 + 4 + 20 + 2, "row menu under the header: " .. MENU.opts.y)
+PluginShutdown()
+assert(not dragLayer(), "shutdown removes the drag layer")
+assert(not next(CONTEXTS) or not CONTEXTS[PANEL.dock.container], "and the header's tooltip context")
+-- header hidden: the drag layer covers the thin bar, inside the frame
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, showHeader = false }
+dofile("main.lua")
+layerSub({ component = comp() })
+d = dragLayer()
+assert(d and d.x == 44 and d.y == 124 and d.width == 292 and d.height == 13, "drag layer on the bar: " .. d.y)
+MOUSE.x, MOUSE.y = 100, 130
+d.hooks[ui.Hook.ONCLICK](d, 60, 5)
+MOUSE.x, MOUSE.y = 120, -500
+d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+assert(PANEL.root.x == 60 and PANEL.root.y == 0, "moved, held on screen: " .. PANEL.root.y)
+d.hooks[ui.Hook.ONRELEASE](d); logic()
+assert(d.y == 4 and d.height == 13 and db["persistent-timers-overlay"].y == 0, "back on the bar, spot saved")
+-- a release that never arrives (let go outside the game window): once the holds
+-- stop, the drag ends and the layer shrinks back over the bar
+MOUSE.x, MOUSE.y = 100, 10
+d.hooks[ui.Hook.ONCLICK](d, 60, 5)
+MOUSE.x = 300; d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+assert(d.width == LAYER.width, "dragging: covers the screen")
+ticks(20)
+assert(d.width == LAYER.width, "still held a moment later")
+ticks(10)
+assert(d.width == 292 and d.height == 13 and d.x == PANEL.root.x + 4, "no holds: the drag ended, layer back on the bar")
+assert(db["persistent-timers-overlay"].x == PANEL.root.x, "and where it got to is saved")
+PluginShutdown()
+print("OK: interface lock and dragging")
+
+-- background opacity: a slider in the plugin window, applied live (no rebuild),
+-- saved once it stops, and kept across a reload
+db["persistent-timers"] = { { name = "o1", length = 3600, remaining = 600 } }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(PANEL.opts.backgroundAlpha == 0.6, "60% by default: " .. tostring(PANEL.opts.backgroundAlpha))
+local slider; for _, a in ipairs(VIEW.added) do if a.SetValue and a.o.step then slider = a end end
+local label; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("Background opacity") then label = a end end
+assert(slider and slider.value == 60 and slider.o.min == 0 and slider.o.max == 100, "slider at 60")
+assert(label and label.content == "Background opacity: 60%", "label: " .. tostring(label and label.content))
+local built = PANEL
+slider:SetValue(25); logic()
+assert(PANEL == built and PANEL.dock.background.alpha == 0.25, "applied live: " .. PANEL.dock.background.alpha)
+assert(label.content == "Background opacity: 25%", "label follows")
+assert(db["persistent-timers-overlay"].opacity ~= 25, "not saved mid-drag")
+slider:SetValue(0); ticks(26)
+assert(db["persistent-timers-overlay"].opacity == 0 and PANEL.dock.background.alpha == 0, "saved once still; 0 allowed")
+PluginShutdown()
+db["persistent-timers-overlay"].opacity = 63
+dofile("main.lua")
+layerSub({ component = comp() })
+local snapped; for _, a in ipairs(VIEW.added) do if a.SetValue and a.o.step then snapped = a.value end end
+assert(PANEL.opts.backgroundAlpha == 0.65 and snapped == 65, "a saved 63 reads as the slider's 65")
+PluginShutdown()
+db["persistent-timers-overlay"].opacity = 140
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(PANEL.opts.backgroundAlpha == 1, "out of range held to 100%: " .. PANEL.opts.backgroundAlpha)
+PluginShutdown()
+print("OK: overlay opacity")
 
 -- no timers: the overlay says how to add one
 db["persistent-timers"] = {}

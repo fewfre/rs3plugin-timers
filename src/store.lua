@@ -24,8 +24,24 @@ M.OVERLAY_DEFAULTS = {
 	layout = "column",
 	popupSeconds = 5,
 	masterAlarms = false,
+	opacity = 60, -- the overlay's background, in percent
 }
 local LAYOUT_NAMES = { column = true, multi = true, row = true, compact = true } -- src/overlay.lua's layouts
+
+-- The plugin window's opacity slider moves in these steps.
+M.OPACITY_STEP = 5
+
+-- A valid overlay background opacity: a percentage, 0 to 100, in OPACITY_STEP
+-- steps (rounded to the nearest and held in range, so it always matches a slider
+-- position), or nil if `value` isn't a number.
+function M.opacity(value)
+	local n = tonumber(value)
+	if not n or n ~= n then
+		return nil
+	end
+	n = math.max(0, math.min(100, n))
+	return math.floor(n / M.OPACITY_STEP + 0.5) * M.OPACITY_STEP
+end
 
 -- A valid popup duration: a whole number of seconds >= 0 (0 = until closed), or nil.
 function M.popupSeconds(value)
@@ -72,10 +88,10 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, popupX?, popupY?, popupSeconds, masterAlarms }:
--- the overlay panel, the finish popup's spot (nil = default, top centre) and how long
--- it stays (0 = until closed), and whether alarms play at master volume. Missing or
--- invalid fields take the defaults.
+-- { x, y, width, visible, showHeader, layout, opacity, popupX?, popupY?, popupSeconds,
+-- masterAlarms }: the overlay panel (opacity: its background, in percent), the finish
+-- popup's spot (nil = default, top centre) and how long it stays (0 = until closed),
+-- and whether alarms play at master volume. Missing or invalid fields take the defaults.
 function M.loadOverlay()
 	local stored = PersistentDB:GetStructuredData(OVERLAY_KEY)
 	local d = M.OVERLAY_DEFAULTS
@@ -87,6 +103,7 @@ function M.loadOverlay()
 			visible = d.visible,
 			showHeader = d.showHeader,
 			layout = d.layout,
+			opacity = d.opacity,
 			popupSeconds = d.popupSeconds,
 			masterAlarms = d.masterAlarms,
 		}
@@ -98,6 +115,7 @@ function M.loadOverlay()
 		visible = stored.visible ~= false,
 		showHeader = stored.showHeader ~= false,
 		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
+		opacity = M.opacity(stored.opacity) or d.opacity,
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
@@ -113,6 +131,7 @@ function M.saveOverlay(settings)
 		visible = settings.visible,
 		showHeader = settings.showHeader ~= false,
 		layout = settings.layout,
+		opacity = settings.opacity,
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,

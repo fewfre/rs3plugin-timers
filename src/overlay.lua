@@ -1,9 +1,12 @@
 -- src/overlay.lua — The always-visible timers overlay (PrettyUI standalone Panel).
 --
--- A semi-transparent PrettyUI Panel on the plugin build layer. Hold Alt and
--- drag anywhere on it to move it; drag its left or right edge to resize it
--- (width only). Position and width are saved. A header (which the plugin window
--- can hide) holds the title and Add / Hide buttons; below it, one cell per timer,
+-- A semi-transparent PrettyUI Panel on the plugin build layer. It follows the
+-- game's interface lock, like the game's own interfaces: locked, it can't be
+-- moved or resized; unlocked, drag its header (or, with the header hidden, the
+-- thin bar it then shows along its top) or hold Alt and drag anywhere to move it, and drag its
+-- left or right edge to resize it (width only). Position and width are saved.
+-- The header (which the plugin window can hide) holds the title and Add / Hide
+-- buttons and stays put while the timers below it scroll; one cell per timer,
 -- laid out as the plugin window chooses (overlaySettings.layout):
 --
 --   column   one full-width row each, countdown centred as in Alt1:
@@ -28,6 +31,9 @@
 -- behind text. Buttons are PrettyUI SpriteButtons with tooltips. The action
 -- menu is a second, small PrettyUI Panel on the plugin layer (PrettyUI's
 -- MiniMenu only extends the game's right-click menu).
+--
+-- The header sits in the panel's frame container above PrettyUI's
+-- scroll area, which is moved down to start under it; only the cells scroll.
 --
 -- The panel is rebuilt (destroyed and recreated) when the set of timers changes.
 -- A resize only repositions the existing parts (layout()), so the drag isn't
@@ -101,8 +107,16 @@ M.LAYOUT_TIP = "- Column (single): one full-width line per timer"
 	.. "<br>- Row (compact): small pills with just the name; hover for the time, click for actions"
 local LAYOUT_MENU_W = 150
 local SCROLLBAR = 18 -- PrettyUI's scrollbar (16) and its gap (2), taken from the content width
-local BG_ALPHA = 0.6
 local PANEL_BORDER = 4 -- PrettyUI Panel frame; content starts inside it
+-- The thin bar shown along the top of the overlay, inside its frame, while the
+-- header is hidden and the interface is unlocked, to drag it by. As the game's
+-- own interfaces show it (measured from a screenshot of one): a 9 px brown strip,
+-- then one border under it (the frame's top edge, PANEL_BORDER tall; with its
+-- bottom edge too, two borders showed), then the content.
+local BAR_H = 9
+local BAR_BAND = BAR_H + PANEL_BORDER
+local BAR_FILL = 0x402816FF
+local BAR_TOP = 0x341B0BFF -- its darker top line
 local MENU_W = 110
 local MENU_PAD = 6
 local MENU_ITEM_H = 24 -- PrettyUI SimpleButton text height
@@ -112,6 +126,8 @@ local function menuHeight(lines)
 	return 2 * PANEL_BORDER + 2 * MENU_PAD + lines * MENU_ITEM_H + (lines - 1) * MENU_GAP
 end
 local HOOK_ID = "persistenttimers"
+-- A drag by the header or bar with no ONHOLD for this many ticks has ended.
+local RELEASE_TICKS = 25
 -- Finished-timer pulse: a smooth swing between two ambers, one cycle every
 -- PULSE_SECONDS (0.5 Hz: noticeable, far below flashing rates), updated every
 -- PULSE_EVERY ticks.
@@ -221,6 +237,39 @@ local function horizontalResizeOnly(p)
 	resize:Refresh()
 end
 
+-- The game's "lock interface" setting, read as PrettyUI 1.3.0 reads it for its
+-- own windows and panels (src/core/native_interface_settings.lua). If the client
+-- doesn't know the name, the overlay counts as unlocked (always movable).
+local LOCK_VARBIT = "TOPLEVEL_V2_CUSTOMIZATION_LOCK"
+local function interfaceLocked()
+	local ok, value = pcall(function()
+		return var.VarPlayer[LOCK_VARBIT].value
+	end)
+	return ok and type(value) == "number" and value ~= 0
+end
+
+-- Interface units per raw mouse pixel. Mouse.GetPosition() is in window pixels,
+-- which may include the game's interface scale and the OS display scaling; a
+-- hook's x, y are interface units inside the component. Worked out from one
+-- hook as PrettyUI's InterfaceMouse does, else the interface scale setting.
+local function screenScale(component, x, y, raw)
+	local origin = component.xyGlobal
+	if raw and origin then
+		for _, pair in ipairs({ { raw.x, origin.x + x }, { raw.y, origin.y + y } }) do
+			local expected = pair[2]
+			if math.abs(expected) >= 32 then
+				local scale = pair[1] / expected
+				if scale >= 0.5 and scale <= 4 then
+					return scale
+				end
+			end
+		end
+	end
+	local option = game and game.options and game.options.InterfaceScale
+	local percent = option and tonumber(option.setting) or 100
+	return percent > 0 and percent / 100 or 1
+end
+
 -- No maximum of our own: as wide as the screen (the layer) allows. Multi adds a
 -- column every COLUMN_MIN_W or so, row and compact fit more cards per line.
 local function clampWidth(w, screenWidth)
@@ -287,7 +336,7 @@ local function fit(name, width, count)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader }), layer() -> parent
+--   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, opacity }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   defer(fn)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
@@ -316,8 +365,21 @@ function M.create(app)
 	local tickCount = 0
 	local reopenMenuFor ---@type Timer? reopen the menu for this timer after a rebuild
 	local menu ---@type { panel: prettyui.Panel, timer: Timer?, layout: boolean? }? the open menu (a timer's actions, or layouts)
-	-- How far the panel's content is scrolled: the header and cells scroll with it,
-	-- so menus dropped from them move up by this much.
+	local band = 0 -- height of the fixed top band (the header, or 0 for none)
+	local listTop = PAD -- the first line of cells, inside the scrolling content
+	local container ---@type ui.Layer? the panel's frame container: holds the band
+	local dragLayer ---@type ui.Layer? on the plugin layer over the header or bar: drags the overlay (unlocked)
+	local titleBar ---@type { fill: ui.Rectangle, top: ui.Rectangle, edge: ui.Sprite }?
+	local dragW = 0 -- the header's draggable width (left of its buttons)
+	local placedX, placedY -- where the panel was when onTick last placed the handles
+	local drag ---@type { rawX: number, rawY: number, scale: number, x: number, y: number, expanded: boolean?, moved: boolean?, heldAt: integer }?
+	local builtLocked = false -- the interface lock the panel was built for
+	local panelBusy = false -- PrettyUI was moving (Alt) or resizing the panel last tick
+	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
+	local function backgroundAlpha()
+		return (tonumber(app.overlaySettings.opacity) or 60) / 100
+	end
+	-- How far the cells are scrolled: menus dropped from them move up by this much.
 	local function scrollOffset()
 		return panel and panel.dock and panel.dock.scroll and panel.dock.scroll.scrollY or 0
 	end
@@ -366,23 +428,43 @@ function M.create(app)
 		return b
 	end
 
-	local function destroyPanel()
-		closeMenu()
-		for _, b in ipairs(buttons) do
+	-- Tooltips in the frame container (the header's) are placed through a context
+	-- like the one PrettyUI registers for the scrolling content: without one they
+	-- would be built inside the container, clipped to the panel.
+	local function registerTipContext(p, frame, layer)
+		if prettyui.Tooltip.registerContext then
+			prettyui.Tooltip.registerContext(frame, layer, function(target)
+				return p.root.x + PANEL_BORDER + (target.x or 0), p.root.y + PANEL_BORDER + (target.y or 0)
+			end)
+		end
+	end
+
+	-- Destroy a panel and what we made for it (buttons, tooltips, the drag layer).
+	local function dropParts(parts)
+		for _, b in ipairs(parts.buttons) do
 			b:Destroy()
 		end
-		buttons = {}
-		for _, tip in ipairs(tooltips) do
+		for _, tip in ipairs(parts.tooltips) do
 			tip:Destroy()
 		end
-		tooltips = {}
-		rows = {}
-		header = nil
-		resized = false
-		if panel then
-			panel:Destroy()
-			panel = nil
+		if parts.dragLayer then
+			parts.dragLayer:Destroy()
 		end
+		if parts.container and prettyui.Tooltip.unregisterContext then
+			prettyui.Tooltip.unregisterContext(parts.container)
+		end
+		if parts.panel then
+			parts.panel:Destroy()
+		end
+	end
+
+	local function destroyPanel()
+		closeMenu()
+		drag = nil
+		dropParts({ panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container })
+		buttons, tooltips, rows = {}, {}, {}
+		header, panel, dragLayer, container, titleBar = nil, nil, nil, nil, nil
+		resized = false
 	end
 
 	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left.
@@ -401,6 +483,27 @@ function M.create(app)
 		return math.max(20, centre - tw // 2 - 10)
 	end
 
+	-- Size the title bar to the frame, and put the drag layer over the bar or the
+	-- header's title, unless a drag has it covering the screen.
+	local function placeHandles()
+		if not panel then
+			return
+		end
+		local root = panel.root
+		local w = math.max(1, dragW)
+		local bar = titleBar
+		if bar then
+			w = panel.width - 2 * PANEL_BORDER
+			bar.fill:SetSize(w, BAR_H)
+			bar.top:SetSize(w, 1)
+			bar.edge:SetSize(w, PANEL_BORDER)
+		end
+		if dragLayer and not drag then
+			dragLayer:SetPos(root.x + PANEL_BORDER, root.y + PANEL_BORDER)
+			dragLayer:SetSize(w, band)
+		end
+	end
+
 	-- Position everything for the panel's current width (at build and after a resize).
 	local function layout()
 		if not panel or not header then
@@ -410,12 +513,17 @@ function M.create(app)
 		-- height, and so whether it scrolls, only changes there); cells keep clear of it.
 		innerWidth = panel.width - 2 * PANEL_BORDER - 2 * PAD - (builtScrolls and SCROLLBAR or 0)
 		header.catcher:SetSize(innerWidth + 2 * PAD, contentH)
-		local x = PAD + innerWidth - BTN
+		-- The band spans the whole frame, over the scrollbar too.
+		local bandW = panel.width - 2 * PANEL_BORDER
+		local x = bandW - PAD - BTN
+		dragW = bandW
 		if header.hideBtn then
 			header.hideBtn.root:SetPos(x, HEADER_TOP)
 			header.plusBtn.root:SetPos(x - BTN - BTN_GAP * 2, HEADER_TOP)
 			header.layoutBtn.root:SetPos(x - 2 * (BTN + BTN_GAP * 2), HEADER_TOP)
+			dragW = x - 2 * (BTN + BTN_GAP * 2) - BTN_GAP -- up to the buttons
 		end
+		placeHandles()
 		if header.empty then
 			header.empty:SetSize(innerWidth, 20)
 		end
@@ -438,7 +546,7 @@ function M.create(app)
 					col, line = (i - 1) // lines, (i - 1) % lines
 				end
 				local x = PAD + col * (w + CELL_GAP)
-				local y = header.top + line * (h + CELL_GAP)
+				local y = listTop + line * (h + CELL_GAP)
 				r.w, r.h = w, h
 				r.layer:SetPos(x, y)
 				r.layer:SetSize(w, h)
@@ -479,14 +587,16 @@ function M.create(app)
 		end
 	end
 
+	-- The header, in the frame container (`content` here) above the scrolling cells.
 	local function buildHeader(content)
 		local title = text(content, PAD, HEADER_TOP, 100, 20, TITLE) -- clear of the header buttons
 		title.content = "TIMERS"
 		title.enabled = true -- receive hover, for the tooltip (as prettyui.Text does)
 		closesMenu(title) -- the tooltip makes it take clicks
 		-- Above the title: left-aligned with it, just above the panel's top edge.
+		-- Seen while the interface is locked (unlocked, the drag layer covers the title).
 		tooltips[#tooltips + 1] = prettyui.Tooltip.attach(title, content, {
-			text = "Hold Alt and drag to move. Drag the left or right edge to resize.",
+			text = "Unlock the game's interface to move and resize the overlay.",
 			placement = "above",
 		})
 		header.title = title
@@ -502,6 +612,111 @@ function M.create(app)
 			"Layout<br>" .. M.LAYOUT_TIP, function()
 				toggleLayoutMenu()
 			end, true)
+	end
+
+	-- With the header hidden and the interface unlocked: the thin bar along the
+	-- top, in the frame container (the drag layer over it takes the clicks), with
+	-- the game's HUD window edge under it. placeHandles() sizes it.
+	local function buildTitleBar(frame)
+		local function edge(spriteID, y)
+			local e = native(ui.Sprite, frame)
+			e.spriteID = spriteID
+			e.isTiling = true
+			e.clickthrough = true
+			e:SetPos(0, y)
+			return e
+		end
+		local fill, top = rect(frame, BAR_FILL), rect(frame, BAR_TOP)
+		fill:SetPos(0, 0)
+		top:SetPos(0, 0)
+		titleBar = {
+			fill = fill,
+			top = top,
+			edge = edge(id.Sprite.RS3_HUD_WINDOW_TOP_TILE, BAR_H),
+		}
+	end
+
+	-- Stop dragging by the band; save where the overlay ended up if it moved.
+	local function stopDrag()
+		local d = drag
+		drag = nil
+		if not d then
+			return false
+		end
+		layout() -- the drag layer back over the band
+		if d.moved and panel then
+			local settings = app.overlaySettings
+			settings.x, settings.y = panel.root.x, panel.root.y
+			app.defer(actions.saveOverlay)()
+		end
+		return false
+	end
+
+	-- The drag layer: on the plugin layer (not in the panel), so that once a drag
+	-- starts it can cover the whole screen and keep receiving the held mouse, as
+	-- PrettyUI's window title bars do. Moves follow the raw mouse, so they don't
+	-- depend on where the hook's x, y are measured from once the layer has grown.
+	local function buildDragLayer(layer)
+		local d = native(ui.Layer, layer)
+		d.clickthrough = false
+		setCursor(d, config.Cursor and config.Cursor.TOPLEVEL_V2_MOVE)
+		d:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function(component, x, y)
+			closeMenuLater()
+			if not panel or interfaceLocked() then
+				return false
+			end
+			local raw = Mouse.GetPosition()
+			if not raw then
+				return false
+			end
+			drag = {
+				rawX = raw.x,
+				rawY = raw.y,
+				scale = screenScale(component, x, y, raw),
+				x = panel.root.x,
+				y = panel.root.y,
+				heldAt = tickCount,
+			}
+			panel.root:MoveToFront()
+			d:MoveToFront()
+			return false
+		end)
+		local function move()
+			local held, p = drag, panel
+			local raw = held and p and Mouse.GetPosition()
+			if not (held and p and raw) then
+				return false
+			end
+			held.heldAt = tickCount
+			if not held.expanded then
+				held.expanded = true
+				d:SetPos(0, 0)
+				d:SetSize(layer.width, layer.height)
+			end
+			local root = p.root
+			local x = math.floor(held.x + (raw.x - held.rawX) / held.scale + 0.5)
+			local y = math.floor(held.y + (raw.y - held.rawY) / held.scale + 0.5)
+			x = math.max(0, math.min(x, layer.width - root.width))
+			y = math.max(0, math.min(y, layer.height - root.height))
+			if x ~= root.x or y ~= root.y then
+				root:SetPos(x, y)
+				-- PrettyUI keeps its own idea of where the panel is (to hold it on screen
+				-- when the game window resizes); Clamp updates it and moves the resize
+				-- handles and Alt-drag layer along.
+				if p.dockBounds then
+					p.dockBounds:Clamp()
+				end
+				held.moved = true
+				if menu then
+					closeMenu() -- it would be left behind
+				end
+			end
+			return false
+		end
+		d:Subscribe(ui.Hook.ONHOLD, HOOK_ID, move)
+		d:Subscribe(ui.Hook.ONRELEASE, HOOK_ID, stopDrag)
+		d:Subscribe(ui.Hook.ONDRAGCOMPLETE, HOOK_ID, stopDrag)
+		return d
 	end
 
 	-- One timer's cell for the current layout; layout() places and sizes it.
@@ -569,7 +784,7 @@ function M.create(app)
 			return
 		end
 		local x = panel.root.x + PANEL_BORDER + row.anchorX - MENU_W -- right edges line up
-		local y = panel.root.y + PANEL_BORDER + row.anchorY + 2 - scrollOffset()
+		local y = panel.root.y + PANEL_BORDER + band + row.anchorY + 2 - scrollOffset()
 		local index, count = 0, #app.timers
 		for i, other in ipairs(app.timers) do
 			if other == t then
@@ -640,7 +855,7 @@ function M.create(app)
 		end
 		local btnRoot = header.layoutBtn.root
 		local x = panel.root.x + PANEL_BORDER + btnRoot.x + BTN - LAYOUT_MENU_W -- right edges line up
-		local y = panel.root.y + PANEL_BORDER + btnRoot.y + BTN + 2 - scrollOffset()
+		local y = panel.root.y + PANEL_BORDER + btnRoot.y + BTN + 2 -- the header doesn't scroll
 		local m = prettyui.Panel.new(layer, {
 			categoryID = "auto",
 			x = x,
@@ -675,18 +890,11 @@ function M.create(app)
 		-- one dispatch is lost for good (UberMouse/rsplugins docs/api-concepts.md,
 		-- "Dispatch edge cases"). Lost, the resize edges stayed hidden and Alt-drag
 		-- stopped after a rebuild.
-		local old = { panel = panel, buttons = buttons, tooltips = tooltips }
+		local old = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container }
 		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
+		dragLayer, container, titleBar, drag = nil, nil, nil, nil
 		local function dropOld()
-			for _, b in ipairs(old.buttons) do
-				b:Destroy()
-			end
-			for _, tip in ipairs(old.tooltips) do
-				tip:Destroy()
-			end
-			if old.panel then
-				old.panel:Destroy()
-			end
+			dropParts(old)
 		end
 
 		local settings = app.overlaySettings
@@ -706,13 +914,17 @@ function M.create(app)
 		local _, per, lines, scrolls = fit(layoutName, width, #app.timers)
 		builtPerLine, builtScrolls = per, scrolls
 		local listH = linesHeight(layoutName, lines)
-		-- Cells start under the header, or near the top when it is hidden; PAD below
-		-- the last line, like the sides.
-		local top = settings.showHeader ~= false and HEADER_H or PAD
+		-- The fixed band on top: the header; else, while the interface is unlocked,
+		-- the thin bar to drag by; else nothing. The cells start right under the
+		-- header, else PAD down. PAD below the last line, like the sides.
+		local showHeader = settings.showHeader ~= false
+		builtLocked = interfaceLocked()
+		band = showHeader and HEADER_H or not builtLocked and BAR_BAND or 0
+		listTop = showHeader and 0 or PAD
 		local warnH = app.clockStale and ROW_GAP + WARN_H or 0
-		contentH = top + listH + warnH + PAD
+		contentH = listTop + listH + warnH + PAD -- what scrolls: everything under the band
 		-- The panel's height includes its frame (PANEL_BORDER top and bottom).
-		local visibleH = top + linesHeight(layoutName, math.min(lines, spec.maxLines)) + warnH + PAD
+		local visibleH = band + listTop + linesHeight(layoutName, math.min(lines, spec.maxLines)) + warnH + PAD
 			+ 2 * PANEL_BORDER
 
 		local p = prettyui.Panel.new(layer, {
@@ -721,7 +933,7 @@ function M.create(app)
 			y = settings.y,
 			width = width,
 			height = visibleH,
-			backgroundAlpha = BG_ALPHA,
+			backgroundAlpha = backgroundAlpha(),
 			scrollable = scrolls,
 			contentHeight = contentH,
 			-- Width only: the height follows the number of timers.
@@ -729,9 +941,9 @@ function M.create(app)
 			minWidth = MIN_WIDTH,
 			minHeight = visibleH,
 			maxHeight = visibleH,
-			-- Alt is already the deliberate "move" gesture, so don't also require the
-			-- game's interface to be unlocked (PrettyUI's default).
-			respectInterfaceLock = false,
+			-- PrettyUI's default, said outright: locked like the game's interfaces (no
+			-- Alt-drag, no resizing while the interface is locked).
+			respectInterfaceLock = true,
 			onPositionChange = function(_, x, y)
 				settings.x, settings.y = x, y
 				-- Deferred: PersistentDB fails in PrettyUI's context. The menu would be
@@ -755,7 +967,23 @@ function M.create(app)
 		end
 
 		local content = p.content
-		header = { top = top }
+		-- The band goes in the frame container, above PrettyUI's scroll area, which
+		-- is moved down to start under it (PrettyUI 1.3.0 internals; without them the
+		-- band is drawn over the top of the cells, which still works).
+		local frame = p.dock and p.dock.container
+		local scroll = p.dock and p.dock.scroll
+		if frame and scroll and scroll.root and scroll.SetSize then
+			scroll.root:SetPos(0, band)
+			scroll:SetSize(0, -band, 1.0, 1.0)
+		else
+			frame = content
+		end
+		container = frame ~= content and frame or nil
+		if container then
+			registerTipContext(p, container, layer)
+			closesMenu(container)
+		end
+		header = {}
 		-- A click anywhere on the overlay that no button takes closes the action menu.
 		-- Made first, so it sits behind everything; rows and labels are clickthrough,
 		-- so their clicks land here. The frame's clicks reach the panel root. (The game
@@ -767,12 +995,19 @@ function M.create(app)
 		closesMenu(p.root)
 		header.catcher = catcher
 
-		if settings.showHeader ~= false then
-			buildHeader(content)
+		if showHeader then
+			buildHeader(frame)
+		end
+		if not builtLocked then
+			-- Unlocked: drag by the header, or by the thin bar.
+			if not showHeader then
+				buildTitleBar(frame)
+			end
+			dragLayer = buildDragLayer(layer)
 		end
 		if #app.timers == 0 then
-			local empty = text(content, PAD, top + 4, 20, 20, TEXT_PAUSED)
-			empty.content = settings.showHeader ~= false and "No timers yet. Click + to add one."
+			local empty = text(content, PAD, listTop + 4, 20, 20, TEXT_PAUSED)
+			empty.content = showHeader and "No timers yet. Click + to add one."
 				or "No timers yet. Add one from the plugin window."
 			header.empty = empty
 		end
@@ -781,7 +1016,7 @@ function M.create(app)
 		end
 		if app.clockStale then
 			-- main.lua sets clockStale when the game clock stops changing (hidden).
-			local warn = text(content, PAD, top + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
+			local warn = text(content, PAD, listTop + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
 			warn.enabled = true -- receive hover, for the tooltip
 			closesMenu(warn) -- the tooltip makes it take clicks
 			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(warn, content, { text = WARN_TIP, placement = "above" })
@@ -920,6 +1155,35 @@ function M.create(app)
 				end
 			end
 			tickCount = tickCount + 1
+			if drag and tickCount - drag.heldAt > RELEASE_TICKS then
+				-- ONHOLD repeats while the button is held: none for a while means the
+				-- release never reached us (say, let go outside the game window). End
+				-- the drag, or the drag layer would stay over the whole screen.
+				stopDrag()
+			end
+			if panel and refreshDue and interfaceLocked() ~= builtLocked then
+				-- The interface was locked or unlocked: rebuild to add or drop the drag
+				-- layer (and, with the header hidden, the title bar).
+				dirty = true
+			end
+			if panel and not drag then
+				-- PrettyUI raises the panel when an Alt-drag or a resize starts, which
+				-- puts it over our drag layer: raise that again once it's over. And keep
+				-- the drag layer on the band wherever the panel went (Alt-drag, or held on
+				-- screen as the game window resized).
+				local busy = panel.dragState ~= nil or (panel.dockResize and panel.dockResize.dragState) ~= nil
+				if dragLayer then
+					if panelBusy and not busy then
+						dragLayer:MoveToFront()
+					end
+					local root = panel.root
+					if root.x ~= placedX or root.y ~= placedY then
+						placedX, placedY = root.x, root.y
+						placeHandles()
+					end
+				end
+				panelBusy = busy
+			end
 			if dirty then
 				build()
 				if reopenMenuFor then
@@ -939,6 +1203,21 @@ function M.create(app)
 		destroy = destroyPanel,
 		isBuilt = function()
 			return panel ~= nil
+		end,
+		-- Apply overlaySettings.opacity to the background, without a rebuild (the
+		-- plugin window's slider calls this as it moves).
+		setOpacity = function()
+			local p = panel
+			local background = p and p.dock and p.dock.background
+			if not (p and background) then
+				if p then
+					dirty = true -- no PrettyUI internals: rebuild to apply it
+				end
+				return
+			end
+			-- As PrettyUI 1.3.0 applies it (Panel:_SetBackgroundTransparency).
+			p.backgroundAlpha = backgroundAlpha()
+			background.alpha = p.backgroundAlpha * (p.transparencyScale or 1)
 		end,
 	}
 end

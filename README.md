@@ -17,9 +17,13 @@ it first.
   button (restart once the timer is done), and an action-menu button that opens
   Restart, Edit and Delete (delete asks first), plus up and down arrows to reorder
   when there is more than one timer (the menu stays open under the moved
-  timer). A click elsewhere on the overlay closes it. Hold **Alt** and drag
-  anywhere on the panel to move it, even with the game interface locked; drag
-  its left or right edge to make it wider or narrower. Position and width are
+  timer). A click elsewhere on the overlay closes it. Like the game's own
+  interfaces, it follows the game's interface lock: while unlocked, drag its
+  header to move it, and drag its left or right edge to make it wider or
+  narrower; while locked, it stays put. With
+  the header hidden, unlocking shows a thin brown bar inside its top edge, with
+  a border under it, as the game's own interfaces do, to drag it by. The header
+  stays in place while the timers under it scroll. Position and width are
   saved. **+** adds a timer; the eye button hides the overlay; the layout button
   (a list or grid icon, its tooltip describing each layout) opens a menu of the
   layouts. The header (title and those buttons) can be hidden from the plugin
@@ -44,11 +48,13 @@ it first.
   seconds), and with
   "Popup when finished" a popup shows the timer's name (names collect if
   several finish). It starts at the top centre of the game screen; drag its
-  title bar to move it (the spot is saved). It closes after 5 seconds by default
+  title bar to move it while the game's interface is unlocked (the spot is
+  saved). It closes after 5 seconds by default
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, pick its layout, reset its position and size, and under "Popup alerts" set how
+  or its header, pick its layout, set its background opacity (60% by default),
+  reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, on shutdown,
   and every 30 s while one is running, with the time of the save. Timers keep
@@ -236,7 +242,8 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.
 - Things inferred from PrettyUI 1.3.0's source rather than its docs (the
-  `dockResize` handles, `panel.dock.scroll`, `Window.titleDrag`, the combo box's
+  `dockResize` handles, `panel.dock.scroll` and `panel.dock.container`,
+  `panel.dockBounds`, `Window.titleDrag`, the combo box's
   `dropdown._onEntryClick`, `_Filter`, `_Open`, `_Close` and
   `dropdown._RebuildRows`); a PrettyUI
   update could change them. They are declared, marked internal, in

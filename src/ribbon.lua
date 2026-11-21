@@ -7,6 +7,7 @@
 -- way back to a hidden overlay, and a second place to add timers.
 
 local Overlay = require("src/overlay") -- for the layout choices and their tooltip
+local store = require("src/store") -- for the opacity slider's step
 
 local M = {}
 
@@ -23,10 +24,16 @@ function M.create(app)
 	local overlayToggle ---@type prettyui.CheckboxButton?
 	local layoutCombo ---@type prettyui.ComboBox?
 	local alarmToggle ---@type prettyui.CheckboxButton?
+	local opacityText ---@type ui.Text?
+	local opacitySlider ---@type prettyui.Slider?
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
 	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
 		layoutKeys[i], layoutIDs[choice.key] = choice.key, i
+	end
+
+	local function opacityLabel()
+		return "Background opacity: " .. tostring(app.overlaySettings.opacity) .. "%"
 	end
 
 	local function summaryText()
@@ -47,6 +54,7 @@ function M.create(app)
 			view:Destroy()
 		end
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
+		opacityText, opacitySlider = nil, nil
 	end
 
 	-- Event.ContentLayerReady handler.
@@ -108,10 +116,24 @@ function M.create(app)
 				end
 			end),
 		})
+		-- The background's opacity: applied as the slider moves, saved once it stops.
+		opacityText = v:AddText(opacityLabel())
+		opacitySlider = v:AddSlider({
+			min = 0,
+			max = 100,
+			step = store.OPACITY_STEP,
+			value = app.overlaySettings.opacity,
+			onChange = app.defer(function(_, value)
+				actions.setOverlayOpacity(value)
+				if opacityText then
+					opacityText.content = opacityLabel()
+				end
+			end),
+		})
 		v:AddSimpleButton("Reset position and size", app.defer(function()
 			actions.resetOverlayPosition()
 		end))
-		v:AddText("Hold Alt and drag the overlay to move it, or drag its left or right edge to resize it.")
+		v:AddText("Unlock the game's interface to move and resize the overlay.")
 
 		v:AddTitle("Alarms")
 		alarmToggle = v:AddCheckboxButton({
@@ -121,7 +143,7 @@ function M.create(app)
 				actions.setMasterAlarms(selected)
 			end),
 		})
-		v:AddText("Alarms then ignore the game's Sound effects and Voice over sliders, and play"
+		v:AddText("When enabled alarms then ignore the game's Sound Effects and Voice Over sliders, and may play"
 			.. " louder than those channels do, even when they are at 100%.")
 
 		v:AddTitle("Popup alerts")
@@ -173,6 +195,7 @@ function M.create(app)
 			-- The window was closed: forget it (nothing left to destroy). The next
 			-- ContentLayerReady mounts a fresh one.
 			view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
+			opacityText, opacitySlider = nil, nil
 			return
 		end
 		if summary then
@@ -188,6 +211,10 @@ function M.create(app)
 		local master = app.overlaySettings.masterAlarms == true
 		if alarmToggle and alarmToggle:IsSelected("master") ~= master then
 			alarmToggle:SetSelected("master", master, false)
+		end
+		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.overlaySettings.opacity then
+			opacitySlider:SetValue(app.overlaySettings.opacity, false) -- no onChange
+			opacityText.content = opacityLabel()
 		end
 		-- The layout, when it was picked from the overlay's header menu.
 		local layoutID = layoutIDs[app.overlaySettings.layout] or 1

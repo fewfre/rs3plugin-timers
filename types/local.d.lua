@@ -38,8 +38,32 @@ function audio.SoundPlaybackParams.new() end
 ---@field root ui.Layer Outer layer of the docked surface.
 ---@field contentWidth number Width inside the frame (1.3.0 source).
 ---@field width number Current width, frame included (1.3.0 source; updated by SetSize).
----@field dock? { scroll?: { scrollY?: number } } Internal (1.3.0 source): the docked surface; read only for its scroll offset.
+---@field dock? prettyui.PanelSurface Internal (1.3.0 source): the docked surface.
+---@field dockBounds? { Clamp: fun(self) } Internal (1.3.0 src/core/drag_bounds.lua): keeps the panel on screen; Clamp() after moving root.
+---@field dragState? table Internal (1.3.0 source): set while an Alt-drag is moving the panel.
+---@field backgroundAlpha? number Internal (1.3.0 source): the background alpha asked for, 0 to 1.
+---@field transparencyScale? number Internal (1.3.0 source): 1 unless it follows the game's transparency.
 ---@field dockResize? prettyui.ResizeController Internal (1.3.0 source): present when `resizable`.
+
+--- Internal (1.3.0 src/panel.lua createSurface): a panel surface. `container` is the
+--- content container inside the frame; the scroll area fills it, unless moved.
+---@class prettyui.PanelSurface
+---@field container? ui.Layer
+---@field background? ui.Sprite The tiled background; its alpha is backgroundAlpha * transparencyScale.
+---@field scroll? { scrollY?: number, root?: ui.Layer, SetSize?: fun(self, width: number, height: number, widthAnchor?: number, heightAnchor?: number) }
+
+---@class prettyui.TooltipModule
+local TooltipModule = {}
+
+--- Internal (1.3.0 src/tooltip.lua): tooltips attached with `collection` as their
+--- parent are built in `parent` and placed at `position(target)`.
+---@param collection ui.Component
+---@param parent ui.Component
+---@param position fun(target: ui.Component): number, number
+function TooltipModule.registerContext(collection, parent, position) end
+
+---@param collection ui.Component
+function TooltipModule.unregisterContext(collection) end
 
 --- Internal (1.3.0 src/core/resize.lua): a panel's resize handles and their refresh.
 ---@class prettyui.ResizeController

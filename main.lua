@@ -261,6 +261,19 @@ function actions.setMasterAlarms(on)
 	actions.saveOverlay()
 end
 
+-- The overlay's background opacity, in percent (the plugin window's slider). Saved
+-- once the slider has been still for a moment, not on every step of a drag.
+local opacitySaveIn = 0
+function actions.setOverlayOpacity(percent)
+	local opacity = store.opacity(percent)
+	if not opacity or opacity == app.overlaySettings.opacity then
+		return
+	end
+	app.overlaySettings.opacity = opacity
+	overlay.setOpacity()
+	opacitySaveIn = 25
+end
+
 -- Show a sample finish popup, so it can be dragged into place.
 function actions.showTestPopup()
 	popup.show("Test: drag the title bar to move it")
@@ -452,6 +465,12 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
 	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
+	end
+	if opacitySaveIn > 0 then
+		opacitySaveIn = opacitySaveIn - 1
+		if opacitySaveIn == 0 then
+			actions.saveOverlay()
+		end
 	end
 	overlay.onTick(refreshDue)
 	popup.onTick(DT)
