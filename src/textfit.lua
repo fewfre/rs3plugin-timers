@@ -26,6 +26,12 @@ local function measurer()
 	end
 end
 
+-- `text`'s width in px, or nil when the font can't be measured.
+function M.width(text)
+	local width = measurer()
+	return width and width(text) or nil
+end
+
 -- `text` cut to fit `maxWidth` px, or unchanged if it fits.
 function M.fit(text, maxWidth)
 	local width = measurer()

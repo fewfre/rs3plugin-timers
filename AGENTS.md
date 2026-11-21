@@ -14,6 +14,18 @@
 - `gh` is not installed; use `curl` against api.github.com for GitHub lookups.
 - `C:\ProgramData\Jagex\RuneScape-BETA\dev_plugins\persistent-timers` is a junction to this
   repo: edits are live after `prl`. Never delete it recursively.
+- The beta client's PersistentDB is SQLite: `C:\ProgramData\Jagex\RuneScape-BETA\plugins\PluginData.db`,
+  table `DataStore (PluginID, Key, Type, Value)`. Open it read-only (`?mode=ro`) to see what the
+  plugin stored.
+- The `id` global can't list names. Its namespaces (Achievement ... Sound, Music, VarPlayer:
+  34 of them, Nov 2026) are tables holding only `FromID` (a function) and `assetTypeID`; names
+  such as `id.Sound.ARCH_INFO_POPUP` resolve on lookup; an unknown name gives no usable number
+  (checked in the client, Nov 2026). `audio.Play` takes a numeric ID. The
+  sound names and numbers are in the client's cache instead: README "Game sound IDs", and
+  `tools/sound_names.py` to list them (keep the CSV out of the repo). Seen with a dev probe
+  that walked `id` in batches, saving checkpoints (they reached PluginData.db). Both dump attempts were followed by a
+  client crash, the second after the probe had finished; both had called `log(...)`, so `log`
+  is the main suspect (unconfirmed). Avoid `log` until that's ruled out.
 - Beta client: no download. `launch-beta.cmd` starts the Jagex Launcher with
   `--config="jagex:launch=runescape,args=[configURI=rs-launch://www.runescape.com/jav_config_beta.ws]"`
   (literal brackets; `%5B`/`%5D` are not decoded and silently launch live). Launcher log:
@@ -74,10 +86,16 @@
 - `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
   Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
   strings.
+- While the game's developer console is open, no hover cursor changes anywhere (resize
+  edges, buttons): close it before checking a cursor (seen in the client, Nov 2026).
 - `Event.Logic` runs at 50 Hz. Subscribing the same name twice keeps the *first* callback.
 - `rgba` is `0xRRGGBBAA`. Game fonts lack most non-ASCII glyphs; keep UI strings ASCII.
-- `audio.Play(Plugin.resources.<name>, params)` loads the resource itself;
-  `PluginResource:Load()` returns a status enum, not the resource.
+- Alarms are game sounds only: `audio.Play(id.Sound[name])`, no params (proven with
+  ARCH_INFO_POPUP). No bundled sound files (custom resources get extra review in moderation).
+  A dev plugin lists "Test: missing sound (dev only)", a name the game doesn't have: pick it
+  and save to see the missing-alarm handling (editor note, fallback sound). For
+  plugin resources, should they come back: `audio.Play(Plugin.resources.<name>, params)` loads
+  the resource itself; `PluginResource:Load()` returns a status enum, not the resource.
 - `ui.InputField:Setup(visibility, filter, maxLength)`: the first argument is
   `ui.TextContentVisibilityMode`.
 - A global `PluginShutdown()` must unsubscribe events (directly, not via pcall) and destroy

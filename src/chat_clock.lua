@@ -11,6 +11,8 @@
 -- Needs the optional `chatAccess` permission. Without it, or with an unusable
 -- timestamp, main.lua keeps using the game clock.
 
+local dev = require("src/dev")
+
 local M = {}
 
 local SUB = "persistenttimers-chatclock"
@@ -31,13 +33,9 @@ end
 -- plugin's own load did (as for UberMouse/rsplugins' dev-bridge). Done once per
 -- install (remembered in the store), so turning it off later with
 -- `ppd persistent-timers chatAccess` sticks, e.g. to test without chat.
--- Plugin.RemoteID is undocumented: negative for dev plugins (rsplugins notes), a
--- mod.io id when published, where this does nothing.
+-- Published (not a dev plugin), this does nothing.
 local function devSelfGrant(store)
-	local ok, remoteID = pcall(function()
-		return Plugin.RemoteID
-	end)
-	if not ok or type(remoteID) ~= "number" or remoteID >= 0 then
+	if not dev.isDevPlugin() then
 		return
 	end
 	if store.devChatGrantDone() or granted() then

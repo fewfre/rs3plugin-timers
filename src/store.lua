@@ -15,7 +15,16 @@ local DEV_GRANT_KEY = "persistent-timers-dev-chat-grant"
 
 -- Default overlay placement, in plugin-layer interface units (top-left area,
 -- clear of the minimap/ribbon on the right).
-M.OVERLAY_DEFAULTS = { x = 40, y = 120, width = 300, visible = true, showHeader = true, popupSeconds = 5 }
+M.OVERLAY_DEFAULTS = {
+	x = 40,
+	y = 120,
+	width = 300,
+	visible = true,
+	showHeader = true,
+	layout = "column",
+	popupSeconds = 5,
+}
+local LAYOUT_NAMES = { column = true, multi = true, row = true, compact = true } -- src/overlay.lua's layouts
 
 -- A valid popup duration: a whole number of seconds >= 0 (0 = until closed), or nil.
 function M.popupSeconds(value)
@@ -62,7 +71,7 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, popupX?, popupY?, popupSeconds }: the overlay panel, and the
+-- { x, y, width, visible, showHeader, layout, popupX?, popupY?, popupSeconds }: the overlay panel, and the
 -- finish popup's spot (nil = default, top centre) and how long it stays (0 = until
 -- closed). Missing or invalid fields take the defaults.
 function M.loadOverlay()
@@ -75,6 +84,7 @@ function M.loadOverlay()
 			width = d.width,
 			visible = d.visible,
 			showHeader = d.showHeader,
+			layout = d.layout,
 			popupSeconds = d.popupSeconds,
 		}
 	end
@@ -84,6 +94,7 @@ function M.loadOverlay()
 		width = tonumber(stored.width) or d.width,
 		visible = stored.visible ~= false,
 		showHeader = stored.showHeader ~= false,
+		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
@@ -97,6 +108,7 @@ function M.saveOverlay(settings)
 		width = settings.width,
 		visible = settings.visible,
 		showHeader = settings.showHeader ~= false,
+		layout = settings.layout,
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,

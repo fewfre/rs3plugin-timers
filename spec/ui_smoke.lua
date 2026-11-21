@@ -30,7 +30,17 @@ ui = { Interfaces = { GetComponent = function() if not LAYER_GONE then return LA
     GetInterface = function(_, id) if not DEAD[id] then return {} end end },
   Layer={new=comp}, Rectangle={new=comp}, Text={new=comp},
   AlignMode={BOTTOMRIGHT=2, CENTRE=1}, Hook={ONCLICK=7, ONMOUSEOVER=8, ONMOUSELEAVE=9}, InputFieldFilterMode={NUMERIC=3} }
-id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound={ARCH_INFO_POPUP=99},
+-- id.Sound: every name resolves (these three to fixed numbers, any other to its
+-- own from 1001) except those a test marks as gone from the game
+REMOVED_SOUNDS = {}
+SOUND_OVERRIDES = {} -- name -> what id.Sound answers instead (e.g. a -1 placeholder)
+local soundNumbers, lastSound = { ARCH_INFO_POPUP=99, CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3=11, LEVEL_UP_SPARKLE=12 }, 1000
+MOCK_SOUND = setmetatable({}, { __index = function(_, name)
+  if SOUND_OVERRIDES[name] ~= nil then return SOUND_OVERRIDES[name] end
+  if REMOVED_SOUNDS[name] or name:find("^PERSISTENT_TIMERS_") then return nil end
+  if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
+  return soundNumbers[name] end })
+id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end } },
   Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 } } }
@@ -83,14 +93,31 @@ local function deliverChat()
     CHATLOG[#CHATLOG + 1] = ev.chatMessage
   end
 end
-Event = { Logic = { Subscribe=function(_, f) logic=function(...) TICK = TICK + 1; deliverChat(); return f(...) end end, Unsubscribe=function() logic=nil end },
+-- Event.Logic: named subscriptions, run in order; the same name twice keeps the first (as the client does)
+LOGIC_SUBS, LOGIC_ORDER = {}, {}
+local function logicSubscribe(name, f)
+  if LOGIC_SUBS[name] then return end
+  LOGIC_SUBS[name] = f; LOGIC_ORDER[#LOGIC_ORDER + 1] = name
+  logic = function(...)
+    TICK = TICK + 1; deliverChat()
+    for _, n in ipairs(LOGIC_ORDER) do if LOGIC_SUBS[n] then LOGIC_SUBS[n](...) end end
+  end
+end
+local function logicUnsubscribe(name)
+  LOGIC_SUBS[name] = nil
+  for i, n in ipairs(LOGIC_ORDER) do if n == name then table.remove(LOGIC_ORDER, i) break end end
+  if #LOGIC_ORDER == 0 then logic = nil end
+end
+Event = { Logic = { Subscribe=logicSubscribe, Unsubscribe=logicUnsubscribe },
   ContentLayerReady = { Subscribe=function(_, f) layerSub=f end, Unsubscribe=function() layerSub=nil end },
   ChatMessage = { Subscribe=function(name, f) chatSubs[name]=f end, Unsubscribe=function(name) chatSubs[name]=nil end },
   OptionalPermissionChanged = { Subscribe=function() end, Unsubscribe=function() end } }
-Plugin = { resources = { bell = { name="bell" }, alarm2 = { name="alarm2" } },
+Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
-audio = { AudioBus={SFX=0}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r) played[#played+1]=r.name
-  local inst = { name = r.name, playing = true }
+audio = { AudioBus={SFX=0}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)
+  local name = type(r) == "number" and ("#" .. r) or r.name -- game sounds play by number
+  played[#played+1]=name; PLAY_VOLUME = params and params.volume
+  local inst = { name = name, playing = true }
   function inst:Stop() self.playing = false end
   INSTANCES[#INSTANCES+1] = inst
   return inst end }
@@ -123,10 +150,43 @@ local function host(root)
     function g:SetSelected(v, s) self.sel[v] = s end
     function g:click(v) self.sel[v] = not self.sel[v]; if self.onChange then self.onChange(self, {}, v, self.sel[v]) end end
     self.added[#self.added+1]=g; return g end
-  function h:AddComboBox(o) local c = { id = o.selectedID, o = o }
+  function h:AddComboBox(o) local c = { id = o.selectedID, o = o, entries = o.entries }
     function c:GetSelectedID() return self.id end
     local onChange = asPrettyUI(o.onChange)
     function c:pick(i) self.id = i; onChange(self, i, "x") end
+    -- PrettyUI 1.3.0's ordered combo box: its list's entry-click handler selects, then closes
+    if o.entries[1] and o.entries[1].order then
+      c.open = false
+      function c:_Open() self.open = true; self.dropdown.root:MoveToFront() end
+      function c:Select(entryID, trigger) self.id = entryID; if trigger then onChange(self, entryID, "x") end return true end
+      function c:_Close() self.open = false end
+      c.dropdown = { _onEntryClick = function(_, entryID) c:Select(entryID, true); c:_Close() end,
+        entriesByID = {}, rebuilds = 0, root = comp(LAYER) }
+      function c.dropdown:_RebuildRows() self.rebuilds = self.rebuilds + 1 end
+      function c.dropdown:SetSelected() end
+      function c.dropdown:SetScrollPosition() end
+      function c.dropdown:SetEntryVisible(entryID, v) self.entriesByID[entryID].visible = v; self:_RebuildRows() end
+      function c:_LayoutDropdown() end
+      c.entries, c.entriesByID = {}, {}
+      for _, e in ipairs(o.entries) do
+        local entry = { id = e.id, label = e.label, order = e.order, visible = true }
+        c.entries[#c.entries + 1] = entry; c.entriesByID[e.id] = entry
+        c.dropdown.entriesByID[e.id] = { id = e.id, visible = true }
+      end
+      -- PrettyUI's own filter: one SetEntryVisible (a full rebuild) per entry
+      function c:_Filter(value)
+        local q = string.lower(tostring(value or ""))
+        for _, entry in ipairs(self.entries) do
+          entry.visible = q == "" or string.find(string.lower(entry.label), q, 1, true) ~= nil
+          self.dropdown:SetEntryVisible(entry.id, entry.visible)
+        end
+      end
+      function c:clickEntry(i) self.dropdown._onEntryClick(self.dropdown, i) end
+      -- its window shows / hides the list on re-sync (PrettyUI's _RegisterOverlay)
+      if self.overlays then
+        self.overlays[c.dropdown.root] = { isVisible = function() return c.open and not c.clipped end }
+      end
+    end
     self.added[#self.added+1]=c; return c end
   function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
   h.AddSimpleButton = h.AddFancyButton
@@ -167,7 +227,7 @@ prettyui = {
       for _, k in ipairs({ "n", "s", "e", "w", "nw_v", "nw_h", "ne_v", "ne_h", "sw_v", "sw_h", "se_v", "se_h" }) do
         local h = comp(LAYER)
         h.cursorConfig = {}
-        h.opConfig = { ClearOpCursors = function() end, SetOpCursor = function(self, _, cid) self.cursor = cid end }
+        h.opConfig = { ClearOpCursors = function() end, SetOpCursor = function(self, _, cid) self.cursor = cid; CURSOR_WRITES = (CURSOR_WRITES or 0) + 1 end }
         h.edgeCursor = (k == "e" or k == "w") and "horizontal" or (k == "n" or k == "s") and "vertical" or "diagonal"
         handles[k] = h
       end
@@ -184,6 +244,7 @@ prettyui = {
       function p.dockResize:Refresh() self:_Refresh(true) end
     end
     p.width = o.width
+    p.dock = { scroll = { scrollY = 0 } } -- PrettyUI's scroll controller; scrollY moves the content up
     -- like PrettyUI's: resize handles call it; it updates width and contentWidth
     function p:SetSize(w, h) self.width = w; self.contentWidth = w - 8; root.width = w end
     p.opts = {}; for k, v in pairs(o) do p.opts[k] = v end
@@ -193,6 +254,7 @@ prettyui = {
     return p end },
   Window = { new = function(parent, o) local root = comp(parent); root.width = o.width
     local w = track(host(root)); w.opts = o
+    w.overlays = {}
     function w:Show() end
     function w:Close() if o.onClose then o.onClose(self) end self:Destroy() end
     w.contentHeight = 380 -- what PrettyUI's flow layout would report for the form
@@ -226,7 +288,7 @@ local function popupShows(text)
 end
 
 -- start with one stored timer (blank name, 90 min, half done) and a saved overlay spot
-db["persistent-timers"] = { { name = "", length = 5400, remaining = 2700, sound = "alarm2" } }
+db["persistent-timers"] = { { name = "", length = 5400, remaining = 2700, sound = "LEVEL_UP_SPARKLE" } }
 db["persistent-timers-overlay"] = { x = 500, y = 200, visible = true }
 dofile("main.lua")
 assert(PANEL and PANEL.opts.x == 500 and PANEL.opts.y == 200, "overlay restored at saved position")
@@ -244,11 +306,10 @@ local function checkHandles(when)
   end
 end
 checkHandles("after build")
--- nothing is rewritten on later refreshes (PrettyUI's own per-tick refresh)
-rz.handles.n.clickthrough = false
-rz:_Refresh(false)
-assert(rz.handles.n.clickthrough == false, "no per-tick writes")
-rz.handles.n.clickthrough = true
+-- only when PrettyUI enables or disables a handle: no cursor writes every tick
+local writesBefore = CURSOR_WRITES
+rz:_Refresh(false); rz:_Refresh(false)
+assert(CURSOR_WRITES == writesBefore, "no writes while nothing changed")
 -- after PrettyUI disables and re-enables the handles (it resets them), re-applied
 rz.off = true; rz:_Refresh(false); rz.off = false; rz:_Refresh(false)
 checkHandles("after re-enable")
@@ -292,15 +353,58 @@ assert(popupChoice.choices[1].tooltip:find("Drag the popup by its title bar"), "
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
 for _, a in ipairs(WINDOW.added) do if a.IsSelected then a:click("notify"); a:click("pulse") end end
 local combo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then combo = a end end
-combo:pick(2); logic()
-assert(playingNames() == "alarm2", "first preview plays")
-combo:pick(3); logic()
-assert(playingNames() == "bell", "picking another stops the previous preview: " .. playingNames())
-assert(played[#played] == "bell", "sound preview on pick")
+-- Alt1's order (Nuclear Meltdown, unused there, last), kept by `order`: the game's combo sorts by label
+assert(combo.o.maxVisibleEntries == 14, "sound dropdown shows more rows")
+-- opening re-runs the filter: batched into one rebuild, none for a plain open (PrettyUI's
+-- own did a full rebuild per entry, which froze the client with this many sounds)
+local list = combo.dropdown
+combo:_Filter("")
+assert(list.rebuilds == 0, "plain open: no rebuild: " .. list.rebuilds)
+combo:_Filter("cabbage")
+local shown = 0; for _, e in pairs(list.entriesByID) do if e.visible then shown = shown + 1 end end
+assert(list.rebuilds == 1 and shown == 4, "filter: one rebuild, the four cabbages: " .. list.rebuilds .. ", " .. shown)
+combo:_Filter("")
+assert(list.rebuilds == 2, "clearing the filter: one more rebuild")
+-- picking from the list previews it and leaves the list open, to try the next
+local catcher; for _, k in ipairs(WINDOW.root.kids) do if k.hooks and k.hooks[ui.Hook.ONCLICK] and k.hidden and not k.dead then catcher = k end end
+assert(catcher, "a hidden click catcher for the sound list, inside the editor window")
+for _, k in ipairs(LAYER.kids) do assert(k.hooks == nil or k.hooks[ui.Hook.ONCLICK] == nil or k ~= catcher, "not on the shared layer") end
+combo:_Open()
+assert(combo.open and not catcher.hidden and list.root.front > catcher.front, "open: catcher shown, under the list")
+combo:clickEntry(2); logic()
+assert(combo.open and combo.id == 2 and playingNames() == "#11", "list stays open after a pick: " .. playingNames())
+-- a click anywhere else (on the catcher) closes it; the catcher hides again
+catcher.hooks[ui.Hook.ONCLICK]()
+assert(not combo.open and catcher.hidden, "a click elsewhere closes the list")
+-- the window hiding the list on a re-sync (its field scrolled out of view) hides the catcher too
+combo:_Open(); combo.clipped = true
+local listOverlay = WINDOW.overlays[list.root]
+assert(listOverlay.isVisible() == false and catcher.hidden, "list hidden by a re-sync: catcher hidden")
+combo.clipped = false
+assert(listOverlay.isVisible() == true and not catcher.hidden, "and back with it")
+catcher.hooks[ui.Hook.ONCLICK]()
+for _, i in ipairs(INSTANCES) do i.playing = false end
+local labels = {}; for i, e in ipairs(combo.o.entries) do labels[i] = e.label; assert(e.order == i, "ordered entry " .. i) end
+-- None first, then the catalog's own order
+local Sound = require("src/sound")
+-- (not the dev-only test entry, last: this isn't a dev plugin)
+assert(labels[1] == "None" and #labels == #Sound.SOUNDS - 1 and Sound.SOUNDS[#Sound.SOUNDS].devTest,
+  "None, then the catalog: " .. table.concat(labels, ","))
+for i, e in ipairs(Sound.SOUNDS) do assert(e.devTest or labels[i] == e.label, "dropdown order matches the catalog at " .. i) end
+-- a game sound is looked up by name and played by its number, with no parameters
+local function pickLabel(label) for _, e in ipairs(combo.o.entries) do if e.label == label then combo:pick(e.id) end end; logic() end
+pickLabel("Info popup (Archaeology)")
+assert(playingNames() == "#99" and PLAY_VOLUME == nil, "game sound by name (mock id.Sound.ARCH_INFO_POPUP = 99): " .. playingNames())
+pickLabel("Level up sparkle")
+assert(playingNames() == "#12", "preview plays: " .. playingNames())
+pickLabel("Achievement")
+assert(playingNames() == "#11", "picking another stops the previous preview: " .. playingNames())
+assert(played[#played] == "#11", "sound preview on pick")
 WINDOW:find("Add timer").fn()
 assert(#db["persistent-timers"] == 1, "nothing saved inside the click itself")
 logic()
 assert(#db["persistent-timers"] == 2 and db["persistent-timers"][2].name == "Herb run", "added, name cleaned")
+assert(catcher.dead, "the sound list's click catcher goes with the editor window")
 assert(rowsShown() == 2, "row added on the same tick")
 
 assert(playingNames() == "", "closing the editor stops the preview: " .. playingNames())
@@ -315,10 +419,10 @@ assert(err and #db["persistent-timers"] == 2, "zero duration rejected")
 WINDOW:find("Cancel").fn(); logic()
 assert(objs[WINDOW] == nil, "cancel closes")
 
--- run 60 s: Herb run finishes -> bell + popup without its own jingle
+-- run 60 s: Herb run finishes -> its alarm + popup
 local before = #played
 ticks(60 * 50 + 30)
-assert(played[#played] == "bell" and #played == before + 1, "alarm on finish")
+assert(played[#played] == "#11" and #played == before + 1, "alarm on finish")
 assert(popupShows("Herb run") and objs[POPUP], "finish popup shows the name")
 assert(POPUP.opts.x == (1600 - 300) // 2 and POPUP.opts.y == 20, "default spot: top centre")
 assert(POPUP.opts.respectInterfaceLock == false and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt")
@@ -437,8 +541,10 @@ PANEL:SetSize(400, PANEL.opts.height); logic()
 local menuBtn = btn("MENU")
 local inner = 400 - 8 - 8
 assert(menuBtn.root.x == 4 + inner - 2 * 20 - 2 - 4 + 22, "buttons follow the right edge: " .. tostring(menuBtn.root.x))
-local timeCell; for _, k in ipairs(PANEL.content.kids) do for _, t in ipairs(k.kids) do if t.x == inner // 2 - 35 then timeCell = t end end end
+-- the countdown cell fits "999h 59:59" (mock font: 7 px a character, 10 characters) + 8
+local timeCell; for _, k in ipairs(PANEL.content.kids) do for _, t in ipairs(k.kids) do if t.x == inner // 2 - 39 then timeCell = t end end end
 assert(timeCell, "countdown centred in the wider row")
+assert(timeCell.width == 78, "countdown cell wide enough for 3-digit hours: " .. tostring(timeCell.width))
 assert(db["persistent-timers-overlay"].width ~= 400, "not saved mid-drag")
 ticks(25)
 assert(db["persistent-timers-overlay"].width == 400, "width saved once the edge is still")
@@ -557,9 +663,9 @@ print("OK; writes:", writes)
 local M0 = 29000100
 db["persistent-timers"] = {
   { name = "long", length = 3600, remaining = 1000 },
-  { name = "short", length = 600, remaining = 100, sound = "bell", notify = true },
+  { name = "short", length = 600, remaining = 100, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3", notify = true },
   { name = "held", length = 600, remaining = 300, paused = true },
-  { name = "other", length = 600, remaining = 50, sound = "bell", notify = true },
+  { name = "other", length = 600, remaining = 50, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3", notify = true },
 }
 db["persistent-timers-clock"] = { wall = M0 * 60 }
 setMinute(M0 + 10)
@@ -572,9 +678,9 @@ local shown; for _, k in ipairs(PANEL.content.kids) do for _, t in ipairs(k.kids
 assert(shown, "overlay's first build already shows the caught-up time")
 ticks(25)
 assert(math.abs(L()[1].remaining - 399.5) < 1e-3, "then counts down normally: " .. L()[1].remaining)
--- "short" and "other" both finished while away, both with the bell: one bell, one popup with both
+-- "short" and "other" both finished while away, both with the same alarm: it plays once, one popup with both
 assert(L()[2].remaining == 0 and L()[4].remaining == 0, "both finished while away")
-assert(played[#played] == "bell" and #played == before + 1, "the shared alarm plays once: " .. (#played - before))
+assert(played[#played] == "#11" and #played == before + 1, "the shared alarm plays once: " .. (#played - before))
 assert(popupShows("short") and popupShows("other") and POPUP.opts.title == "TIMERS FINISHED", "one popup listing both")
 assert(L()[3].remaining == 300, "paused timer untouched")
 -- the minute changes 0.5 s later: exactly 660 s have now passed since the save
@@ -594,6 +700,80 @@ setMinute(M0 + 5); logic()
 assert(math.abs(db["persistent-timers"][1].remaining - (1000 - 300)) < 1e-6, "caught up on the first tick: " .. db["persistent-timers"][1].remaining)
 PluginShutdown()
 print("OK: catch-up when the clock arrives after load")
+
+-- missing alarms: one no longer in the list, one the game no longer has. Both play
+-- the fallback (once, shared with a None timer's popup), and the editor says so
+REMOVED_SOUNDS.LEVEL_UP_SPARKLE = true
+db["persistent-timers"] = {
+  { name = "gone", length = 600, remaining = 600, sound = "DOG_BARK_1", notify = true },
+  { name = "removed", length = 600, remaining = 600, sound = "LEVEL_UP_SPARKLE" },
+  { name = "quiet", length = 600, remaining = 600, sound = "", notify = true },
+}
+db["persistent-timers-clock"] = { wall = M0 * 60 }
+setMinute(M0)
+dofile("main.lua")
+local Sound2 = require("src/sound")
+assert(Sound2.isMissing("DOG_BARK_1") and Sound2.isMissing("LEVEL_UP_SPARKLE") and not Sound2.isMissing(""), "missing: not listed, or not in the game")
+for _, e in ipairs(Sound2.comboEntries("")) do assert(e.label ~= "Level up sparkle", "a sound the game dropped isn't offered") end
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+local mcombo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then mcombo = a end end
+assert(mcombo.o.entries[1].label == "Missing: DOG_BARK_1" and mcombo.o.entries[1].order == 0, "a Missing entry first: " .. mcombo.o.entries[1].label)
+assert(mcombo:GetSelectedID() == Sound2.MISSING_ID, "and selected")
+local note; for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("no longer available") then note = a end end
+assert(note and note.content:find("Achievement", 1, true), "the editor says it's missing and what plays instead: " .. tostring(note and note.content))
+for _, i in ipairs(INSTANCES) do i.playing = false end
+mcombo:pick(Sound2.MISSING_ID); logic()
+assert(playingNames() == "#11", "previewing the Missing entry plays the fallback (Achievement): " .. playingNames())
+for _, i in ipairs(INSTANCES) do i.playing = false end
+WINDOW:find("Save").fn(); logic()
+assert(L()[1].sound == "DOG_BARK_1", "saving without a new pick keeps the key")
+before = #played
+ticks(600 * 50 + 30)
+-- the two missing alarms share the fallback; None's popup makes no sound of its own
+assert(#played == before + 1 and played[#played] == "#11", "all three finish: the fallback plays once: " .. (#played - before))
+-- the fallback the game no longer has is skipped for the next; with none left, nothing plays
+REMOVED_SOUNDS.CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3 = true
+assert(Sound2.alarmID("DOG_BARK_1") == 99 and Sound2.fallbackLabel() == "Info popup (Archaeology)", "next fallback: Info popup")
+REMOVED_SOUNDS.ARCH_INFO_POPUP = true; REMOVED_SOUNDS.MTX91_CHALLENGE_GEMS_WIN = true
+assert(Sound2.alarmID("DOG_BARK_1") == nil and Sound2.fallbackLabel() == nil, "no fallback left: silent")
+REMOVED_SOUNDS.CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3 = nil; REMOVED_SOUNDS.ARCH_INFO_POPUP = nil; REMOVED_SOUNDS.MTX91_CHALLENGE_GEMS_WIN = nil
+-- picking a real sound replaces it; the Missing entry is gone next time
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then mcombo = a end end
+mcombo:pick(2); logic()
+WINDOW:find("Save").fn(); logic()
+assert(L()[1].sound == Sound2.keyForIndex(2), "replaced")
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then mcombo = a end end
+assert(mcombo.o.entries[1].label == "None" and mcombo:GetSelectedID() == 2, "no Missing entry once replaced")
+WINDOW:find("Cancel").fn(); logic()
+-- a placeholder number for an unknown name (if the client answers with -1) is missing too
+SOUND_OVERRIDES.CHURCH_BELL = -1
+assert(Sound2.isMissing("CHURCH_BELL") and Sound2.alarmID("CHURCH_BELL") == 11, "-1 is not a sound")
+SOUND_OVERRIDES.CHURCH_BELL = nil
+-- dev plugins get a test entry the game doesn't have, listed anyway, to try this in the client
+local testKey = Sound2.SOUNDS[#Sound2.SOUNDS].key
+local function listed() for _, e in ipairs(Sound2.comboEntries("")) do if e.label:find("^Test: missing") then return true end end end
+assert(not listed(), "no test entry when published")
+Plugin.RemoteID = -5
+assert(listed() and Sound2.isMissing(testKey), "dev plugin: the test entry, a missing sound")
+Plugin.RemoteID = nil
+PluginShutdown()
+REMOVED_SOUNDS.LEVEL_UP_SPARKLE = nil
+print("OK: missing alarms")
+
+-- a popup with alarm None is silent: the popup plays no sound of its own
+db["persistent-timers"] = { { name = "hush", length = 600, remaining = 1, sound = "", notify = true } }
+db["persistent-timers-clock"] = { wall = M0 * 60 }
+setMinute(M0)
+dofile("main.lua")
+before = #played
+ticks(2 * 50)
+assert(popupShows("hush") and #played == before, "popup shown, nothing played: " .. (#played - before))
+PluginShutdown()
 
 -- with chat access: the exact time from the plugin's own chat line, even with the
 -- game clock hidden (its value stale, before the save)
@@ -667,10 +847,148 @@ assert(#consoleCalls == 2, "not granted again: ppd sticks")
 assert(#CHATLOG == logBefore, "without chat access: no chat line")
 assert(math.abs(LIVE["persistent-timers"][1].remaining - (1000 - 0.02)) < 1e-3, "and no chat catch-up (the game clock is stale here)")
 PluginShutdown()
+
 Plugin.RemoteID = nil
 ExecuteConsoleCommand = nil
 CHAT_OK = false
 print("OK: exact catch-up from a chat line")
+
+-- overlay layouts: row (cards side by side) and compact (pills), picked in the plugin window
+db["persistent-timers"] = {
+  { name = "one", length = 3600, remaining = 600 },
+  { name = "two", length = 3600, remaining = 1200, paused = true },
+  { name = "three", length = 3600, remaining = 1800 },
+  { name = "four", length = 3600, remaining = 2400 },
+  { name = "five", length = 3600, remaining = 3000 },
+}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" } -- old name: not supported
+db["persistent-timers-clock"] = nil
+dofile("main.lua")
+layerSub({ component = comp() })
+local layoutCombo; for _, a in ipairs(VIEW.added) do if a.GetSelectedID then layoutCombo = a end end
+assert(layoutCombo and layoutCombo:GetSelectedID() == 1, "layout choice in the plugin window: the old 'list' falls back to Column (single)")
+-- the dropdown keeps its order (PrettyUI's ordered combo box), single above multi
+assert(layoutCombo.entries[1].label == "Column (single)" and layoutCombo.entries[2].label == "Column (multi)"
+  and layoutCombo.entries[1].order == 1 and layoutCombo.entries[4].order == 4, "ordered entries")
+assert(PANEL.opts.maxWidth == 1024, "max width 1024")
+-- the header's layout icon: a menu of the four layouts, the current one greyed out
+local layoutIcon = btn("LIST_LAYOUT")
+assert(layoutIcon and layoutIcon.tooltip.text:find("Column %(multi%)"), "layout icon with the layouts in its tooltip")
+layoutIcon.action(); logic()
+assert(objs[MENU] and #MENU.added == 4 and MENU.added[1].label == "Column (single)" and MENU.added[1].disabled
+  and not MENU.added[3].disabled, "layout menu: four choices, current greyed")
+assert(MENU.opts.x == 40 + 4 + layoutIcon.root.x + 20 - 150 and MENU.opts.y == 120 + 4 + 2 + 20 + 2, "under the icon")
+layoutIcon.action(); logic()
+assert(not objs[MENU], "the icon closes it again")
+btn("LIST_LAYOUT").action(); logic()
+MENU:find("Row").fn(); logic()
+assert(db["persistent-timers-overlay"].layout == "row" and btn("GRID_LAYOUT") and not btn("LIST_LAYOUT"),
+  "chosen from the header; the icon shows the grid")
+assert(layoutCombo:GetSelectedID() == 3, "the plugin window's dropdown follows: " .. tostring(layoutCombo:GetSelectedID()))
+btn("GRID_LAYOUT").action(); logic()
+MENU:find("Column (single)").fn(); logic()
+assert(db["persistent-timers-overlay"].layout == "column", "and back")
+local function cells()
+  local out = {}
+  for _, k in ipairs(PANEL.content.kids) do if k.kids and #k.kids >= 4 then out[#out + 1] = k end end
+  return out
+end
+-- column (multi): one column at 300 wide; widened to 500, two 240-wide columns, filled downwards
+layoutCombo:pick(2); logic()
+assert(db["persistent-timers-overlay"].layout == "multi", "multi saved")
+local c = cells()
+assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[5].y == 26 + 4 * 32, "one column while narrow")
+local beforeMulti = PANEL
+PANEL:SetSize(500, PANEL.opts.height); ticks(27)
+assert(PANEL ~= beforeMulti, "rebuilt into columns once the drag settles")
+c = cells()
+assert(c[1].width == 240 and c[1].x == 4 and c[3].x == 4 and c[3].y == 26 + 2 * 32, "first column: timers 1 to 3")
+assert(c[4].x == 4 + 244 and c[4].y == 26 and c[5].y == 26 + 32, "second column: 4 and 5: " .. c[4].x)
+assert(PANEL.opts.height == 26 + (3 * 28 + 2 * 4) + 4 + 8, "height fits three lines: " .. PANEL.opts.height)
+assert(rowsShown() == 5 and btn("PAUSE"), "column rows keep their buttons")
+PANEL:SetSize(300, PANEL.opts.height); ticks(27) -- back to one column for the rest
+
+-- row: 136-wide cards, two per line in 284 (300 less frame and padding)
+layoutCombo:pick(3); logic()
+assert(db["persistent-timers-overlay"].layout == "row", "layout saved")
+c = cells()
+assert(#c == 5, "five cards: " .. #c)
+assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 140 and c[2].y == 26 and c[3].x == 4 and c[3].y == 26 + 48,
+  "two cards per line: " .. c[2].x .. "," .. c[3].y)
+assert(c[1].width == 136 and c[1].height == 44, "card size")
+assert(PANEL.opts.height == 26 + (3 * 44 + 2 * 4) + 4 + 8, "height fits three lines: " .. PANEL.opts.height)
+assert(rowsShown() == 5 and btn("PAUSE") and btn("PLAY"), "cards keep their pause and menu buttons")
+-- buttons top right by the name; the countdown below gets the card's full width (3-digit hours fit)
+assert(btn("MENU").root.y == c[1].y + 2, "card buttons at the top: " .. tostring(btn("MENU").root.y))
+local cardTime; for _, t in ipairs(c[1].kids) do if tostring(t.content):find("%d:%d") then cardTime = t end end
+assert(cardTime and cardTime.width == 136 - 12, "countdown spans the card: " .. tostring(cardTime and cardTime.width))
+-- compact: 88-wide pills, three per line, no buttons
+layoutCombo:pick(4); logic()
+c = cells()
+assert(#c == 5 and rowsShown() == 0 and not btn("PAUSE"), "pills, no buttons")
+assert(c[3].x == 4 + 2 * 92 and c[4].y == 26 + 26, "three pills per line: " .. c[3].x .. "," .. c[4].y)
+assert(PANEL.opts.height == 26 + (2 * 22 + 4) + 4 + 8, "height fits two lines: " .. PANEL.opts.height)
+ticks(25)
+local tipOne; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^one: ") then tipOne = t end end
+assert(tipOne and tipOne.text:find("left"), "pill tooltip: name and time left: " .. tostring(tipOne and tipOne.text))
+local tipTwo; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^two: ") then tipTwo = t end end
+assert(tipTwo and tipTwo.text:find("paused"), "paused pill says so")
+-- clicking a pill opens its menu, with Pause (or Resume) first
+c[1].hooks[ui.Hook.ONCLICK](); logic()
+assert(MENU and objs[MENU] and MENU.added[1].label == "Pause", "pill menu has Pause first")
+assert(MENU.opts.x == 40 + 4 + (4 + 88) - 110 and MENU.opts.y == 120 + 4 + 26 + 22 + 2, "menu under the pill")
+MENU:find("Pause").fn(); logic()
+assert(LIVE["persistent-timers"][1].paused == true, "paused from the pill menu")
+c = cells(); c[2].hooks[ui.Hook.ONCLICK](); logic()
+assert(MENU.added[1].label == "Resume", "a paused pill offers Resume")
+c[2].hooks[ui.Hook.ONCLICK](); logic()
+assert(not objs[MENU], "clicking the same pill closes it")
+-- widening: four pills fit per line, so it rebuilds once the drag settles
+local before = PANEL
+PANEL:SetSize(400, PANEL.opts.height); logic()
+assert(PANEL == before, "not rebuilt mid-drag")
+ticks(26)
+assert(PANEL ~= before, "rebuilt once settled")
+c = cells()
+assert(c[4].x == 4 + 3 * 92 and c[4].y == 26 and c[5].y == 26 + 26, "four per line now: " .. c[4].x)
+PluginShutdown()
+print("OK: overlay layouts")
+
+-- too many timers: the overlay scrolls, and nothing goes under the scrollbar (18)
+local many = {}
+for i = 1, 9 do many[i] = { name = "t" .. i, length = 3600, remaining = 600 * i } end
+db["persistent-timers"] = many
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "column" }
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(PANEL.opts.scrollable, "9 rows in Column (single): it scrolls")
+c = cells()
+assert(c[1].width == 300 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].width)
+-- scrolled down, the layout menu still drops from the icon where it now is
+PANEL.dock.scroll.scrollY = 30
+btn("LIST_LAYOUT").action(); logic()
+assert(MENU.opts.y == 120 + 4 + 2 + 20 + 2 - 30, "layout menu follows the scroll: " .. MENU.opts.y)
+MENU:find("Row").fn(); logic()
+-- row at 300: two cards would fit, but the scrollbar leaves room for one
+assert(PANEL.opts.scrollable, "row: scrolls too")
+c = cells()
+assert(c[2].x == 4 and c[2].y == 26 + 48, "one card per line beside the scrollbar: " .. c[2].x)
+local settled = PANEL
+PANEL:SetSize(300, PANEL.opts.height); ticks(27)
+assert(PANEL == settled, "a resize to the same width doesn't rebuild")
+c = cells()
+assert(c[2].x == 4, "and still one per line")
+PluginShutdown()
+print("OK: overlay scrollbar")
+
+
+-- no timers: the overlay says how to add one
+db["persistent-timers"] = {}
+dofile("main.lua")
+layerSub({ component = comp() })
+local emptyText; for _, k in ipairs(PANEL.content.kids) do if tostring(k.content):find("No timers yet") then emptyText = k end end
+assert(emptyText, "empty overlay: how to add a timer")
+PluginShutdown()
 
 -- without PrettyUI the plugin loads nothing and says why
 prettyui = nil

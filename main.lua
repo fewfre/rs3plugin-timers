@@ -10,7 +10,7 @@
 --   * src/clock.lua   – pure wall-clock tracking: time away, missed ticks.
 --                       Tested by spec/clock_spec.lua.
 --   * src/store.lua   – PersistentDB: timer list (+ save time) and overlay settings.
---   * src/sound.lua   – alarm-sound catalog and audio.Play.
+--   * src/sound.lua   – alarm-sound lookup and audio.Play (the lists: src/sound_list.lua).
 --   * src/overlay.lua – always-visible, Alt-draggable PrettyUI panel of timers.
 --   * src/editor.lua  – PrettyUI add/edit window.
 --   * src/ribbon.lua  – the ribbon icon's plugin window (Event.ContentLayerReady).
@@ -274,6 +274,17 @@ function actions.setOverlayHeader(show)
 	ribbon.refresh()
 end
 
+-- "column", "multi", "row" or "compact" (src/overlay.lua).
+function actions.setOverlayLayout(layout)
+	if app.overlaySettings.layout == layout then
+		return
+	end
+	app.overlaySettings.layout = layout
+	actions.saveOverlay()
+	overlay.invalidate() -- rebuilt with the new layout (its header icon and menu too)
+	ribbon.refresh() -- the plugin window's dropdown, when picked from the overlay
+end
+
 function actions.resetOverlayPosition()
 	local d = store.OVERLAY_DEFAULTS
 	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
@@ -290,26 +301,24 @@ end
 -- catch-up). Each distinct alarm plays once rather than stacking, and the popup is
 -- built once with all their names.
 local function onFinished(list)
-	local played, names, jingle = {}, {}, false
+	-- By sound number, so several missing alarms' fallback plays once.
+	local played, names = {}, {}
 	for _, timer in ipairs(list) do
-		if not played[timer.sound] then
-			played[timer.sound] = true
-			sound.play(timer.sound)
+		local soundID = sound.alarmID(timer.sound) -- the fallback for a missing sound
+		if soundID and not played[soundID] then
+			played[soundID] = true
+			sound.playID(soundID)
 		end
 		if timer.notify then
-			-- Alt1 showed an OS notification; our popup is the in-game equivalent. A
-			-- timer without an alarm gets the game's popup jingle instead.
+			-- Alt1 showed an OS notification; our popup is the in-game equivalent.
 			names[#names + 1] = Timers.displayName(timer)
-			jingle = jingle or timer.sound == ""
 		end
 	end
+	-- The popup itself is silent, on purpose: unlike Alt1's OS notification, it
+	-- doesn't play a sound. A timer that should make one has its own alarm; don't
+	-- add a popup sound back.
 	if #names > 0 then
 		popup.show(names)
-		if jingle then
-			pcall(function()
-				audio.Play(id.Sound.ARCH_INFO_POPUP)
-			end)
-		end
 	end
 	persist()
 	overlay.refresh()

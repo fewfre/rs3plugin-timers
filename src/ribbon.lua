@@ -6,6 +6,8 @@
 -- event.component (destroying the previous one on each remount). It is the
 -- way back to a hidden overlay, and a second place to add timers.
 
+local Overlay = require("src/overlay") -- for the layout choices and their tooltip
+
 local M = {}
 
 -- app fields used:
@@ -18,6 +20,12 @@ function M.create(app)
 	local view ---@type prettyui.SimpleView?
 	local summary ---@type ui.Text?
 	local overlayToggle ---@type prettyui.CheckboxButton?
+	local layoutCombo ---@type prettyui.ComboBox?
+	-- Layout choices: key -> combo id, and back.
+	local layoutIDs, layoutKeys = {}, {}
+	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
+		layoutKeys[i], layoutIDs[choice.key] = choice.key, i
+	end
 
 	local function summaryText()
 		local running, done = 0, 0
@@ -36,7 +44,7 @@ function M.create(app)
 		if view then
 			view:Destroy()
 		end
-		view, summary, overlayToggle = nil, nil, nil
+		view, summary, overlayToggle, layoutCombo = nil, nil, nil, nil
 	end
 
 	-- Event.ContentLayerReady handler.
@@ -78,6 +86,23 @@ function M.create(app)
 					actions.setOverlayHeader(selected)
 				else
 					actions.setOverlayVisible(selected)
+				end
+			end),
+		})
+		v:AddText("Layout:")
+		-- `order` makes PrettyUI use its ordered combo box: the game's own lists
+		-- entries alphabetically, which put "Column (multi)" above "Column (single)".
+		local entries = {}
+		for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
+			entries[i] = { label = choice.label, id = i, order = i }
+		end
+		layoutCombo = v:AddComboBox({
+			entries = entries,
+			selectedID = layoutIDs[app.overlaySettings.layout] or 1,
+			tooltip = Overlay.LAYOUT_TIP,
+			onChange = app.defer(function(_, entryID)
+				if layoutKeys[entryID] then
+					actions.setOverlayLayout(layoutKeys[entryID])
 				end
 			end),
 		})
@@ -134,7 +159,7 @@ function M.create(app)
 		if not loaded() then
 			-- The window was closed: forget it (nothing left to destroy). The next
 			-- ContentLayerReady mounts a fresh one.
-			view, summary, overlayToggle = nil, nil, nil
+			view, summary, overlayToggle, layoutCombo = nil, nil, nil, nil
 			return
 		end
 		if summary then
@@ -146,6 +171,11 @@ function M.create(app)
 		local header = app.overlaySettings.showHeader ~= false
 		if overlayToggle and overlayToggle:IsSelected("header") ~= header then
 			overlayToggle:SetSelected("header", header, false)
+		end
+		-- The layout, when it was picked from the overlay's header menu.
+		local layoutID = layoutIDs[app.overlaySettings.layout] or 1
+		if layoutCombo and layoutCombo:GetSelectedID() ~= layoutID then
+			layoutCombo:Select(layoutID, false) -- no onChange
 		end
 	end
 

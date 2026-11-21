@@ -19,12 +19,22 @@ it first.
   timer). A click elsewhere on the overlay closes it. Hold **Alt** and drag
   anywhere on the panel to move it, even with the game interface locked; drag
   its left or right edge to make it wider or narrower. Position and width are
-  saved. **+** adds a timer; the eye button hides the overlay. The header (title
-  and those two buttons) can be hidden from the plugin window.
+  saved. **+** adds a timer; the eye button hides the overlay; the layout button
+  (a list or grid icon, its tooltip describing each layout) opens a menu of the
+  layouts. The header (title and those buttons) can be hidden from the plugin
+  window. The overlay is 220 to 1024 px wide.
+- **Overlay layouts** (plugin window, or the header's layout button): **Column (single)** (above), **Column
+  (multi)** (the same rows, split into side-by-side columns of at least 220 px
+  once the overlay is wide enough, filled down each column), **Row** (cards side by
+  side, name over countdown, with the same two buttons; they wrap onto new lines,
+  so the overlay's width sets how many fit per line), and **Row (compact)** (small
+  pills with just the name over the progress fill; hover one for the time left,
+  click it for the action menu, which then also has Pause / Resume).
 - **Add / edit window.** Name (optional; a blank name shows the duration, like
   "1h 30m"), hours and minutes (a blank field is 0; the 0 shows as a placeholder), "Popup when
   finished", "Pulse when finished", and an alarm sound
-  (previewed when you pick it). Editing keeps the time already elapsed, and
+  (previewed when you pick it): the game's own sound effects and voice lines
+  (sound effects, then "Voice: ..." lines; type in the box to filter). Editing keeps the time already elapsed, and
   restarts a timer that has finished or whose new length is already used up,
   as Alt1 did.
 - **Finishing.** The alarm plays, the row turns amber until restarted (with
@@ -36,7 +46,7 @@ it first.
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, reset its position and size, and under "Popup alerts" set how
+  or its header, pick its layout, reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, on shutdown,
   and every 30 s while one is running, with the time of the save. Timers keep
@@ -72,17 +82,19 @@ persistent-timers/
     timers.lua         # pure model: tick/pause/restart, edit rules, formatting, parsing
     clock.lua          # pure wall-clock tracking: catch-up for time logged out
     store.lua          # PersistentDB: timer list + overlay settings
-    sound.lua          # alarm-sound catalog + audio.Play
+    sound.lua          # alarm-sound lookup + audio.Play
+    sound_list.lua     # the alarm sounds offered, and the fallbacks (data only)
     overlay.lua        # always-visible PrettyUI Panel of timer rows
     editor.lua         # PrettyUI add/edit Window
     ribbon.lua         # ribbon window (Event.ContentLayerReady -> SimpleView)
     popup.lua          # movable "timer finished" popup (PrettyUI Window)
     chat_clock.lua     # exact time at login from a chat line (chatAccess)
+    dev.lua            # tells a dev plugin from a published one
     textfit.lua        # cut labels to a pixel width with "..."
-  resources/*.ogg      # bundled alarms -> Plugin.resources.<name>
   spec/*_spec.lua     # offline tests of src/timers.lua and src/clock.lua
   spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI
   types/               # editor-only type stubs (vendored, MIT) + local.d.lua additions
+  tools/sound_names.py # lists the game's sound names and numbers from the local cache
 ```
 
 The split follows [Chore Tracker](https://github.com/UberMouse/rsplugins): a
@@ -151,11 +163,50 @@ lua spec/ui_smoke.lua
   The OS notification is now PrettyUI's in-game achievement popup.
 - **Changed:** Alt1 reordered timers by dragging; here, use the arrows in a
   timer's action menu.
-- **Not ported yet:** the grid/list layout toggle.
-- **Audio:** RS3 audio resources must be **Ogg**. Alt1's preset `.wav` sounds
-  are bundled in `resources/` as `.ogg` under their Alt1 names. New timers
-  default to None, as in Alt1. Add more by dropping a `.ogg` into `resources/`
-  and adding it to `SOUNDS` in `src/sound.lua`.
+- **Changed:** Alt1's grid/list toggle became four overlay layouts: column
+  (single and multi), row (cards that wrap, like a grid) and row (compact) (pills).
+- **Audio:** Alt1's preset sounds (Reception Bell, Notification 1-3, ...) are
+  not included: the alarms are the game's own sounds and voice lines, played by
+  name (below), so the plugin bundles no sound files. Jagex's plugin guidelines
+  put "custom resources like images or sounds" under extra review. New timers
+  default to None, as in Alt1. Add more by name to `SOUNDS` in `src/sound_list.lua`.
+  A timer whose alarm is gone (dropped from that list, or a name the game no
+  longer has) plays the first of `FALLBACK_SOUNDS` (same file) the game still has
+  (Achievement, Info popup, Gem challenge win) instead, and its editor shows
+  "Missing: ..." selected, with a note, until another is picked. The popup is
+  silent, unlike Alt1's OS notification: a timer that should make a sound has
+  its own alarm.
+
+## Game sound IDs
+
+`audio.Play` takes a built-in sound number. The API can't list them: every
+namespace of the `id` global (`id.Sound`, `id.Music`, ...) is a table holding only
+`FromID` and `assetTypeID`, and names such as `id.Sound.ARCH_INFO_POPUP` resolve
+only when looked up. The docs and wikis don't list RS3 sound numbers either (the
+Old School wiki's list doesn't match RS3).
+
+The names are in the client's local cache:
+- `C:\ProgramData\Jagex\RuneScape-BETA\js5-67.jcache` (the beta client's cache;
+  the live client's wasn't checked) is SQLite: table `cache (KEY, DATA, VERSION, CRC)`. Its
+  keys look like `assetTypeID`s: entry **64** is `id.Sound`'s name table
+  (`id.Sound.assetTypeID` is 64); 69 is `id.Music`'s, in a different layout
+  (version 2, not decoded).
+- An entry is `"ZLB"`, a version byte, the unpacked size (4 bytes), then zlib.
+- Unpacked (all big-endian): version (1), count, then one 4-byte offset per sound
+  number from 0 to count - 1, into a pool of NUL-terminated names after the table;
+  `0xFFFFFFFF` marks a number with no name (sound 0 has none). A sound's number is
+  its position in the table (about 61,000 names, Nov 2026). Checked in the client
+  against `id.Sound` for four names (e.g. `ARCH_INFO_POPUP` is 48145). Reading the
+  table one entry off plays the neighbouring sound, and playing some of those
+  crashed the client, so get the numbers from the script, not by hand.
+- Voice lines are sounds too, named after what is said (`..._HURRY_UP_1`).
+
+`python -I tools/sound_names.py out.csv` writes the list as `id,name`. It is
+Jagex's data, so keep the CSV out of the repo. `src/sound_list.lua` lists game sounds
+by **name** and looks the number up in `id.Sound` when playing, so renumbering in
+a game update can't make it play the wrong sound; a name the client doesn't know
+plays nothing. Use the list to find names (voice lines are named after what is
+said).
 - **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
   sandbox has no `os` library, so we store `remaining` and decrement it per logic
   tick, plus the wall-clock time of each save. At login the exact time comes from
@@ -166,7 +217,8 @@ lua spec/ui_smoke.lua
 
 ## Known unverified seams (needs the client to confirm)
 Seen working in the beta client: the overlay (rows, buttons, action menu, Alt-drag,
-resizing, tooltips), the add/edit window, sound previews, finish popups, catch-up
+resizing, tooltips), the four layouts, the add/edit window, the game-sound alarms
+(looked up by name) and the missing-sound fallback, finish popups, catch-up
 for time logged out from the game clock (with the clock shown) and from chat
 timestamps (also with chat timestamps hidden). Not yet confirmed:
 - **Loading screens.** Timers count down per `Event.Logic` tick. If ticks pause
@@ -174,11 +226,13 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   minute change, which needs the clock shown; with only chat access, nothing
   corrects it mid-session. Probably seconds at most.
 - **Latest layout tweaks**: the tighter row padding, the "game clock hidden"
-  warning line, and the side-only resize grips (top, bottom and corners inert).
+  warning line, and the dropdown's list-style tooltip (`<br>` line breaks).
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.
 - Things inferred from PrettyUI 1.3.0's source rather than its docs (the
-  `dockResize` handles, `panel.dock.scroll`, `Window.titleDrag`); a PrettyUI
+  `dockResize` handles, `panel.dock.scroll`, `Window.titleDrag`, the combo box's
+  `dropdown._onEntryClick`, `_Filter`, `_Open`, `_Close` and
+  `dropdown._RebuildRows`); a PrettyUI
   update could change them. They are declared, marked internal, in
   `types/local.d.lua`.

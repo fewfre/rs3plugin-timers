@@ -1,7 +1,6 @@
 {
     "runtime.version": "Lua 5.4",
     "workspace.library": ["types/rs3", "types/prettyui"],
-    "workspace.ignoreDir": ["resources"],
     "diagnostics.enable": true,
     "hint.enable": true
 }
