@@ -38,6 +38,7 @@ function audio.SoundPlaybackParams.new() end
 ---@field root ui.Layer Outer layer of the docked surface.
 ---@field contentWidth number Width inside the frame (1.3.0 source).
 ---@field width number Current width, frame included (1.3.0 source; updated by SetSize).
+---@field height? number Current height, frame included (1.3.0 source; updated by SetSize).
 ---@field dock? prettyui.PanelSurface Internal (1.3.0 source): the docked surface.
 ---@field dockBounds? { Clamp: fun(self) } Internal (1.3.0 src/core/drag_bounds.lua): keeps the panel on screen; Clamp() after moving root.
 ---@field dragState? table Internal (1.3.0 source): set while an Alt-drag is moving the panel.
@@ -50,7 +51,21 @@ function audio.SoundPlaybackParams.new() end
 ---@class prettyui.PanelSurface
 ---@field container? ui.Layer
 ---@field background? ui.Sprite The tiled background; its alpha is backgroundAlpha * transparencyScale.
----@field scroll? { scrollY?: number, root?: ui.Layer, SetSize?: fun(self, width: number, height: number, widthAnchor?: number, heightAnchor?: number) }
+---@field scroll? prettyui.PanelScroll
+
+--- Internal (1.3.0 src/core/scroll.lua): a panel surface's scroll controller.
+---@class prettyui.PanelScroll
+---@field scrollY? number How far the content is scrolled.
+---@field scrollbarVisible? boolean Shown when scrollable and the content is taller than the view.
+---@field _onScrollWheel? fun(component: ui.Component, delta: number): boolean Scrolls; PrettyUI's own parts forward wheel turns to it.
+---@field root? ui.Layer
+local PanelScroll = {}
+
+---@param width number
+---@param height number
+---@param widthAnchor? number
+---@param heightAnchor? number
+function PanelScroll:SetSize(width, height, widthAnchor, heightAnchor) end
 
 ---@class prettyui.TooltipModule
 local TooltipModule = {}

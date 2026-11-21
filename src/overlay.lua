@@ -4,7 +4,9 @@
 -- game's interface lock, like the game's own interfaces: locked, it can't be
 -- moved or resized; unlocked, drag its header (or, with the header hidden, the
 -- thin bar it then shows along its top) or hold Alt and drag anywhere to move it, and drag its
--- left or right edge to resize it (width only). Position and width are saved.
+-- left or right edge to resize it. Its height fits its timers, up to the game
+-- window's height, then it scrolls; with overlaySettings.manualHeight its top and
+-- bottom edges set the height instead. Position, width and that height are saved.
 -- The header (which the plugin window can hide) holds the title and Add / Hide
 -- buttons and stays put while the timers below it scroll; one cell per timer,
 -- laid out as the plugin window chooses (overlaySettings.layout):
@@ -38,7 +40,8 @@
 -- The panel is rebuilt (destroyed and recreated) when the set of timers changes.
 -- A resize only repositions the existing parts (layout()), so the drag isn't
 -- interrupted; in multi, row and compact, if the number of cells per line changes,
--- it is rebuilt once the drag ends (the height follows the number of lines). refresh()
+-- it is rebuilt once the drag ends (the height follows the number of lines; by
+-- hand, a resize that adds or drops the scrollbar rebuilds too). refresh()
 -- updates the cells in place every 500 ms.
 
 local textfit = require("src/textfit")
@@ -82,15 +85,15 @@ local WARN_TEXT = "Game clock hidden: time away won't count"
 local WARN_TIP = "The game only updates its clock while the clock is shown, so time spent"
 	.. " logged out can't be counted. Show it in Settings > Interfaces > Game Clock."
 -- Cells per layout: a fixed width `w`, or `minW` (stretched to fill: as many per
--- line as fit), or neither (one per line, full width); and how many lines show
--- before the overlay scrolls. `down`: fill each column before the next.
+-- line as fit), or neither (one per line, full width). `down`: fill each column
+-- before the next.
 local CELL_GAP = 4
 local COLUMN_MIN_W = 220
 local LAYOUTS = {
-	column = { h = ROW_H, maxLines = 8 },
-	multi = { minW = COLUMN_MIN_W, h = ROW_H, maxLines = 8, down = true },
-	row = { w = 136, h = 44, maxLines = 4 }, -- two per line at the default width
-	compact = { w = 88, h = 22, maxLines = 6 }, -- three per line at the default width
+	column = { h = ROW_H },
+	multi = { minW = COLUMN_MIN_W, h = ROW_H, down = true },
+	row = { w = 136, h = 44 }, -- two per line at the default width
+	compact = { w = 88, h = 22 }, -- three per line at the default width
 }
 -- The layout choices, in the order offered (plugin window and the header's menu),
 -- and the tooltip that explains them (<br> breaks lines in game text, as in
@@ -117,6 +120,12 @@ local BAR_H = 9
 local BAR_BAND = BAR_H + PANEL_BORDER
 local BAR_FILL = 0x402816FF
 local BAR_TOP = 0x341B0BFF -- its darker top line
+-- The bar's close button, at its right end: the game's compact close sprite (12 x
+-- 12 in the client's cache, as is its hover sprite), like the X on the game's own
+-- bars, which sits over the frame's top-right corner, flush with it (compared in
+-- the client). It hides the overlay, as the header's hide button does.
+local BAR_CLOSE = 12
+local HIDE_TIP = "Hide (show again from the plugin's ribbon window)"
 local MENU_W = 110
 local MENU_PAD = 6
 local MENU_ITEM_H = 24 -- PrettyUI SimpleButton text height
@@ -318,15 +327,16 @@ local function linesHeight(name, lines)
 end
 
 -- How `count` cells fit a panel `width` wide: the width cells get (the content
--- less PAD each side, and less the scrollbar when there are too many lines), cells
--- per line, lines, and whether it scrolls. Build, layout and the resize check all
--- use this, so they agree. PrettyUI's panel.contentWidth doesn't take the
--- scrollbar off, so it isn't used for this.
-local function fit(name, width, count)
+-- less PAD each side, and less the scrollbar when they don't fit), cells per line,
+-- lines, and whether it scrolls: when the lines and `extra` (what else scrolls with
+-- them) are taller than `room`, the scrolling area's height (nil: never). Build,
+-- layout and the resize check all use this, so they agree. PrettyUI's
+-- panel.contentWidth doesn't take the scrollbar off, so it isn't used for this.
+local function fit(name, width, count, room, extra)
 	local inner = width - 2 * PANEL_BORDER - 2 * PAD
 	local per = perLineFor(name, inner, count)
 	local lines = math.max(1, math.ceil(count / per))
-	local scrolls = lines > LAYOUTS[name].maxLines
+	local scrolls = room ~= nil and (extra or 0) + linesHeight(name, lines) > room
 	if scrolls then
 		inner = inner - SCROLLBAR
 		per = perLineFor(name, inner, count)
@@ -336,7 +346,8 @@ local function fit(name, width, count)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, opacity }), layer() -> parent
+--   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, opacity, manualHeight,
+--     height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   defer(fn)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
@@ -357,6 +368,10 @@ function M.create(app)
 	local layoutName = "column" -- the layout the panel was built with
 	local builtPerLine = 1 -- cells per line it was built for
 	local builtScrolls = false -- whether it was built with a scrollbar
+	local builtManual = false -- built with overlaySettings.manualHeight (height resizable)
+	local builtLayerH -- the plugin layer's height it was built for (caps the height)
+	local builtCapped = false -- the height was cut to the plugin layer's
+	local builtExtra = 0 -- what scrolls with the lines of cells: their top gap, the warning, PAD
 	local innerWidth = DEFAULT_WIDTH - 2 * PANEL_BORDER - 2 * PAD
 	local contentH = 0
 	local dirty = false -- rebuild requested (deferred to the next tick)
@@ -369,12 +384,13 @@ function M.create(app)
 	local listTop = PAD -- the first line of cells, inside the scrolling content
 	local container ---@type ui.Layer? the panel's frame container: holds the band
 	local dragLayer ---@type ui.Layer? on the plugin layer over the header or bar: drags the overlay (unlocked)
-	local titleBar ---@type { fill: ui.Rectangle, top: ui.Rectangle, edge: ui.Sprite }?
+	local titleBar ---@type { fill: ui.Rectangle, top: ui.Rectangle, edge: ui.Sprite, close: ui.Sprite }?
 	local dragW = 0 -- the header's draggable width (left of its buttons)
 	local placedX, placedY -- where the panel was when onTick last placed the handles
 	local drag ---@type { rawX: number, rawY: number, scale: number, x: number, y: number, expanded: boolean?, moved: boolean?, heldAt: integer }?
 	local builtLocked = false -- the interface lock the panel was built for
 	local panelBusy = false -- PrettyUI was moving (Alt) or resizing the panel last tick
+	local restY, restBottom -- the panel's top and bottom while PrettyUI last wasn't moving or resizing it
 	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
 	local function backgroundAlpha()
 		return (tonumber(app.overlaySettings.opacity) or 60) / 100
@@ -382,6 +398,33 @@ function M.create(app)
 	-- How far the cells are scrolled: menus dropped from them move up by this much.
 	local function scrollOffset()
 		return panel and panel.dock and panel.dock.scroll and panel.dock.scroll.scrollY or 0
+	end
+	-- Whether the scrollbar shows: as built, or, while the height is set by hand,
+	-- as PrettyUI shows it now (it adds or drops it as the edge moves).
+	local function showsScrollbar()
+		local scroll = panel and panel.dock and panel.dock.scroll
+		if builtManual and scroll and scroll.scrollbarVisible ~= nil then
+			return scroll.scrollbarVisible == true
+		end
+		return builtScrolls
+	end
+	-- fit() for the panel at `width` by `height` (frame included), as built.
+	local function measure(width, height)
+		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra)
+	end
+	-- Wheel turns over something that takes the mouse (a cell's buttons, a pill, the
+	-- click catcher) stop there: pass them on to the scrolling area, as PrettyUI's
+	-- own parts do (1.3.0 internals: the scroll controller's handler; without it,
+	-- return true, passing the turn on).
+	local function forwardsWheel(component)
+		component:Subscribe(ui.Hook.ONSCROLLWHEEL, HOOK_ID, function(c, delta)
+			local scroll = panel and panel.dock and panel.dock.scroll
+			local handler = scroll and scroll._onScrollWheel
+			if handler then
+				return handler(c, delta)
+			end
+			return true
+		end)
 	end
 	local toggleMenu -- forward: rows' menu buttons call it
 	local toggleLayoutMenu -- forward: the header's layout button calls it
@@ -447,6 +490,9 @@ function M.create(app)
 		for _, tip in ipairs(parts.tooltips) do
 			tip:Destroy()
 		end
+		if parts.barClose then
+			parts.barClose:Destroy()
+		end
 		if parts.dragLayer then
 			parts.dragLayer:Destroy()
 		end
@@ -461,7 +507,8 @@ function M.create(app)
 	local function destroyPanel()
 		closeMenu()
 		drag = nil
-		dropParts({ panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container })
+		dropParts({ panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container,
+			barClose = titleBar and titleBar.close })
 		buttons, tooltips, rows = {}, {}, {}
 		header, panel, dragLayer, container, titleBar = nil, nil, nil, nil, nil
 		resized = false
@@ -493,10 +540,14 @@ function M.create(app)
 		local w = math.max(1, dragW)
 		local bar = titleBar
 		if bar then
-			w = panel.width - 2 * PANEL_BORDER
-			bar.fill:SetSize(w, BAR_H)
-			bar.top:SetSize(w, 1)
-			bar.edge:SetSize(w, PANEL_BORDER)
+			local barW = panel.width - 2 * PANEL_BORDER
+			bar.fill:SetSize(barW, BAR_H)
+			bar.top:SetSize(barW, 1)
+			bar.edge:SetSize(barW, PANEL_BORDER)
+			-- The X, on the plugin layer: over the frame's top-right corner.
+			local closeX = panel.width - BAR_CLOSE -- from the panel's left
+			bar.close:SetPos(root.x + closeX, root.y)
+			w = math.max(1, closeX - PANEL_BORDER - BTN_GAP) -- the drag area stops short of it
 		end
 		if dragLayer and not drag then
 			dragLayer:SetPos(root.x + PANEL_BORDER, root.y + PANEL_BORDER)
@@ -509,9 +560,8 @@ function M.create(app)
 		if not panel or not header then
 			return
 		end
-		-- The panel keeps the scrollbar it was built with until the next build (the
-		-- height, and so whether it scrolls, only changes there); cells keep clear of it.
-		innerWidth = panel.width - 2 * PANEL_BORDER - 2 * PAD - (builtScrolls and SCROLLBAR or 0)
+		-- Cells keep clear of the scrollbar.
+		innerWidth = panel.width - 2 * PANEL_BORDER - 2 * PAD - (showsScrollbar() and SCROLLBAR or 0)
 		header.catcher:SetSize(innerWidth + 2 * PAD, contentH)
 		-- The band spans the whole frame, over the scrollbar too.
 		local bandW = panel.width - 2 * PANEL_BORDER
@@ -519,8 +569,9 @@ function M.create(app)
 		dragW = bandW
 		if header.hideBtn then
 			header.hideBtn.root:SetPos(x, HEADER_TOP)
-			header.plusBtn.root:SetPos(x - BTN - BTN_GAP * 2, HEADER_TOP)
-			header.layoutBtn.root:SetPos(x - 2 * (BTN + BTN_GAP * 2), HEADER_TOP)
+			-- Right to left: hide, layout, add.
+			header.layoutBtn.root:SetPos(x - BTN - BTN_GAP * 2, HEADER_TOP)
+			header.plusBtn.root:SetPos(x - 2 * (BTN + BTN_GAP * 2), HEADER_TOP)
 			dragW = x - 2 * (BTN + BTN_GAP * 2) - BTN_GAP -- up to the buttons
 		end
 		placeHandles()
@@ -600,7 +651,7 @@ function M.create(app)
 			placement = "above",
 		})
 		header.title = title
-		header.hideBtn = button(content, "HIDE", "Hide (show again from the plugin's ribbon window)", function()
+		header.hideBtn = button(content, "HIDE", HIDE_TIP, function()
 			actions.setOverlayVisible(false)
 		end)
 		header.plusBtn = button(content, "PLUS", "Add timer", function()
@@ -617,7 +668,7 @@ function M.create(app)
 	-- With the header hidden and the interface unlocked: the thin bar along the
 	-- top, in the frame container (the drag layer over it takes the clicks), with
 	-- the game's HUD window edge under it. placeHandles() sizes it.
-	local function buildTitleBar(frame)
+	local function buildTitleBar(frame, layer)
 		local function edge(spriteID, y)
 			local e = native(ui.Sprite, frame)
 			e.spriteID = spriteID
@@ -629,10 +680,37 @@ function M.create(app)
 		local fill, top = rect(frame, BAR_FILL), rect(frame, BAR_TOP)
 		fill:SetPos(0, 0)
 		top:SetPos(0, 0)
+		-- The X: a plain sprite taking clicks (a SpriteButton's frame wouldn't fit
+		-- the bar), its hover sprite under the pointer. On the plugin layer, as the
+		-- frame container would clip it at the frame; raised with the drag layer.
+		-- Hiding destroys the panel, so that waits for the next tick.
+		local normal, over = id.Sprite.RS3_CHILD_COMPACT_CLOSE_BUTTON, id.Sprite.RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER
+		local close = native(ui.Sprite, layer)
+		close.spriteID = normal
+		close.clickthrough = false
+		close:SetSize(BAR_CLOSE, BAR_CLOSE)
+		local hide = app.defer(function()
+			actions.setOverlayVisible(false)
+		end)
+		close:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function()
+			closeMenuLater()
+			hide()
+			return false
+		end)
+		close:Subscribe(ui.Hook.ONMOUSEOVER, HOOK_ID, function()
+			close.spriteID = over or normal
+			return true
+		end)
+		close:Subscribe(ui.Hook.ONMOUSELEAVE, HOOK_ID, function()
+			close.spriteID = normal
+			return true
+		end)
+		tooltips[#tooltips + 1] = prettyui.Tooltip.attach(close, layer, { text = HIDE_TIP, placement = "above" })
 		titleBar = {
 			fill = fill,
 			top = top,
 			edge = edge(id.Sprite.RS3_HUD_WINDOW_TOP_TILE, BAR_H),
+			close = close,
 		}
 	end
 
@@ -679,6 +757,9 @@ function M.create(app)
 			}
 			panel.root:MoveToFront()
 			d:MoveToFront()
+			if titleBar then
+				titleBar.close:MoveToFront()
+			end
 			return false
 		end)
 		local function move()
@@ -707,6 +788,7 @@ function M.create(app)
 					p.dockBounds:Clamp()
 				end
 				held.moved = true
+				placeHandles() -- the bar's X comes along
 				if menu then
 					closeMenu() -- it would be left behind
 				end
@@ -744,6 +826,7 @@ function M.create(app)
 				openMenu()
 				return true
 			end)
+			forwardsWheel(cell)
 			r.tip = prettyui.Tooltip.attach(cell, content, { text = Timers.displayName(t), placement = "above" })
 			tooltips[#tooltips + 1] = r.tip
 		else
@@ -769,6 +852,8 @@ function M.create(app)
 			r.menuBtn = button(content, "MENU", "More actions", function()
 				toggleMenu(t)
 			end, true)
+			forwardsWheel(r.mainBtn.root)
+			forwardsWheel(r.menuBtn.root)
 		end
 		rows[t] = r
 	end
@@ -890,7 +975,8 @@ function M.create(app)
 		-- one dispatch is lost for good (UberMouse/rsplugins docs/api-concepts.md,
 		-- "Dispatch edge cases"). Lost, the resize edges stayed hidden and Alt-drag
 		-- stopped after a rebuild.
-		local old = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container }
+		local old = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container,
+			barClose = titleBar and titleBar.close }
 		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
 		dragLayer, container, titleBar, drag = nil, nil, nil, nil
 		local function dropOld()
@@ -905,15 +991,11 @@ function M.create(app)
 		end
 
 		layoutName = layoutOf(settings)
-		local spec = LAYOUTS[layoutName]
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
 		-- a resize by hand (applyResize) changes it.
 		settings.width = clampWidth(settings.width)
 		local width = clampWidth(settings.width, layer.width)
-		local _, per, lines, scrolls = fit(layoutName, width, #app.timers)
-		builtPerLine, builtScrolls = per, scrolls
-		local listH = linesHeight(layoutName, lines)
 		-- The fixed band on top: the header; else, while the interface is unlocked,
 		-- the thin bar to drag by; else nothing. The cells start right under the
 		-- header, else PAD down. PAD below the last line, like the sides.
@@ -922,25 +1004,51 @@ function M.create(app)
 		band = showHeader and HEADER_H or not builtLocked and BAR_BAND or 0
 		listTop = showHeader and 0 or PAD
 		local warnH = app.clockStale and ROW_GAP + WARN_H or 0
+		builtExtra = listTop + warnH + PAD
+		-- The height, frame (PANEL_BORDER top and bottom) included: all the lines,
+		-- or as set by hand (at least one line), and no taller than the game window;
+		-- the rest scrolls. Like the width, a height set by hand is kept as chosen.
+		builtManual = settings.manualHeight == true
+		builtLayerH = layer.height
+		local chrome = band + 2 * PANEL_BORDER
+		local _, _, allLines = fit(layoutName, width, #app.timers)
+		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
+		local maxH = math.max(minH, math.floor(layer.height))
+		local height = chrome + builtExtra + linesHeight(layoutName, allLines)
+		if builtManual then
+			local chosen = tonumber(settings.height)
+			if chosen then
+				height = chosen
+			else
+				-- Just switched to by hand (or reset): fix the height it has now, so
+				-- it stops following the timers before the first drag of an edge.
+				settings.height = math.max(minH, math.min(math.floor(height), maxH))
+				app.defer(actions.saveOverlay)()
+			end
+		end
+		local wanted = math.max(minH, math.floor(height))
+		height = math.min(wanted, maxH)
+		builtCapped = height < wanted
+		local _, per, lines, scrolls = measure(width, height)
+		builtPerLine, builtScrolls = per, scrolls
+		local listH = linesHeight(layoutName, lines)
 		contentH = listTop + listH + warnH + PAD -- what scrolls: everything under the band
-		-- The panel's height includes its frame (PANEL_BORDER top and bottom).
-		local visibleH = band + listTop + linesHeight(layoutName, math.min(lines, spec.maxLines)) + warnH + PAD
-			+ 2 * PANEL_BORDER
 
 		local p = prettyui.Panel.new(layer, {
 			categoryID = "auto",
 			x = settings.x,
 			y = settings.y,
 			width = width,
-			height = visibleH,
+			height = height,
 			backgroundAlpha = backgroundAlpha(),
-			scrollable = scrolls,
+			-- By hand, PrettyUI shows the scrollbar as the height needs it.
+			scrollable = scrolls or builtManual,
 			contentHeight = contentH,
-			-- Width only: the height follows the number of timers.
+			-- Width only, unless the height is set by hand.
 			resizable = true,
 			minWidth = MIN_WIDTH,
-			minHeight = visibleH,
-			maxHeight = visibleH,
+			minHeight = builtManual and minH or height,
+			maxHeight = builtManual and maxH or height,
 			-- PrettyUI's default, said outright: locked like the game's interfaces (no
 			-- Alt-drag, no resizing while the interface is locked).
 			respectInterfaceLock = true,
@@ -955,7 +1063,9 @@ function M.create(app)
 			end,
 		})
 		panel = p
-		horizontalResizeOnly(p)
+		if not builtManual then
+			horizontalResizeOnly(p)
+		end
 		-- PrettyUI has no resize callback, but its resize handles call SetSize.
 		-- That runs as PrettyUI, so only note it; onTick lays out and saves.
 		local baseSetSize = p.SetSize
@@ -992,6 +1102,7 @@ function M.create(app)
 		catcher:SetPos(0, 0)
 		catcher.clickthrough = false
 		closesMenu(catcher)
+		forwardsWheel(catcher)
 		closesMenu(p.root)
 		header.catcher = catcher
 
@@ -1001,9 +1112,12 @@ function M.create(app)
 		if not builtLocked then
 			-- Unlocked: drag by the header, or by the thin bar.
 			if not showHeader then
-				buildTitleBar(frame)
+				buildTitleBar(frame, layer)
 			end
 			dragLayer = buildDragLayer(layer)
+			if titleBar then
+				titleBar.close:MoveToFront() -- over the drag layer
+			end
 		end
 		if #app.timers == 0 then
 			local empty = text(content, PAD, listTop + 4, 20, 20, TEXT_PAUSED)
@@ -1019,6 +1133,7 @@ function M.create(app)
 			local warn = text(content, PAD, listTop + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
 			warn.enabled = true -- receive hover, for the tooltip
 			closesMenu(warn) -- the tooltip makes it take clicks
+			forwardsWheel(warn)
 			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(warn, content, { text = WARN_TIP, placement = "above" })
 			header.warning = warn
 		end
@@ -1029,9 +1144,9 @@ function M.create(app)
 		dropOld() -- now that the new panel holds PrettyUI's subscriptions
 	end
 
-	-- After a resize: lay the parts out again, and save the new width (and the
-	-- position: dragging the left edge moves the panel) once the edge has been
-	-- still for 25 ticks, rather than on every tick of the drag.
+	-- After a resize: lay the parts out again, and save the new width (and height,
+	-- if set by hand, and the position: dragging the left or top edge moves the
+	-- panel) once the edge has been still for 25 ticks, rather than on every tick.
 	local function applyResize()
 		resized = false
 		if not panel then
@@ -1042,17 +1157,27 @@ function M.create(app)
 		refresh()
 		local settings = app.overlaySettings
 		settings.width = panel.width
-		settings.x, settings.y = panel.root.x, panel.root.y
+		settings.x = panel.root.x
+		if builtManual then
+			settings.height = panel.height or settings.height
+			-- Dragging the top edge moves the panel, its bottom staying put: save the
+			-- new y then. Otherwise leave y alone, as root.y may be where PrettyUI
+			-- pushed the overlay to keep it on screen, not where it was put.
+			local y = panel.root.y
+			if restY and y ~= restY and y + (panel.height or 0) == restBottom then
+				settings.y = y
+			end
+		end
 		saveIn = 25
 	end
 
 	-- Once a resize has settled: in multi, row and compact, a different number of
-	-- cells per line means a different number of lines, so rebuild to fit the height
-	-- (and to add or drop the scrollbar).
+	-- cells per line means a different number of lines, so rebuild to fit the height;
+	-- and rebuild to add or drop the scrollbar (by hand, the height decides it).
 	local function settledResize()
 		actions.saveOverlay()
-		if panel and layoutName ~= "column" then
-			local _, per, _, scrolls = fit(layoutName, panel.width, #app.timers)
+		if panel then
+			local _, per, _, scrolls = measure(panel.width, panel.height or 0)
 			if per ~= builtPerLine or scrolls ~= builtScrolls then
 				dirty = true
 			end
@@ -1166,6 +1291,17 @@ function M.create(app)
 				-- layer (and, with the header hidden, the title bar).
 				dirty = true
 			end
+			if panel and refreshDue then
+				-- The game window changed height: rebuild if the overlay no longer fits,
+				-- or was cut to the old height (it may now get more room).
+				local layer = app.layer()
+				if layer and layer.height ~= builtLayerH then
+					builtLayerH = layer.height
+					if builtCapped or layer.height < (panel.height or 0) then
+						dirty = true
+					end
+				end
+			end
 			if panel and not drag then
 				-- PrettyUI raises the panel when an Alt-drag or a resize starts, which
 				-- puts it over our drag layer: raise that again once it's over. And keep
@@ -1175,6 +1311,9 @@ function M.create(app)
 				if dragLayer then
 					if panelBusy and not busy then
 						dragLayer:MoveToFront()
+						if titleBar then
+							titleBar.close:MoveToFront()
+						end
 					end
 					local root = panel.root
 					if root.x ~= placedX or root.y ~= placedY then
@@ -1183,6 +1322,9 @@ function M.create(app)
 					end
 				end
 				panelBusy = busy
+				if not busy then
+					restY, restBottom = panel.root.y, panel.root.y + (panel.height or 0)
+				end
 			end
 			if dirty then
 				build()

@@ -22,9 +22,14 @@ it first.
   header to move it, and drag its left or right edge to make it wider or
   narrower; while locked, it stays put. With
   the header hidden, unlocking shows a thin brown bar inside its top edge, with
-  a border under it, as the game's own interfaces do, to drag it by. The header
-  stays in place while the timers under it scroll. Position and width are
-  saved. **+** adds a timer; the eye button hides the overlay; the layout button
+  a border under it, as the game's own interfaces do, to drag it by; the
+  game's little X over its top-right corner hides the overlay, like the header's hide
+  button. The header
+  stays in place while the timers under it scroll (the mouse wheel works
+  anywhere over them). The overlay grows to fit its timers, up to the height of
+  the game window, then scrolls; or, with "Manual overlay height" in the
+  plugin window, drag its top or bottom edge to set the height. Position, width
+  and that height are saved. **+** adds a timer; the eye button hides the overlay; the layout button
   (a list or grid icon, its tooltip describing each layout) opens a menu of the
   layouts. The header (title and those buttons) can be hidden from the plugin
   window. The overlay is at least 220 px wide, and up to the width of the screen.
@@ -53,8 +58,8 @@ it first.
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, pick its layout, set its background opacity (60% by default),
-  reset its position and size, and under "Popup alerts" set how
+  or its header, set its height by hand, pick its layout, set its background
+  opacity (60% by default), reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, on shutdown,
   and every 30 s while one is running, with the time of the save. Timers keep
@@ -242,7 +247,8 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.
 - Things inferred from PrettyUI 1.3.0's source rather than its docs (the
-  `dockResize` handles, `panel.dock.scroll` and `panel.dock.container`,
+  `dockResize` handles, `panel.dock.scroll` (with its `scrollbarVisible` and the
+  `_onScrollWheel` handler wheel turns are forwarded to) and `panel.dock.container`,
   `panel.dockBounds`, `Window.titleDrag`, the combo box's
   `dropdown._onEntryClick`, `_Filter`, `_Open`, `_Close` and
   `dropdown._RebuildRows`); a PrettyUI

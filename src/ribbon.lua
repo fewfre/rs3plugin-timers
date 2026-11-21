@@ -90,10 +90,19 @@ function M.create(app)
 				tooltip = "The TIMERS title with the add and hide buttons. Without it, add timers"
 					.. " here and show or hide the overlay with the box above.",
 			},
+			{
+				text = "Manual overlay height",
+				value = "height",
+				selected = app.overlaySettings.manualHeight == true,
+				tooltip = "On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
+					.. " its timers, up to the game window's height.",
+			},
 		}, {
 			onChange = app.defer(function(_, _, value, selected)
 				if value == "header" then
 					actions.setOverlayHeader(selected)
+				elseif value == "height" then
+					actions.setOverlayManualHeight(selected)
 				else
 					actions.setOverlayVisible(selected)
 				end
@@ -130,10 +139,10 @@ function M.create(app)
 				end
 			end),
 		})
+		v:AddText("Unlock the game's interface to move and resize the overlay.")
 		v:AddSimpleButton("Reset position and size", app.defer(function()
 			actions.resetOverlayPosition()
 		end))
-		v:AddText("Unlock the game's interface to move and resize the overlay.")
 
 		v:AddTitle("Alarms")
 		alarmToggle = v:AddCheckboxButton({
@@ -147,9 +156,13 @@ function M.create(app)
 			.. " louder than those channels do, even when they are at 100%.")
 
 		v:AddTitle("Popup alerts")
-		v:AddText("Close popups after (seconds):")
+		-- The label doubles as the error message (in red), rather than a line of its
+		-- own under the field, which would sit there empty: PrettyUI's flow keeps a
+		-- row's space even when it is blank or hidden.
+		local SECONDS_LABEL = "Close popups after (seconds):"
+		local secondsLabel = v:AddText(SECONDS_LABEL)
+		local labelColour = secondsLabel.rgba or 0xE7D7B0FF -- PrettyUI's body text colour
 		local secondsField
-		local secondsError
 		secondsField = v:AddTextField({
 			width = 64,
 			text = tostring(app.overlaySettings.popupSeconds),
@@ -158,18 +171,17 @@ function M.create(app)
 			tooltip = "0 keeps a popup open until you close it.",
 			onChange = app.defer(function()
 				local ok = actions.setPopupSeconds(secondsField:GetText())
-				secondsError.content = ok and "" or "Enter a whole number, 0 or more."
+				secondsLabel.content = ok and SECONDS_LABEL or "Enter a whole number, 0 or more:"
+				secondsLabel.rgba = ok and labelColour or 0xFF6A5AFF
 			end),
 		})
-		secondsError = v:AddText({ text = "", colour = 0xFF6A5AFF })
+		v:AddText("Drag a popup by its title bar to move it (with game UI unlocked).")
 		v:AddSimpleButton("Show test popup", app.defer(function()
 			actions.showTestPopup()
 		end))
 		v:AddSimpleButton("Reset popup position", app.defer(function()
 			actions.resetPopupPosition()
 		end))
-
-		v:AddText("Drag a popup by its title bar to move it.")
 	end
 
 	-- True while the client still has the plugin window's interface loaded. Closing
@@ -207,6 +219,10 @@ function M.create(app)
 		local header = app.overlaySettings.showHeader ~= false
 		if overlayToggle and overlayToggle:IsSelected("header") ~= header then
 			overlayToggle:SetSelected("header", header, false)
+		end
+		local manual = app.overlaySettings.manualHeight == true
+		if overlayToggle and overlayToggle:IsSelected("height") ~= manual then
+			overlayToggle:SetSelected("height", manual, false)
 		end
 		local master = app.overlaySettings.masterAlarms == true
 		if alarmToggle and alarmToggle:IsSelected("master") ~= master then

@@ -25,6 +25,7 @@ M.OVERLAY_DEFAULTS = {
 	popupSeconds = 5,
 	masterAlarms = false,
 	opacity = 60, -- the overlay's background, in percent
+	manualHeight = false, -- the overlay's height set by hand (else it fits its timers)
 }
 local LAYOUT_NAMES = { column = true, multi = true, row = true, compact = true } -- src/overlay.lua's layouts
 
@@ -88,10 +89,11 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, opacity, popupX?, popupY?, popupSeconds,
--- masterAlarms }: the overlay panel (opacity: its background, in percent), the finish
--- popup's spot (nil = default, top centre) and how long it stays (0 = until closed),
--- and whether alarms play at master volume. Missing or invalid fields take the defaults.
+-- { x, y, width, visible, showHeader, layout, opacity, manualHeight, height?, popupX?,
+-- popupY?, popupSeconds, masterAlarms }: the overlay panel (opacity: its background, in
+-- percent; height: as last set by hand, nil = fit the timers), the finish popup's spot
+-- (nil = default, top centre) and how long it stays (0 = until closed), and whether
+-- alarms play at master volume. Missing or invalid fields take the defaults.
 function M.loadOverlay()
 	local stored = PersistentDB:GetStructuredData(OVERLAY_KEY)
 	local d = M.OVERLAY_DEFAULTS
@@ -104,6 +106,7 @@ function M.loadOverlay()
 			showHeader = d.showHeader,
 			layout = d.layout,
 			opacity = d.opacity,
+			manualHeight = d.manualHeight,
 			popupSeconds = d.popupSeconds,
 			masterAlarms = d.masterAlarms,
 		}
@@ -116,6 +119,8 @@ function M.loadOverlay()
 		showHeader = stored.showHeader ~= false,
 		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
 		opacity = M.opacity(stored.opacity) or d.opacity,
+		manualHeight = stored.manualHeight == true,
+		height = tonumber(stored.height),
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
@@ -132,6 +137,8 @@ function M.saveOverlay(settings)
 		showHeader = settings.showHeader ~= false,
 		layout = settings.layout,
 		opacity = settings.opacity,
+		manualHeight = settings.manualHeight == true,
+		height = settings.height,
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,

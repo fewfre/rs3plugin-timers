@@ -288,6 +288,17 @@ function actions.resetPopupPosition()
 	end
 end
 
+-- The overlay's height set by hand (its top and bottom edges), or fitted to its timers.
+function actions.setOverlayManualHeight(on)
+	app.overlaySettings.manualHeight = on == true
+	-- Either way, forget the saved height: switched on, it starts from the height
+	-- the overlay has now (fixed at the rebuild), not one left from an earlier time.
+	app.overlaySettings.height = nil
+	actions.saveOverlay()
+	overlay.invalidate()
+	ribbon.refresh()
+end
+
 function actions.setOverlayHeader(show)
 	app.overlaySettings.showHeader = show == true
 	actions.saveOverlay()
@@ -310,6 +321,7 @@ function actions.resetOverlayPosition()
 	local d = store.OVERLAY_DEFAULTS
 	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
 	app.overlaySettings.width = d.width
+	app.overlaySettings.height = nil -- by hand, start again from the timers' height
 	app.overlaySettings.visible = true
 	actions.saveOverlay()
 	overlay.invalidate()

@@ -30,7 +30,7 @@ ui = { Interfaces = { GetComponent = function() if not LAYER_GONE then return LA
     GetInterface = function(_, id) if not DEAD[id] then return {} end end },
   Layer={new=comp}, Rectangle={new=comp}, Text={new=comp}, Sprite={new=comp},
   AlignMode={BOTTOMRIGHT=2, CENTRE=1}, InputFieldFilterMode={NUMERIC=3},
-  Hook={ONCLICK=7, ONMOUSEOVER=8, ONMOUSELEAVE=9, ONHOLD=10, ONRELEASE=11, ONDRAGCOMPLETE=12} }
+  Hook={ONCLICK=7, ONMOUSEOVER=8, ONMOUSELEAVE=9, ONHOLD=10, ONRELEASE=11, ONDRAGCOMPLETE=12, ONSCROLLWHEEL=13} }
 -- the raw mouse, in window pixels (MOUSE_SCALE pixels per interface unit)
 MOUSE = { x = 0, y = 0 }
 Mouse = { GetPosition = function() return { x = MOUSE.x, y = MOUSE.y } end }
@@ -46,7 +46,8 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   return soundNumbers[name] end })
 id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
-    RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197} }
+    RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
+    RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end } },
   Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 }, TOPLEVEL_V2_MOVE = { id = 556 } } }
 INSTANCES = {}
@@ -262,7 +263,7 @@ prettyui = {
       end
       function p.dockResize:Refresh() self:_Refresh(true) end
     end
-    p.width = o.width
+    p.width, p.height = o.width, o.height
     -- PrettyUI's docked surface: the frame's content container, and in it the
     -- scroll controller (its root fills the container until moved; scrollY moves
     -- the content up)
@@ -271,10 +272,12 @@ prettyui = {
     p.dock = { container = frame, scroll = { scrollY = 0, root = scrollRoot }, background = { alpha = o.backgroundAlpha } }
     p.backgroundAlpha = o.backgroundAlpha
     function p.dock.scroll:SetSize(w, h, wa, ha) self.size = { w, h, wa, ha } end
+    -- the wheel handler PrettyUI's own parts forward turns to (false: taken)
+    function p.dock.scroll._onScrollWheel(_, delta) WHEELED = (WHEELED or 0) + delta; return false end
     -- like PrettyUI's DragBounds: Clamp() after the root moves
     p.dockBounds = { Clamp = function() CLAMPS = (CLAMPS or 0) + 1 end }
     -- like PrettyUI's: resize handles call it; it updates width and contentWidth
-    function p:SetSize(w, h) self.width = w; self.contentWidth = w - 8; root.width = w end
+    function p:SetSize(w, h) self.width = w; self.height = h; self.contentWidth = w - 8; root.width = w; root.height = h end
     p.opts = {}; for k, v in pairs(o) do p.opts[k] = v end
     p.opts.onPositionChange = asPrettyUI(o.onPositionChange)
     p.SetContentHeight = nil -- real 1.3.0 Panel has none (only its content owners)
@@ -615,10 +618,35 @@ local bar = titleBar()
 assert(bar and bar.fill.y == 0 and bar.fill.height == 9 and bar.fill.width == PANEL.width - 8, "thin bar while unlocked")
 assert(bar.edge.y == 9 and bar.edge.height == 4 and bar.edge.isTiling, "the frame's top edge under it")
 assert(PANEL.dock.scroll.root.y == 13 and btn("MENU").root.y == 4 + 4, "rows under it: " .. btn("MENU").root.y)
+-- the game's little X over the frame's top-right corner, flush with it, as on the
+-- game's own bars (on the plugin layer: the frame would clip it); the drag area
+-- stops short of it
+local function barClose()
+  for _, k in ipairs(LAYER.kids) do
+    if (k.spriteID == 18444 or k.spriteID == 18445) and not k.dead then return k end
+  end
+end
+local x = barClose()
+assert(x and x.width == 12 and x.height == 12 and x.x == PANEL.root.x + PANEL.width - 12
+  and x.y == PANEL.root.y, "X over the top-right corner: " .. tostring(x and x.x) .. "," .. tostring(x and x.y))
+assert(x.clickthrough == false and x.hooks[ui.Hook.ONCLICK], "it takes clicks")
+x.hooks[ui.Hook.ONMOUSEOVER](x); assert(x.spriteID == 18445, "hover sprite")
+x.hooks[ui.Hook.ONMOUSELEAVE](x); assert(x.spriteID == 18444, "and back")
+local barDrag; for _, k in ipairs(LAYER.kids) do if not k.dead and k.hooks and k.hooks[ui.Hook.ONHOLD] and k.hooks[ui.Hook.ONRELEASE] then barDrag = k end end
+assert(barDrag.x + barDrag.width == x.x - 2 and barDrag.height == 13, "drag area clear of the X: " .. barDrag.width)
+assert((x.front or 0) > (barDrag.front or 0), "the X raised over the drag layer")
+-- clicked: hides the overlay, as the header's hide button does (next tick)
+x.hooks[ui.Hook.ONCLICK](x, 0, 0)
+assert(objs[PANEL], "not destroyed inside its own click")
+logic()
+assert(db["persistent-timers-overlay"].visible == false and not objs[PANEL], "hidden")
+assert(header:IsSelected("overlay") == false, "the plugin window's box follows")
+header:click("overlay"); logic()
+assert(barClose(), "shown again, with its X")
 local unlockedH = PANEL.opts.height
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 ticks(25)
-assert(not titleBar() and PANEL.dock.scroll.root.y == 0, "no bar while locked")
+assert(not titleBar() and not barClose() and PANEL.dock.scroll.root.y == 0, "no bar (nor X) while locked")
 assert(PANEL.opts.height == unlockedH - 13 and btn("MENU").root.y == 4 + 4, "first row near the top: " .. PANEL.opts.height)
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
 ticks(25)
@@ -634,9 +662,9 @@ assert(secs.o.tooltip:find("0 keeps a popup open"), "0 explained in its tooltip"
 secs.text = "-2"; secs.o.onChange(secs); logic()
 assert(db["persistent-timers-overlay"].popupSeconds ~= -2, "negative refused")
 local errText; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("whole number") then errText = a end end
-assert(errText, "error shown")
+assert(errText and errText.rgba == 0xFF6A5AFF, "error shown in the label, in red")
 secs.text = "0"; secs.o.onChange(secs); logic()
-assert(db["persistent-timers-overlay"].popupSeconds == 0 and errText.content == "", "0 accepted, error cleared")
+assert(db["persistent-timers-overlay"].popupSeconds == 0 and errText.content == "Close popups after (seconds):" and errText.rgba ~= 0xFF6A5AFF, "0 accepted, label back")
 VIEW:find("Show test popup").fn(); logic()
 ticks(50 * 30)
 assert(objs[POPUP], "0 keeps the popup open")
@@ -1047,14 +1075,16 @@ multiCells(1, 2000)
 assert(PANEL.opts.width == 1600, "wider than the screen: cut to it: " .. PANEL.opts.width)
 assert(db["persistent-timers-overlay"].width == 2000, "but the saved width is kept: " .. tostring(db["persistent-timers-overlay"].width))
 
--- too many timers: the overlay scrolls, and nothing goes under the scrollbar (18)
+-- too many timers for the game window: the overlay is as tall as the window and
+-- scrolls, and nothing goes under the scrollbar (18)
 local many = {}
 for i = 1, 9 do many[i] = { name = "t" .. i, length = 3600, remaining = 600 * i } end
 db["persistent-timers"] = many
 db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "column" }
+LAYER.height = 250
 dofile("main.lua")
 layerSub({ component = comp() })
-assert(PANEL.opts.scrollable, "9 rows in Column (single): it scrolls")
+assert(PANEL.opts.scrollable and PANEL.opts.height == 250, "9 rows in Column (single): it scrolls: " .. PANEL.opts.height)
 c = cells()
 assert(c[1].width == 300 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].width)
 -- scrolled down, the layout menu still drops from the icon where it now is
@@ -1072,7 +1102,91 @@ assert(PANEL == settled, "a resize to the same width doesn't rebuild")
 c = cells()
 assert(c[2].x == 4, "and still one per line")
 PluginShutdown()
+LAYER.height = 900
 print("OK: overlay scrollbar")
+
+-- the height fits every timer, up to the game window's height, and follows it
+db["persistent-timers"] = many
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "column" }
+dofile("main.lua")
+layerSub({ component = comp() })
+local allH = 26 + (9 * 28 + 8 * 4) + 4 + 8
+assert(not PANEL.opts.scrollable and PANEL.opts.height == allH, "9 rows all show: " .. PANEL.opts.height)
+assert(PANEL.opts.minHeight == allH and PANEL.opts.maxHeight == allH, "not resizable in height")
+LAYER.height = 250; ticks(26)
+assert(PANEL.opts.scrollable and PANEL.opts.height == 250, "a shorter game window: as tall as it, scrolling")
+LAYER.height = 900; ticks(26)
+assert(not PANEL.opts.scrollable and PANEL.opts.height == allH, "and back")
+-- a window height change that doesn't touch it (taller, nothing cut) rebuilds nothing
+local uncut = PANEL
+LAYER.height = 1000; ticks(26)
+assert(PANEL == uncut, "taller window, all timers already shown: no rebuild")
+LAYER.height = 900; ticks(26)
+assert(PANEL == uncut, "nor back to 900, still taller than the overlay")
+-- fitted, a width resize doesn't save y: it may be where PrettyUI pushed a tall
+-- overlay to keep it on screen, not where it was put
+PANEL.root.y = 50
+PANEL:SetSize(320, PANEL.opts.height); ticks(27)
+assert(db["persistent-timers-overlay"].width == 320 and db["persistent-timers-overlay"].y == 120,
+  "width saved, y kept: " .. tostring(db["persistent-timers-overlay"].y))
+PANEL:SetSize(300, PANEL.opts.height); ticks(27)
+-- a wheel turn over a cell's button, or over the cell (the catcher), scrolls the list
+WHEELED = 0
+assert(btn("MENU").root.hooks[ui.Hook.ONSCROLLWHEEL](btn("MENU").root, 1) == false, "taken by the scroll area")
+local catcherNow; for _, k in ipairs(PANEL.content.kids) do if k.hooks and k.hooks[ui.Hook.ONCLICK] and k.hooks[ui.Hook.ONSCROLLWHEEL] and not k.kids[1] then catcherNow = k end end
+catcherNow.hooks[ui.Hook.ONSCROLLWHEEL](catcherNow, -1)
+assert(WHEELED == 0 and btn("PAUSE").root.hooks[ui.Hook.ONSCROLLWHEEL], "forwarded both ways: " .. WHEELED)
+-- the plugin window's "by hand" box: the top and bottom edges set the height
+local function heightToggle()
+  for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.height ~= nil then return a end end
+end
+local heightBox = heightToggle()
+assert(heightBox and heightBox:IsSelected("height") == false, "fitted by default")
+heightBox:click("height"); logic()
+logic()
+assert(db["persistent-timers-overlay"].manualHeight == true, "saved")
+assert(db["persistent-timers-overlay"].height == allH, "the height it had is fixed at once: "
+  .. tostring(db["persistent-timers-overlay"].height))
+assert(PANEL.opts.height == allH and PANEL.opts.scrollable, "starts at the fitted height")
+assert(PANEL.opts.minHeight == 26 + 28 + 4 + 8 and PANEL.opts.maxHeight == 900, "one line to the window: " .. PANEL.opts.minHeight)
+assert(PANEL.dockResize.handles.n.clickthrough ~= true and PANEL.dockResize.handles.s.clickthrough ~= true,
+  "top and bottom edges can be grabbed")
+-- dragged shorter: PrettyUI adds the scrollbar; the cells make room straight away
+PANEL.dock.scroll.scrollbarVisible = true
+PANEL:SetSize(300, 150); logic()
+assert(cells()[1].width == 300 - 8 - 8 - 18, "clear of the scrollbar mid-drag: " .. cells()[1].width)
+local before = PANEL
+ticks(26)
+assert(db["persistent-timers-overlay"].height == 150, "height saved once still")
+assert(PANEL ~= before and PANEL.opts.height == 150 and PANEL.opts.scrollable, "rebuilt with the scrollbar")
+-- pushed up by PrettyUI (kept on screen), then widened by its right edge: that
+-- borrowed y isn't saved
+PANEL.root.y = 60; logic()
+PANEL.dockResize.dragState = {}
+PANEL:SetSize(320, 150); logic()
+PANEL.dockResize.dragState = nil; ticks(27)
+assert(db["persistent-timers-overlay"].width == 320 and db["persistent-timers-overlay"].y == 120,
+  "side drag: y kept: " .. tostring(db["persistent-timers-overlay"].y))
+-- dragged by its top edge (the bottom stays put): the new y is saved with the height
+PANEL.dockResize.dragState = {}
+PANEL.root.y = 40
+PANEL:SetSize(320, 170); logic()
+PANEL.dockResize.dragState = nil; ticks(27)
+assert(db["persistent-timers-overlay"].y == 40 and db["persistent-timers-overlay"].height == 170,
+  "top edge: y and height saved: " .. tostring(db["persistent-timers-overlay"].y))
+PANEL:SetSize(300, 150); ticks(27)
+-- kept across sessions, and the box shows it
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(PANEL.opts.height == 150, "height kept: " .. PANEL.opts.height)
+VIEW:find("Reset position and size").fn(); logic()
+logic()
+assert(db["persistent-timers-overlay"].height == allH and PANEL.opts.height == allH, "reset: fitted again, and fixed there")
+heightToggle():click("height"); logic()
+assert(PANEL.opts.minHeight == PANEL.opts.maxHeight and PANEL.dockResize.handles.n.clickthrough, "off: fitted, width only")
+PluginShutdown()
+print("OK: overlay height")
 
 -- the countdown re-sizes when its format changes, and the name gets the room back
 db["persistent-timers"] = {
@@ -1164,7 +1278,7 @@ layerSub({ component = comp() })
 local d = dragLayer()
 assert(d and d.clickthrough == false, "unlocked: a drag layer over the header")
 assert(d.x == 40 + 4 and d.y == 120 + 4 and d.height == 26, "on the band: " .. d.x .. "," .. d.y)
-assert(d.width == btn("LIST_LAYOUT").root.x - 2, "up to the header buttons: " .. d.width)
+assert(d.width == btn("PLUS").root.x - 2 and btn("PLUS").root.x < btn("LIST_LAYOUT").root.x, "up to the header buttons (add, then layout): " .. d.width)
 -- a drag: the overlay follows the raw mouse, held on screen, and the spot is saved
 MOUSE.x, MOUSE.y = 100, 130
 d.hooks[ui.Hook.ONCLICK](d, 50, 6)
@@ -1207,12 +1321,14 @@ db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true
 dofile("main.lua")
 layerSub({ component = comp() })
 d = dragLayer()
-assert(d and d.x == 44 and d.y == 124 and d.width == 292 and d.height == 13, "drag layer on the bar: " .. d.y)
+assert(d and d.x == 44 and d.y == 124 and d.width == 300 - 12 - 4 - 2 and d.height == 13, "drag layer on the bar, short of its X: " .. d.width)
 MOUSE.x, MOUSE.y = 100, 130
 d.hooks[ui.Hook.ONCLICK](d, 60, 5)
 MOUSE.x, MOUSE.y = 120, -500
 d.hooks[ui.Hook.ONHOLD](d, 0, 0)
 assert(PANEL.root.x == 60 and PANEL.root.y == 0, "moved, held on screen: " .. PANEL.root.y)
+local movedX; for _, k in ipairs(LAYER.kids) do if k.spriteID == 18444 and not k.dead then movedX = k end end
+assert(movedX.x == 60 + 300 - 12 and movedX.y == 0, "the X follows the drag: " .. movedX.x)
 d.hooks[ui.Hook.ONRELEASE](d); logic()
 assert(d.y == 4 and d.height == 13 and db["persistent-timers-overlay"].y == 0, "back on the bar, spot saved")
 -- a release that never arrives (let go outside the game window): once the holds
@@ -1224,7 +1340,7 @@ assert(d.width == LAYER.width, "dragging: covers the screen")
 ticks(20)
 assert(d.width == LAYER.width, "still held a moment later")
 ticks(10)
-assert(d.width == 292 and d.height == 13 and d.x == PANEL.root.x + 4, "no holds: the drag ended, layer back on the bar")
+assert(d.width == 300 - 12 - 4 - 2 and d.height == 13 and d.x == PANEL.root.x + 4, "no holds: the drag ended, layer back on the bar")
 assert(db["persistent-timers-overlay"].x == PANEL.root.x, "and where it got to is saved")
 PluginShutdown()
 print("OK: interface lock and dragging")
