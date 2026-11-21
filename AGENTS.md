@@ -92,6 +92,11 @@
 - `rgba` is `0xRRGGBBAA`. Game fonts lack most non-ASCII glyphs; keep UI strings ASCII.
 - Alarms are game sounds only: `audio.Play(id.Sound[name])`, no params (proven with
   ARCH_INFO_POPUP). No bundled sound files (custom resources get extra review in moderation).
+  With `audio.SoundPlaybackParams`, `audioBus` works for game sounds (MASTER plays them
+  past the game's effects/voice sliders, louder than SFX at 100%), but `volume` doesn't
+  scale them: under 1 (0.99, 0.5, 0.1) is silent, and 1 to 255 all sound the same (checked
+  in the client, Nov 2026). So no volume slider of our own for game sounds; the plugin
+  window's "Play alarms at master volume" (master bus on/off) is the only level control.
   A dev plugin lists "Test: missing sound (dev only)", a name the game doesn't have: pick it
   and save to see the missing-alarm handling (editor note, fallback sound). For
   plugin resources, should they come back: `audio.Play(Plugin.resources.<name>, params)` loads

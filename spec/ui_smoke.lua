@@ -114,9 +114,9 @@ Event = { Logic = { Subscribe=logicSubscribe, Unsubscribe=logicUnsubscribe },
   OptionalPermissionChanged = { Subscribe=function() end, Unsubscribe=function() end } }
 Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
-audio = { AudioBus={SFX=0}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)
+audio = { AudioBus={MASTER=0, SFX=1}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)
   local name = type(r) == "number" and ("#" .. r) or r.name -- game sounds play by number
-  played[#played+1]=name; PLAY_VOLUME = params and params.volume
+  played[#played+1]=name; PLAY_VOLUME = params and params.volume; PLAY_BUS = params and params.audioBus; PLAY_PARAMS = params
   local inst = { name = name, playing = true }
   function inst:Stop() self.playing = false end
   INSTANCES[#INSTANCES+1] = inst
@@ -531,7 +531,7 @@ assert(PANEL.opts.respectInterfaceLock == false)
 btn("HIDE").action(); logic()
 assert(rowsShown() == 0 and db["persistent-timers-overlay"].visible == false, "hidden")
 layerSub({ component = comp() })
-local toggle; for _, a in ipairs(VIEW.added) do if a.IsSelected then toggle = a end end
+local toggle; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then toggle = a end end
 assert(toggle:IsSelected("overlay") == false)
 toggle:click("overlay"); logic()
 assert(rowsShown() == 1, "shown again from ribbon")
@@ -555,7 +555,7 @@ assert(not objs[MENU], "frame click closes the menu")
 VIEW:find("Reset position and size").fn(); logic()
 assert(PANEL.opts.x == 40 and PANEL.opts.width == 300, "position and width reset")
 -- the plugin window can hide the overlay's header: rows move up, add/hide go
-local header; for _, a in ipairs(VIEW.added) do if a.IsSelected then header = a end end
+local header; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then header = a end end
 assert(header:IsSelected("header") == true, "header shown by default")
 header:click("header"); logic()
 assert(db["persistent-timers-overlay"].showHeader == false, "saved")
@@ -980,6 +980,49 @@ c = cells()
 assert(c[2].x == 4, "and still one per line")
 PluginShutdown()
 print("OK: overlay scrollbar")
+
+-- "Play alarms at master volume": the master bus (past the game's sound sliders), saved
+db["persistent-timers"] = {}
+db["persistent-timers-overlay"] = nil
+dofile("main.lua")
+layerSub({ component = comp() })
+local function masterToggle()
+  for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.master ~= nil then return a end end
+end
+local function masterNote()
+  for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("even when they are at 100%%") then return a end end
+end
+local mt = masterToggle()
+assert(mt and mt:IsSelected("master") == false and masterNote(), "off by default, and says it's louder")
+local snd = require("src/sound")
+snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
+assert(PLAY_PARAMS == nil, "off: plays as before, no params")
+mt:click("master"); logic()
+assert(db["persistent-timers-overlay"].masterAlarms == true, "saved")
+snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
+assert(PLAY_BUS == audio.AudioBus.MASTER and PLAY_VOLUME == nil, "on: the master bus, no volume")
+-- a timer finishing plays its alarm there too (not just the editor's preview)
+PluginShutdown()
+db["persistent-timers"] = { { name = "loud", length = 600, remaining = 1, sound = "LEVEL_UP_SPARKLE" } }
+db["persistent-timers-clock"] = nil -- no catch-up at load: it finishes while running
+dofile("main.lua")
+PLAY_PARAMS, PLAY_BUS = nil, nil
+before = #played
+ticks(2 * 50)
+assert(#played == before + 1 and played[#played] == "#12" and PLAY_BUS == audio.AudioBus.MASTER,
+  "finish alarm on the master bus: " .. tostring(PLAY_BUS) .. " " .. (#played - before) .. " " .. tostring(played[#played]))
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(masterToggle():IsSelected("master") == true, "kept after a reload")
+snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
+assert(PLAY_BUS == audio.AudioBus.MASTER, "and still applied")
+masterToggle():click("master"); logic()
+snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
+assert(PLAY_PARAMS == nil and db["persistent-timers-overlay"].masterAlarms == false, "off again")
+PluginShutdown()
+for _, i in ipairs(INSTANCES) do i.playing = false end
+print("OK: master volume alarms")
 
 
 -- no timers: the overlay says how to add one

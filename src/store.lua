@@ -23,6 +23,7 @@ M.OVERLAY_DEFAULTS = {
 	showHeader = true,
 	layout = "column",
 	popupSeconds = 5,
+	masterAlarms = false,
 }
 local LAYOUT_NAMES = { column = true, multi = true, row = true, compact = true } -- src/overlay.lua's layouts
 
@@ -71,9 +72,10 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, popupX?, popupY?, popupSeconds }: the overlay panel, and the
--- finish popup's spot (nil = default, top centre) and how long it stays (0 = until
--- closed). Missing or invalid fields take the defaults.
+-- { x, y, width, visible, showHeader, layout, popupX?, popupY?, popupSeconds, masterAlarms }:
+-- the overlay panel, the finish popup's spot (nil = default, top centre) and how long
+-- it stays (0 = until closed), and whether alarms play at master volume. Missing or
+-- invalid fields take the defaults.
 function M.loadOverlay()
 	local stored = PersistentDB:GetStructuredData(OVERLAY_KEY)
 	local d = M.OVERLAY_DEFAULTS
@@ -86,6 +88,7 @@ function M.loadOverlay()
 			showHeader = d.showHeader,
 			layout = d.layout,
 			popupSeconds = d.popupSeconds,
+			masterAlarms = d.masterAlarms,
 		}
 	end
 	return {
@@ -98,6 +101,7 @@ function M.loadOverlay()
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
+		masterAlarms = stored.masterAlarms == true,
 	}
 end
 
@@ -112,6 +116,7 @@ function M.saveOverlay(settings)
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,
+		masterAlarms = settings.masterAlarms == true,
 	})
 end
 

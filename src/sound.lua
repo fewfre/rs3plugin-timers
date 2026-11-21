@@ -125,10 +125,25 @@ function M.alarmID(key)
 	return entry and entry.name and gameSoundID(entry.name) or (name and gameSoundID(name))
 end
 
--- Play a sound by number (nil: nothing). Game sounds play with no parameters,
--- as proven in the client with ARCH_INFO_POPUP, at the game's own level.
+-- Play alarms and previews on the master bus (the plugin window's "at master
+-- volume" option; main.lua keeps it in step with the saved setting). There they
+-- skip the game's Sound effects and Voice over sliders, and may play louder than those
+-- channels even at 100% (checked in the client). `volume` can't make them quieter
+-- (AGENTS.md), so this on/off is the only level control.
+M.masterBus = false
+
+-- Play a sound by number (nil: nothing). By default game sounds play with no
+-- parameters, as proven in the client with ARCH_INFO_POPUP, at the game's own level.
 function M.playID(soundID)
-	return soundID and audio.Play(soundID) or nil
+	if not soundID then
+		return nil
+	end
+	if M.masterBus then
+		local params = audio.SoundPlaybackParams.new()
+		params.audioBus = audio.AudioBus.MASTER
+		return audio.Play(soundID, params)
+	end
+	return audio.Play(soundID)
 end
 
 -- Play a sound by key: nothing for None, the fallback for a missing key.

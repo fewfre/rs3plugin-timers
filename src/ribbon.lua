@@ -12,7 +12,8 @@ local M = {}
 
 -- app fields used:
 --   timers, Timers, overlaySettings
---   actions: openEditor(nil), setOverlayVisible(bool), resetOverlayPosition()
+--   actions: openEditor(nil), setOverlayVisible(bool), resetOverlayPosition(),
+--            setMasterAlarms(bool), ...
 function M.create(app)
 	local Timers = app.Timers
 	local actions = app.actions
@@ -21,6 +22,7 @@ function M.create(app)
 	local summary ---@type ui.Text?
 	local overlayToggle ---@type prettyui.CheckboxButton?
 	local layoutCombo ---@type prettyui.ComboBox?
+	local alarmToggle ---@type prettyui.CheckboxButton?
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
 	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
@@ -44,7 +46,7 @@ function M.create(app)
 		if view then
 			view:Destroy()
 		end
-		view, summary, overlayToggle, layoutCombo = nil, nil, nil, nil
+		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 	end
 
 	-- Event.ContentLayerReady handler.
@@ -111,6 +113,17 @@ function M.create(app)
 		end))
 		v:AddText("Hold Alt and drag the overlay to move it, or drag its left or right edge to resize it.")
 
+		v:AddTitle("Alarms")
+		alarmToggle = v:AddCheckboxButton({
+			{ text = "Play alarms at master volume", value = "master", selected = app.overlaySettings.masterAlarms },
+		}, {
+			onChange = app.defer(function(_, _, _, selected)
+				actions.setMasterAlarms(selected)
+			end),
+		})
+		v:AddText("Alarms then ignore the game's Sound effects and Voice over sliders, and play"
+			.. " louder than those channels do, even when they are at 100%.")
+
 		v:AddTitle("Popup alerts")
 		v:AddText("Close popups after (seconds):")
 		local secondsField
@@ -159,7 +172,7 @@ function M.create(app)
 		if not loaded() then
 			-- The window was closed: forget it (nothing left to destroy). The next
 			-- ContentLayerReady mounts a fresh one.
-			view, summary, overlayToggle, layoutCombo = nil, nil, nil, nil
+			view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 			return
 		end
 		if summary then
@@ -171,6 +184,10 @@ function M.create(app)
 		local header = app.overlaySettings.showHeader ~= false
 		if overlayToggle and overlayToggle:IsSelected("header") ~= header then
 			overlayToggle:SetSelected("header", header, false)
+		end
+		local master = app.overlaySettings.masterAlarms == true
+		if alarmToggle and alarmToggle:IsSelected("master") ~= master then
+			alarmToggle:SetSelected("master", master, false)
 		end
 		-- The layout, when it was picked from the overlay's header menu.
 		local layoutID = layoutIDs[app.overlaySettings.layout] or 1

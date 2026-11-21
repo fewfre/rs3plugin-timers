@@ -92,6 +92,7 @@ local app = {
 	actions = {},
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
 }
+sound.masterBus = app.overlaySettings.masterAlarms
 
 -- The plugin build layer every plugin draws on; nil outside the game view.
 function app.layer()
@@ -251,6 +252,13 @@ function actions.setPopupSeconds(value)
 	app.overlaySettings.popupSeconds = seconds
 	actions.saveOverlay()
 	return true
+end
+
+-- Alarms (and previews) at master volume, past the game's sound sliders.
+function actions.setMasterAlarms(on)
+	app.overlaySettings.masterAlarms = on == true
+	sound.masterBus = on == true
+	actions.saveOverlay()
 end
 
 -- Show a sample finish popup, so it can be dragged into place.

@@ -175,7 +175,10 @@ lua spec/ui_smoke.lua
   (Achievement, Info popup, Gem challenge win) instead, and its editor shows
   "Missing: ..." selected, with a note, until another is picked. The popup is
   silent, unlike Alt1's OS notification: a timer that should make a sound has
-  its own alarm.
+  its own alarm. Alarms follow the game's Sound effects and Voice over sliders,
+  or, with "Play alarms at master volume" in the plugin window, play on the
+  master channel past them (louder than those channels even at 100%). There is
+  no volume slider: the client doesn't scale game sounds by volume.
 
 ## Game sound IDs
 
