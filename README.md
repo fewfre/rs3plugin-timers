@@ -12,7 +12,8 @@ it first.
 ## Using it
 
 - **Overlay.** A semi-transparent panel lists your timers. Each row has a
-  progress bar, the name, the countdown in the middle (or PAUSED / DONE), a pause/resume
+  progress bar, the name, the countdown in the middle ("47h 59:59", or days and hours
+  such as "3d 1h" above 48 hours; or PAUSED / DONE), a pause/resume
   button (restart once the timer is done), and an action-menu button that opens
   Restart, Edit and Delete (delete asks first), plus up and down arrows to reorder
   when there is more than one timer (the menu stays open under the moved
@@ -22,11 +23,12 @@ it first.
   saved. **+** adds a timer; the eye button hides the overlay; the layout button
   (a list or grid icon, its tooltip describing each layout) opens a menu of the
   layouts. The header (title and those buttons) can be hidden from the plugin
-  window. The overlay is 220 to 1024 px wide.
+  window. The overlay is at least 220 px wide, and up to the width of the screen.
 - **Overlay layouts** (plugin window, or the header's layout button): **Column (single)** (above), **Column
   (multi)** (the same rows, split into side-by-side columns of at least 220 px
-  once the overlay is wide enough, filled down each column), **Row** (cards side by
-  side, name over countdown, with the same two buttons; they wrap onto new lines,
+  once the overlay is wide enough, filled down each column, only as many columns as
+  the timers need), **Row** (cards side by side, name over countdown, with the
+  pause / restart button beside the name and the menu button below it; they wrap onto new lines,
   so the overlay's width sets how many fit per line), and **Row (compact)** (small
   pills with just the name over the progress fill; hover one for the time left,
   click it for the action menu, which then also has Pause / Resume).

@@ -90,6 +90,12 @@ eq(T.countdownLabel(3661), "1h 01:01", "countdown 3661")
 eq(T.countdownLabel(90), "01:30", "countdown 90")
 eq(T.countdownLabel(45), "45s", "countdown 45")
 eq(T.countdownLabel(65), "01:05", "countdown 65")
+-- over 48 hours: days and hours, rounded down; 48:00:00 itself keeps the hours
+eq(T.countdownLabel(48 * 3600), "48h 00:00", "countdown exactly 48h")
+eq(T.countdownLabel(48 * 3600 - 1), "47h 59:59", "countdown just under 48h")
+eq(T.countdownLabel(48 * 3600 + 1), "2d 0h", "countdown just over 48h")
+eq(T.countdownLabel(73 * 3600 + 5 * 60 + 30), "3d 1h", "countdown 73h 05:30")
+eq(T.countdownLabel(999 * 3600 + 59 * 60), "41d 15h", "countdown 999h 59m")
 
 -- input parsing (editor)
 eq(T.parseDuration("1", "30"), 5400, "parseDuration: 1h 30m")

@@ -150,10 +150,17 @@ local function pad2(n)
 	return string.format("%02d", n)
 end
 
--- "1h 05:30" / "0:45" / "30s" style. Mirrors Alt1's getCountdownTimestamp.
+-- Above this, the countdown shows days and hours instead of hours, minutes and
+-- seconds (48:00:00 itself is still "48h 00:00").
+Timers.DAYS_ABOVE = 48 * HOUR
+
+-- "3d 1h" (over 48 hours, rounded down) / "1h 05:30" / "0:45" / "30s" style. Below
+-- 48 hours it mirrors Alt1's getCountdownTimestamp.
 function Timers.countdownLabel(totalSeconds)
 	local h, m, s = Timers.toHMS(totalSeconds)
-	if h > 0 then
+	if h * HOUR + m * MIN + s > Timers.DAYS_ABOVE then
+		return (h // 24) .. "d " .. (h % 24) .. "h"
+	elseif h > 0 then
 		return h .. "h " .. pad2(m) .. ":" .. pad2(s)
 	elseif m > 0 then
 		return pad2(m) .. ":" .. pad2(s)

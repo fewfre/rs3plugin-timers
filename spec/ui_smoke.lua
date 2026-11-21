@@ -426,6 +426,8 @@ assert(played[#played] == "#11" and #played == before + 1, "alarm on finish")
 assert(popupShows("Herb run") and objs[POPUP], "finish popup shows the name")
 assert(POPUP.opts.x == (1600 - 300) // 2 and POPUP.opts.y == 20, "default spot: top centre")
 assert(POPUP.opts.respectInterfaceLock == false and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt")
+-- one name: exactly as tall as its line (title 32 + 12 + line 24 + 12 + border 8), not PrettyUI's 140 minimum
+assert(POPUP.opts.height == 88 and POPUP.opts.minHeight == 88, "popup fits one line: " .. tostring(POPUP.opts.height))
 -- the pointer over it (as when dragging) keeps it up; it closes 5 s after it leaves
 POPUP.root.hooks[ui.Hook.ONMOUSEOVER](); ticks(20 * 50)
 assert(objs[POPUP], "kept while the pointer is over it")
@@ -541,10 +543,14 @@ PANEL:SetSize(400, PANEL.opts.height); logic()
 local menuBtn = btn("MENU")
 local inner = 400 - 8 - 8
 assert(menuBtn.root.x == 4 + inner - 2 * 20 - 2 - 4 + 22, "buttons follow the right edge: " .. tostring(menuBtn.root.x))
--- the countdown cell fits "999h 59:59" (mock font: 7 px a character, 10 characters) + 8
-local timeCell; for _, k in ipairs(PANEL.content.kids) do for _, t in ipairs(k.kids) do if t.x == inner // 2 - 39 then timeCell = t end end end
-assert(timeCell, "countdown centred in the wider row")
-assert(timeCell.width == 78, "countdown cell wide enough for 3-digit hours: " .. tostring(timeCell.width))
+-- the countdown cell is as wide as its text (mock font: 7 px a character) + 8, at
+-- least "00:00" wide, and stays centred
+local timeCell; for _, k in ipairs(PANEL.content.kids) do for _, t in ipairs(k.kids) do
+  if type(t.content) == "string" and (t.content:find("%d:%d") or t.content == "PAUSED" or t.content == "DONE") then timeCell = t end end end
+assert(timeCell, "a countdown cell")
+local expectW = math.max(#timeCell.content, 5) * 7 + 8
+assert(timeCell.width == expectW and timeCell.x == inner // 2 - expectW // 2,
+  "countdown sized to its text and centred: " .. timeCell.width .. " for " .. timeCell.content)
 assert(db["persistent-timers-overlay"].width ~= 400, "not saved mid-drag")
 ticks(25)
 assert(db["persistent-timers-overlay"].width == 400, "width saved once the edge is still")
@@ -870,7 +876,7 @@ assert(layoutCombo and layoutCombo:GetSelectedID() == 1, "layout choice in the p
 -- the dropdown keeps its order (PrettyUI's ordered combo box), single above multi
 assert(layoutCombo.entries[1].label == "Column (single)" and layoutCombo.entries[2].label == "Column (multi)"
   and layoutCombo.entries[1].order == 1 and layoutCombo.entries[4].order == 4, "ordered entries")
-assert(PANEL.opts.maxWidth == 1024, "max width 1024")
+assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
 -- the header's layout icon: a menu of the four layouts, the current one greyed out
 local layoutIcon = btn("LIST_LAYOUT")
 assert(layoutIcon and layoutIcon.tooltip.text:find("Column %(multi%)"), "layout icon with the layouts in its tooltip")
@@ -918,10 +924,16 @@ assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 140 and c[2].y == 26 and c
 assert(c[1].width == 136 and c[1].height == 44, "card size")
 assert(PANEL.opts.height == 26 + (3 * 44 + 2 * 4) + 4 + 8, "height fits three lines: " .. PANEL.opts.height)
 assert(rowsShown() == 5 and btn("PAUSE") and btn("PLAY"), "cards keep their pause and menu buttons")
--- buttons top right by the name; the countdown below gets the card's full width (3-digit hours fit)
-assert(btn("MENU").root.y == c[1].y + 2, "card buttons at the top: " .. tostring(btn("MENU").root.y))
-local cardTime; for _, t in ipairs(c[1].kids) do if tostring(t.content):find("%d:%d") then cardTime = t end end
-assert(cardTime and cardTime.width == 136 - 12, "countdown spans the card: " .. tostring(cardTime and cardTime.width))
+-- buttons stacked on the right: pause / restart by the name, the menu by the countdown
+local cardPause, cardMenu = btn("PAUSE"), btn("MENU")
+assert(cardPause.root.y == c[1].y + 2 and cardMenu.root.y == c[1].y + 22 and cardPause.root.x == cardMenu.root.x
+  and cardMenu.root.x == c[1].x + 136 - 20 - 4, "card buttons stacked on the right: " .. cardMenu.root.x .. "," .. cardMenu.root.y)
+local cardTime, cardName
+for _, t in ipairs(c[1].kids) do
+  if tostring(t.content):find("%d:%d") then cardTime = t elseif t.content == "one" then cardName = t end
+end
+assert(cardTime and cardTime.width == 136 - 12 - 20 - 4 and cardName.width == 136 - 12 - 20 - 4,
+  "name and countdown both stop at the buttons: " .. tostring(cardTime and cardTime.width))
 -- compact: 88-wide pills, three per line, no buttons
 layoutCombo:pick(4); logic()
 c = cells()
@@ -954,6 +966,31 @@ assert(c[4].x == 4 + 3 * 92 and c[4].y == 26 and c[5].y == 26 + 26, "four per li
 PluginShutdown()
 print("OK: overlay layouts")
 
+-- multi, wide: only as many columns as the timers need, stretched to fill
+local function multiCells(n, width)
+  local list = {}
+  for i = 1, n do list[i] = { name = "m" .. i, length = 3600, remaining = 600 } end
+  db["persistent-timers"] = list
+  db["persistent-timers-overlay"] = { x = 40, y = 120, width = width, visible = true, layout = "multi" }
+  dofile("main.lua")
+  layerSub({ component = comp() })
+  local out = {}
+  for _, k in ipairs(PANEL.content.kids) do if k.kids and #k.kids >= 4 then out[#out + 1] = k end end
+  PluginShutdown()
+  return out
+end
+local wide = multiCells(3, 1024) -- room for 4 columns at 220
+assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[3].x == 4 + 2 * (wide[1].width + 4), "3 timers: 3 wide columns: " .. wide[1].width)
+wide = multiCells(5, 1024) -- 4 would fit, but filled downwards 5 need 2 lines, so 3 columns
+assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[5].x == 4 + 2 * (wide[1].width + 4) and wide[5].y == 26,
+  "5 timers: 3 columns, none empty: " .. wide[1].width .. " " .. wide[5].x)
+-- no max width of our own beyond the screen: 1400 is kept (more columns), 2000 cut to the 1600 layer
+wide = multiCells(6, 1400)
+assert(wide[1].width == (1384 - 5 * 4) // 6 and wide[6].y == 26, "1400 wide: six columns: " .. wide[1].width)
+multiCells(1, 2000)
+assert(PANEL.opts.width == 1600, "wider than the screen: cut to it: " .. PANEL.opts.width)
+assert(db["persistent-timers-overlay"].width == 2000, "but the saved width is kept: " .. tostring(db["persistent-timers-overlay"].width))
+
 -- too many timers: the overlay scrolls, and nothing goes under the scrollbar (18)
 local many = {}
 for i = 1, 9 do many[i] = { name = "t" .. i, length = 3600, remaining = 600 * i } end
@@ -980,6 +1017,36 @@ c = cells()
 assert(c[2].x == 4, "and still one per line")
 PluginShutdown()
 print("OK: overlay scrollbar")
+
+-- the countdown re-sizes when its format changes, and the name gets the room back
+db["persistent-timers"] = {
+  { name = "A rather long timer name here", length = 7200, remaining = 3600.4 },
+  { name = "week", length = 7 * 86400, remaining = 3 * 86400 + 3600 },
+}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "column" }
+db["persistent-timers-clock"] = nil
+dofile("main.lua")
+layerSub({ component = comp() })
+local function cellOf(name)
+  for _, k in ipairs(PANEL.content.kids) do
+    local nameT, timeT
+    for _, t in ipairs(k.kids or {}) do
+      if type(t.content) == "string" and t.content:find("^" .. name:sub(1, 3)) then nameT = t end
+      if type(t.content) == "string" and (t.content:find("%d:%d") or t.content:find("%dd %dh")) then timeT = t end
+    end
+    if nameT and timeT then return nameT, timeT end
+  end
+end
+local longName, longTime = cellOf("A rather")
+assert(longTime.content == "1h 00:00" and longTime.width == 8 * 7 + 8, "hours: " .. longTime.content .. " " .. longTime.width)
+local nameBefore = longName.width
+local _, weekTime = cellOf("week")
+assert(weekTime.content == "3d 1h" and weekTime.width == 5 * 7 + 8, "over 48 hours: days and hours: " .. weekTime.content)
+ticks(50)
+longName, longTime = cellOf("A rather")
+assert(longTime.content == "59:59" and longTime.width == 5 * 7 + 8, "under an hour: narrower: " .. longTime.content .. " " .. longTime.width)
+assert(longName.width > nameBefore and longName.width == (284 // 2) - (43 // 2) - 10, "the name gets the room: " .. longName.width)
+PluginShutdown()
 
 -- "Play alarms at master volume": the master bus (past the game's sound sliders), saved
 db["persistent-timers"] = {}
@@ -1023,6 +1090,7 @@ assert(PLAY_PARAMS == nil and db["persistent-timers-overlay"].masterAlarms == fa
 PluginShutdown()
 for _, i in ipairs(INSTANCES) do i.playing = false end
 print("OK: master volume alarms")
+
 
 
 -- no timers: the overlay says how to add one

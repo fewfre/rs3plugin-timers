@@ -12,8 +12,8 @@
 --            COLUMN_MIN_W wide) once the overlay is wide enough; filled down
 --            the first column, then the next
 --   row      cards side by side, wrapping onto new lines:
---              [Name ...      (||)(:)]  [Name ...      (||)(:)]
---              [12:34               ]  [PAUSED              ]
+--              [Name ...        (||)]  [Name ...        (||)]
+--              [12:34            (:)]  [PAUSED           (:)]
 --   compact  small pills, just the name over the fill; details in a tooltip:
 --              [Herb r...] [Farm run] [Bird h...]
 --
@@ -43,7 +43,6 @@ local M = {}
 local DEFAULT_WIDTH = 300
 M.DEFAULT_WIDTH = DEFAULT_WIDTH
 local MIN_WIDTH = 220
-local MAX_WIDTH = 1024
 local PAD = 4 -- inset of rows inside the panel content (sides, bottom, top without header)
 local HEADER_TOP = 2 -- header title and buttons, from the top
 local HEADER_H = 26
@@ -51,20 +50,26 @@ local ROW_H = 28
 local ROW_GAP = 4
 local BTN = 20
 local BTN_GAP = 2
--- The countdown cell (centred in column rows): wide enough for the longest
--- countdown, three-digit hours ("999h 59:59"), measured in the row font.
-local TIME_SAMPLE = "999h 59:59"
+-- The countdown cell (centred in column rows) is as wide as its own text, so the
+-- name beside it gets the rest; at least as wide as "00:00". Measured with every
+-- digit as "0" (digits differ in width in the game font), so it only changes with
+-- the format ("1h 00:00" -> "59:59"), not every second, and the name's cut-off
+-- doesn't jitter. Widths are cached per shape.
+local TIME_MIN_SAMPLE = "00:00"
 local TIME_W_FALLBACK = 96 -- when the font can't be measured
-local timeW ---@type integer? measured once, on first use
-local function timeWidth()
-	if not timeW then
-		local measured = textfit.width(TIME_SAMPLE)
-		if not measured then
+local timeWidths = {} ---@type table<string, integer>
+local function timeWidth(text)
+	local shape = (text:gsub("%d", "0"))
+	local w = timeWidths[shape]
+	if not w then
+		local measured, least = textfit.width(shape), textfit.width(TIME_MIN_SAMPLE)
+		if not measured or not least then
 			return TIME_W_FALLBACK
 		end
-		timeW = math.ceil(measured) + 8
+		w = math.ceil(math.max(measured, least)) + 8
+		timeWidths[shape] = w
 	end
-	return timeW
+	return w
 end
 local WARN_H = 20 -- the "game clock hidden" line under the rows
 local WARN_TEXT = "Game clock hidden: time away won't count"
@@ -216,8 +221,14 @@ local function horizontalResizeOnly(p)
 	resize:Refresh()
 end
 
-local function clampWidth(w)
-	return math.max(MIN_WIDTH, math.min(MAX_WIDTH, math.floor(tonumber(w) or DEFAULT_WIDTH)))
+-- No maximum of our own: as wide as the screen (the layer) allows. Multi adds a
+-- column every COLUMN_MIN_W or so, row and compact fit more cards per line.
+local function clampWidth(w, screenWidth)
+	local width = math.max(MIN_WIDTH, math.floor(tonumber(w) or DEFAULT_WIDTH))
+	if type(screenWidth) == "number" and screenWidth >= MIN_WIDTH then
+		width = math.min(width, screenWidth)
+	end
+	return width
 end
 
 local function layoutOf(settings)
@@ -232,6 +243,17 @@ local function perLine(name, inner)
 		return 1
 	end
 	return math.max(1, (inner + CELL_GAP) // (w + CELL_GAP))
+end
+
+-- Cells per line for `count` timers. Multi fills each column top to bottom, so
+-- it uses only as many columns as that takes (3 timers never get 4 columns, nor 5
+-- timers 4 with one empty); stretched (cellWidth), they fill the width.
+local function perLineFor(name, inner, count)
+	local per = perLine(name, inner)
+	if LAYOUTS[name].down and count > 0 then
+		per = math.ceil(count / math.ceil(count / per))
+	end
+	return per
 end
 
 -- A cell's width: fixed, or the line's width shared out (column, multi).
@@ -253,12 +275,12 @@ end
 -- scrollbar off, so it isn't used for this.
 local function fit(name, width, count)
 	local inner = width - 2 * PANEL_BORDER - 2 * PAD
-	local per = perLine(name, inner)
+	local per = perLineFor(name, inner, count)
 	local lines = math.max(1, math.ceil(count / per))
 	local scrolls = lines > LAYOUTS[name].maxLines
 	if scrolls then
 		inner = inner - SCROLLBAR
-		per = perLine(name, inner)
+		per = perLineFor(name, inner, count)
 		lines = math.max(1, math.ceil(count / per))
 	end
 	return inner, per, lines, scrolls
@@ -363,6 +385,22 @@ function M.create(app)
 		end
 	end
 
+	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left.
+	local function statusOf(t)
+		return Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE" or Timers.countdownLabel(t.remaining)
+	end
+
+	-- Column and multi rows: centre the countdown at its text's width and return the
+	-- name's width, the room left of it.
+	local function placeTime(r, status)
+		local tw = timeWidth(status)
+		local centre = r.w // 2
+		r.time:SetPos(centre - tw // 2, 4)
+		r.time:SetSize(tw, 20)
+		r.timeW = tw
+		return math.max(20, centre - tw // 2 - 10)
+	end
+
 	-- Position everything for the panel's current width (at build and after a resize).
 	local function layout()
 		if not panel or not header then
@@ -389,7 +427,7 @@ function M.create(app)
 		-- Cells in lines, as many per line as fit (column: one, full width); multi
 		-- fills each column top to bottom before the next.
 		local spec = LAYOUTS[layoutName]
-		local per = perLine(layoutName, innerWidth)
+		local per = perLineFor(layoutName, innerWidth, #app.timers)
 		local lines = math.max(1, math.ceil(#app.timers / per))
 		local w, h = cellWidth(layoutName, innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
@@ -408,22 +446,25 @@ function M.create(app)
 				r.border:SetSize(w, h)
 				local nameW
 				if layoutName == "column" or layoutName == "multi" then
-					local tw = timeWidth()
-					local centre = w // 2
-					nameW = math.max(20, centre - tw // 2 - 10)
-					r.time:SetPos(centre - tw // 2, 4)
-					r.time:SetSize(tw, 20)
+					nameW = placeTime(r, statusOf(t))
 				elseif layoutName == "row" then
-					-- Name beside the buttons; the countdown has the card's full width below.
-					nameW = w - 12 - 2 * BTN - BTN_GAP - 4
-					r.time:SetSize(w - 12, 20)
+					-- Two lines, each with one button on the right: the name beside the
+					-- pause / restart button, the countdown beside the menu button.
+					nameW = w - 12 - BTN - 4
+					r.time:SetSize(w - 12 - BTN - 4, 20)
 				else
 					nameW = w - 8
 				end
 				r.name:SetSize(nameW, 20)
-				if r.mainBtn then
+				if r.mainBtn and layoutName == "row" then
+					-- Stacked on the right: pause / restart by the name, the menu below.
+					local btnX = x + w - BTN - 4
+					r.mainBtn.root:SetPos(btnX, y + 2)
+					r.menuBtn.root:SetPos(btnX, y + 22)
+					r.anchorX, r.anchorY = btnX + BTN, y + 22 + BTN
+				elseif r.mainBtn then
 					local btnX = x + w - 2 * BTN - BTN_GAP - 4
-					local btnY = layoutName == "row" and y + 2 or y + (h - BTN) // 2 -- row: top right, by the name
+					local btnY = y + (h - BTN) // 2
 					r.mainBtn.root:SetPos(btnX, btnY)
 					r.menuBtn.root:SetPos(btnX + BTN + BTN_GAP, btnY)
 					r.anchorX, r.anchorY = btnX + 2 * BTN + BTN_GAP, btnY + BTN
@@ -493,7 +534,7 @@ function M.create(app)
 		else
 			if layoutName == "column" or layoutName == "multi" then
 				r.name = text(cell, 6, 4, 20, 20, TEXT)
-				r.time = text(cell, 0, 4, timeWidth(), 20, TEXT, ui.AlignMode.CENTRE)
+				r.time = text(cell, 0, 4, TIME_W_FALLBACK, 20, TEXT, ui.AlignMode.CENTRE) -- sized by layout()
 			else -- row: name over the countdown
 				r.name = text(cell, 6, 2, 20, 20, TEXT)
 				r.time = text(cell, 6, 22, 20, 20, TEXT)
@@ -657,8 +698,12 @@ function M.create(app)
 
 		layoutName = layoutOf(settings)
 		local spec = LAYOUTS[layoutName]
+		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
+		-- window made narrower for a while mustn't shrink the overlay for good. Only
+		-- a resize by hand (applyResize) changes it.
 		settings.width = clampWidth(settings.width)
-		local _, per, lines, scrolls = fit(layoutName, settings.width, #app.timers)
+		local width = clampWidth(settings.width, layer.width)
+		local _, per, lines, scrolls = fit(layoutName, width, #app.timers)
 		builtPerLine, builtScrolls = per, scrolls
 		local listH = linesHeight(layoutName, lines)
 		-- Cells start under the header, or near the top when it is hidden; PAD below
@@ -674,7 +719,7 @@ function M.create(app)
 			categoryID = "auto",
 			x = settings.x,
 			y = settings.y,
-			width = settings.width,
+			width = width,
 			height = visibleH,
 			backgroundAlpha = BG_ALPHA,
 			scrollable = scrolls,
@@ -682,7 +727,6 @@ function M.create(app)
 			-- Width only: the height follows the number of timers.
 			resizable = true,
 			minWidth = MIN_WIDTH,
-			maxWidth = MAX_WIDTH,
 			minHeight = visibleH,
 			maxHeight = visibleH,
 			-- Alt is already the deliberate "move" gesture, so don't also require the
@@ -807,16 +851,25 @@ function M.create(app)
 		for _, t in ipairs(app.timers) do
 			local row = rows[t]
 			if row then
+				local paused = Timers.isPaused(t)
+				local done = t.remaining <= 0
+				local status = statusOf(t)
+				-- Column rows: a countdown that changed width (format, or PAUSED / DONE)
+				-- is re-centred, and the name gets the room it leaves.
+				if row.timeW and row.w and timeWidth(status) ~= row.timeW then
+					local nameW = placeTime(row, status)
+					row.name:SetSize(nameW, 20)
+					if row.nameW ~= nameW then
+						row.nameW = nameW
+						row.shownName = nil
+					end
+				end
+
 				local display = Timers.displayName(t)
 				if row.shownName ~= display then -- measuring text isn't free
 					row.name.content = textfit.fit(display, row.nameW)
 					row.shownName = display
 				end
-
-				local paused = Timers.isPaused(t)
-				local done = t.remaining <= 0
-				-- Same countdown cell text as Alt1: PAUSED / DONE / countdown.
-				local status = paused and "PAUSED" or done and "DONE" or Timers.countdownLabel(t.remaining)
 
 				local colour = done and TEXT_DONE or paused and TEXT_PAUSED or TEXT
 				row.name.rgba = colour

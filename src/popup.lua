@@ -18,8 +18,9 @@ local MAX_LINES = 3
 local DEFAULT_Y = 20 -- default spot: top centre of the game view
 local HOOK_ID = "persistenttimers"
 -- PrettyUI 1.3.0 Window and flow layout: title bar 32, bottom border 8, flow
--- start 12, body text rows 24 with gap 2, bottom padding 14.
-local TITLE_BAR, BORDER, START_Y, LINE_H, LINE_GAP, PAD_BOTTOM = 32, 8, 12, 24, 2, 14
+-- start 12, body text rows 24 (text centred in each) with gap 2. The same 12 is
+-- left below the last line, so the names sit in the middle.
+local TITLE_BAR, BORDER, START_Y, LINE_H, LINE_GAP, PAD_BOTTOM = 32, 8, 12, 24, 2, 12
 -- Text width inside the window: its borders (8 each side) and flow padding (14 each side).
 local TEXT_W = WIDTH - 2 * 8 - 2 * 14
 
@@ -90,6 +91,9 @@ function M.create(app)
 			y = settings.popupY or DEFAULT_Y,
 			width = WIDTH,
 			height = height,
+			-- PrettyUI windows are at least 140 tall, which left a one-name popup with
+			-- 50 px spare under the name; it's exactly as tall as its lines instead.
+			minHeight = height,
 			scrollable = false,
 			destroyOnClose = true,
 			respectInterfaceLock = false, -- like the overlay: always movable

@@ -71,7 +71,7 @@
   builds a container there and PrettyUI errors "this parent cannot host a content container".
 
 ## API gotchas (confirmed)
-- No `os`/`io` in the sandbox. Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
+- No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026). Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
   minutes). It only updates while the game clock is shown (Settings > Interfaces > Game
   Clock): hidden, it keeps an old minute across sessions (seen in the client, Nov 2026).
 - Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
