@@ -49,7 +49,7 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   if REMOVED_SOUNDS[name] or name:find("^PERSISTENT_TIMERS_") then return nil end
   if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
   return soundNumbers[name] end })
-id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound=MOCK_SOUND,
+id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_INFO_21PX_2=503, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
     RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445} }
@@ -974,6 +974,16 @@ local columnLabel; for _, a in ipairs(VIEW.added) do if type(a.content) == "stri
 assert(columnSlider and columnSlider:GetValue() == 820 and columnSlider.o.max == 820 and columnSlider.o.step == 20,
   "column width slider, at one column")
 assert(columnLabel.content == "Column width: Full" and columnSlider.disabled == false, "labelled; enabled for the column list")
+-- the descriptions under the controls in a muted colour; labels and values in the default
+local hints = 0
+for _, a in ipairs(VIEW.added) do
+  if type(a.content) == "string" and (a.content:find("^Unlock the game's interface") or a.content:find("^When enabled, alarms")
+      or a.content:find("^Timers keep counting") or a.content:find("^Drag a popup")) then
+    assert(a.o and a.o.colour == 0x9C9078FF and a.o.font == id.Font.MUSEO_SANS_11PT_REGULAR, "muted, smaller: " .. a.content)
+    hints = hints + 1
+  end
+end
+assert(hints == 4 and not columnLabel.o, "four descriptions muted; the column label isn't")
 -- what it does: on the game's info icon just after its label's text, and the
 -- label; not on the slider (its tooltip would only show between its parts)
 assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")

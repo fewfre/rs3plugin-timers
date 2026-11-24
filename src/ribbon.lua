@@ -63,6 +63,15 @@ function M.create(app)
 		end
 	end
 
+	-- Descriptions under the controls, read as secondary to the labels and values:
+	-- a muted tan (Menu Entry Swapper's hint colour) in Museo Sans 11, the size
+	-- Farming Timer and GE Price Library use for secondary text.
+	local HINT_COLOUR = 0x9C9078FF
+	local HINT_FONT = id.Font.MUSEO_SANS_11PT_REGULAR
+	local function addHint(v, text)
+		return v:AddText({ text = text, colour = HINT_COLOUR, font = HINT_FONT })
+	end
+
 	local FIT_TIP = "Size the overlay's width to its timers: Row and Row (compact) fit every"
 		.. " card on one line, Column list one column per timer at its column width, or,"
 		.. " as one column, the longest name in full. If that's wider than the screen,"
@@ -144,7 +153,7 @@ function M.create(app)
 		v:AddFancyButton("Add timer", app.defer(function()
 			actions.openEditor(nil)
 		end), { variant = "positive", marginTop = 8 })
-		v:AddText("Timers keep counting while you are logged out. Allow chat access for an exact"
+		addHint(v, "Timers keep counting while you are logged out. Allow chat access for an exact"
 			.. " catch-up (one line in chat at login); without it, keep the game clock shown"
 			.. " (Settings > Interfaces > Game Clock).")
 
@@ -239,7 +248,7 @@ function M.create(app)
 				end
 			end),
 		})
-		v:AddText("Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.")
+		addHint(v, "Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.")
 		fitButton = v:AddSimpleButton("Auto-fit width", app.defer(function()
 			actions.fitOverlayWidth()
 		end), { tooltip = FIT_TIP })
@@ -257,7 +266,7 @@ function M.create(app)
 				actions.setMasterAlarms(selected)
 			end),
 		})
-		v:AddText("When enabled, alarms ignore the game's Sound Effects and Voice Over sliders, and may play"
+		addHint(v, "When enabled, alarms ignore the game's Sound Effects and Voice Over sliders, and may play"
 			.. " louder than those channels do, even when they are at 100%.")
 
 		v:AddTitle("Popup alerts")
@@ -280,7 +289,7 @@ function M.create(app)
 				secondsLabel.rgba = ok and labelColour or 0xFF6A5AFF
 			end),
 		})
-		v:AddText("Drag a popup by its title bar to move it (with game UI unlocked).")
+		addHint(v, "Drag a popup by its title bar to move it (with game UI unlocked).")
 		v:AddSimpleButton("Show test popup", app.defer(function()
 			actions.showTestPopup()
 		end))
