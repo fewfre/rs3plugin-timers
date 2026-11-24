@@ -74,6 +74,60 @@ local function float32(v)
   if type(v) ~= "table" then return v end
   local out = {}; for k, x in pairs(v) do out[k] = float32(x) end; return out
 end
+-- The plugin saves its timers as one value, { savedAt, timers }, a running timer by
+-- its end time (src/store.lua). For brevity the checks below read and write it in
+-- the earlier shape: db["persistent-timers"], the list with each timer's remaining
+-- time as of the save, and db["persistent-timers-clock"], { wall = savedAt }. Seeded
+-- that way, a running timer's end time is the save time plus its remaining time.
+local SAVED = "persistent-timers-saved"
+local function copy(t) local c = {}; for k, v in pairs(t) do c[k] = v end; return c end
+local function withEnds(list, wall)
+  local out = {}
+  for i, t in ipairs(list or {}) do
+    local e = copy(t)
+    local left = tonumber(e.remaining) or tonumber(e.length) or 0
+    if wall and not e.paused and left > 0 and e.endsAt == nil then
+      e.endsAt = string.format("%.3f", tonumber(wall) + left); e.remaining = nil
+    end
+    out[i] = e
+  end
+  return out
+end
+setmetatable(db, {
+  __index = function(t, k)
+    local saved = rawget(t, SAVED)
+    if not saved then return nil end
+    if k == "persistent-timers" then
+      local wall, out = tonumber(saved.savedAt), {}
+      for i, e in ipairs(saved.timers or {}) do
+        local c = copy(e)
+        if c.endsAt and wall then c.remaining = tonumber(c.endsAt) - wall end
+        out[i] = c
+      end
+      return out
+    elseif k == "persistent-timers-clock" then
+      return saved.savedAt and { wall = saved.savedAt } or nil
+    end
+  end,
+  __newindex = function(t, k, v)
+    if k == "persistent-timers" then
+      local saved = rawget(t, SAVED) or {}
+      rawset(t, SAVED, { savedAt = saved.savedAt, timers = withEnds(v, saved.savedAt), seed = v })
+    elseif k == "persistent-timers-clock" then
+      local saved = rawget(t, SAVED) or { timers = {} }
+      local wall = v and v.wall
+      local timers = saved.seed and withEnds(saved.seed, wall) or saved.timers
+      rawset(t, SAVED, { savedAt = wall and tostring(wall), timers = timers, seed = saved.seed })
+    else
+      rawset(t, k, v)
+    end
+  end,
+})
+-- LIVE["persistent-timers"]: the plugin's live list, as last passed in to be saved.
+local TimersModule = require("src/timers")
+local realToStored = TimersModule.toStored
+---@diagnostic disable-next-line: duplicate-set-field
+TimersModule.toStored = function(list, now) LIVE["persistent-timers"] = list; return realToStored(list, now) end
 PersistentDB = { GetStructuredData=function(_,k) return db[k] end,
   SetStructuredData=function(_,k,v)
     if inPrettyUI then error("Unable to set persistent DB value - missing local plugin information") end
@@ -201,7 +255,7 @@ local function host(root)
       end
     end
     self.added[#self.added+1]=c; return c end
-  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
+  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {}, root = { x = 8, y = 300, width = 120, height = 26 } }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
   h.AddSimpleButton = h.AddFancyButton
   -- like PrettyUI's Slider: snaps to its step; SetValue(v, false) skips onChange
   function h:AddSlider(o) local sl = { o = o, value = o.value or o.min or 0, onChange = asPrettyUI(o.onChange) }
@@ -804,14 +858,26 @@ setMinute(M0 + 11); ticks(25)
 assert(math.abs(L()[1].remaining - (1000 - 660)) < 1e-3, "missed seconds added: " .. L()[1].remaining)
 PluginShutdown()
 assert(math.abs(tonumber(db["persistent-timers-clock"].wall) - (M0 + 11) * 60) < 1e-6, "save time kept exactly (a 32-bit float would round it to 128 s)")
+local rawLong = rawget(db, "persistent-timers-saved").timers[1]
+assert(type(rawLong.endsAt) == "string" and math.abs(tonumber(rawLong.endsAt) - (M0 * 60 + 1000)) < 1e-6 and rawLong.remaining == nil,
+  "a running timer is saved by its end time, exactly: " .. tostring(rawLong.endsAt))
 print("OK: catch-up after time away")
 
--- clock not readable at load: catch up on the first tick instead
+-- clock not readable at load: the timer waits, then catches up on the first tick
 db["persistent-timers"] = { { name = "x", length = 3600, remaining = 1000 } }
 db["persistent-timers-clock"] = { wall = M0 * 60 }
 setMinute(nil)
 dofile("main.lua")
 assert(db["persistent-timers"][1].remaining == 1000, "nothing to go on at load")
+local function overlayText(s)
+  local function walk(c)
+    for _, k in ipairs(c.kids or {}) do
+      if k.content == s or walk(k) then return true end
+    end
+  end
+  return walk(PANEL.content)
+end
+assert(overlayText("WAITING") and overlayText("Checking the time..."), "the timer waits; the overlay says why")
 setMinute(M0 + 5); logic()
 assert(math.abs(db["persistent-timers"][1].remaining - (1000 - 300)) < 1e-6, "caught up on the first tick: " .. db["persistent-timers"][1].remaining)
 PluginShutdown()
@@ -826,7 +892,7 @@ db["persistent-timers"] = {
   { name = "quiet", length = 600, remaining = 600, sound = "", notify = true },
 }
 db["persistent-timers-clock"] = { wall = M0 * 60 }
-setMinute(M0)
+setMinute(M0 + 1) -- a minute on (one in the save's own minute would wait for a change)
 dofile("main.lua")
 local Sound2 = require("src/sound")
 assert(Sound2.isMissing("DOG_BARK_1") and Sound2.isMissing("LEVEL_UP_SPARKLE") and not Sound2.isMissing(""), "missing: not listed, or not in the game")
@@ -884,7 +950,7 @@ print("OK: missing alarms")
 -- a popup with alarm None is silent: the popup plays no sound of its own
 db["persistent-timers"] = { { name = "hush", length = 600, remaining = 1, sound = "", notify = true } }
 db["persistent-timers-clock"] = { wall = M0 * 60 }
-setMinute(M0)
+setMinute(M0 + 1) -- a minute on (one in the save's own minute would wait for a change)
 dofile("main.lua")
 before = #played
 ticks(2 * 50)
@@ -892,7 +958,7 @@ assert(popupShows("hush") and #played == before, "popup shown, nothing played: "
 PluginShutdown()
 
 -- with chat access: the exact time from the plugin's own chat line, even with the
--- game clock hidden (its value stale, before the save)
+-- game clock hidden (its value stale: a minute that ended before the save)
 CHAT_OK = true
 db["persistent-timers"] = {
   { name = "a", length = 3600, remaining = 1000 },
@@ -900,17 +966,19 @@ db["persistent-timers"] = {
   { name = "c", length = 600, remaining = 300, paused = true },
 }
 db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
-setMinute(M0) -- stale: the clock is hidden
+setMinute(M0 - 1) -- stale: the clock is hidden
 CHAT_TS = M0 * 60 + 20 + 615 -- 10m 15s after the save
 local logBefore = #CHATLOG
 dofile("main.lua")
 assert(#CHATLOG == logBefore, "nothing in chat until the next update")
+assert(overlayText("Checking the time...") and overlayText("WAITING"), "waiting for the chat line's time")
 logic()
 assert(#CHATLOG == logBefore + 1, "one chat line")
 assert(CHATLOG[#CHATLOG] == "[Persistent Timers] Away 10m 15s: 2 timers counted down, 1 finished.",
   "the line is rewritten into a summary: " .. CHATLOG[#CHATLOG])
 local live = LIVE["persistent-timers"]
-assert(math.abs(live[1].remaining - (1000 - 615 - 0.02)) < 1e-3, "exact catch-up: " .. live[1].remaining)
+assert(math.abs(live[1].remaining - (1000 - 615 - 0.02)) < 1e-3, "exact catch-up (then one tick): " .. live[1].remaining)
+assert(not overlayText("Checking the time...") and not overlayText("WAITING"), "the notice goes once the time is known")
 assert(live[2].remaining == 0 and live[3].remaining == 300, "finished one; paused one untouched")
 assert(math.abs(tonumber(db["persistent-timers-clock"].wall) - CHAT_TS) < 0.05, "saved at the exact time")
 ticks(80 * 50)
@@ -927,13 +995,22 @@ dofile("main.lua"); logic(); logic()
 assert(#CHATLOG == logBefore, "no chat line when there's nothing to catch up")
 PluginShutdown()
 
--- an unusable timestamp: say so, and leave catch-up to the game clock
+-- an unusable timestamp: say so, and wait for the game clock (hidden: the time is unknown)
 db["persistent-timers"] = { { name = "a", length = 3600, remaining = 1000 } }
 db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
 CHAT_TS = 0
 dofile("main.lua"); logic()
 assert(CHATLOG[#CHATLOG]:find("Couldn't read the time"), "fallback line: " .. CHATLOG[#CHATLOG])
-assert(math.abs(LIVE["persistent-timers"][1].remaining - 1000) < 1, "no catch-up from a bad timestamp")
+ticks(2)
+assert(overlayText("WAITING") and overlayText("Time unknown: show the game clock"), "no catch-up from a bad timestamp: time unknown")
+local waitingPause; for _, b in ipairs(buttons) do if objs[b] and b.sprite == "PAUSE" then waitingPause = b end end
+assert(waitingPause and waitingPause.disabled, "a waiting timer's pause is greyed out")
+-- the game clock shown again: it moves on, and the timer settles from its end time
+setMinute(M0 + 5); ticks(25)
+assert(overlayText("12:00") and not overlayText("Time unknown: show the game clock"),
+  "settled once the clock changes: 1000 + 20 - 300 s left")
+local settledPause; for _, b in ipairs(buttons) do if objs[b] and b.sprite == "PAUSE" then settledPause = b end end
+assert(settledPause and not settledPause.disabled, "its pause works again once settled")
 PluginShutdown()
 -- dev plugin: chatAccess is self-granted once (ppr, then ppe); turned off later
 -- (ppd), it stays off, and the plugin falls back to the game clock with no line
@@ -957,17 +1034,43 @@ PluginShutdown()
 CHAT_OK = false -- the developer ran ppd persistent-timers chatAccess
 db["persistent-timers"] = { { name = "a", length = 3600, remaining = 1000 } }
 db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
+setMinute(M0 - 1) -- the clock hidden (stale: a minute before the save)
 logBefore = #CHATLOG
 dofile("main.lua"); logic()
 assert(#consoleCalls == 2, "not granted again: ppd sticks")
 assert(#CHATLOG == logBefore, "without chat access: no chat line")
-assert(math.abs(LIVE["persistent-timers"][1].remaining - (1000 - 0.02)) < 1e-3, "and no chat catch-up (the game clock is stale here)")
+assert(overlayText("WAITING") and overlayText("Time unknown: show the game clock"),
+  "and no chat catch-up: the time is unknown at once (the clock's reading is before the save)")
+-- restarted, it counts from now: nothing waits any more, so the notice goes
+btn("MENU").action(); logic()
+MENU:find("Restart").fn(); logic(); ticks(2)
+assert(not overlayText("WAITING") and not overlayText("Time unknown: show the game clock"),
+  "the notice goes once nothing waits for the time")
 PluginShutdown()
 
 Plugin.RemoteID = nil
 ExecuteConsoleCommand = nil
 CHAT_OK = false
 print("OK: exact catch-up from a chat line")
+
+-- reloaded in the save's own minute, no chat: that reading might be kept from a clock
+-- hidden then, so the timers wait ("checking") until the minute changes
+db["persistent-timers"] = { { name = "q", length = 600, remaining = 300 } }
+db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
+setMinute(M0)
+dofile("main.lua")
+layerSub({ component = comp() }) -- the plugin window
+ticks(60 * 50)
+assert(overlayText("WAITING") and overlayText("Checking the time..."), "same minute as the save: still checking")
+local function summary() for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("finished%.$") then return a.content end end end
+assert(summary() == "1 timer: 0 running, 1 waiting, 0 finished.", "the plugin window counts it as waiting: " .. tostring(summary()))
+ticks(6 * 50)
+assert(overlayText("Time unknown: show the game clock"), "no change after a minute: unknown")
+setMinute(M0 + 1); ticks(25)
+assert(overlayText("03:54") and not overlayText("WAITING"), "settled: the save plus the 66 s of ticks is past the minute's start: 300 - 66 s left")
+assert(summary() == "1 timer: 1 running, 0 finished.", "running once settled: " .. tostring(summary()))
+PluginShutdown()
+print("OK: a reading in the save's own minute waits")
 
 -- overlay layouts: row (cards side by side) and compact (pills), picked in the plugin window
 db["persistent-timers"] = {
@@ -1005,7 +1108,7 @@ assert(hints == 4 and not columnLabel.o, "four descriptions muted; the column la
 -- what it does: on the game's info icon just after its label's text, and the
 -- label; not on the slider (its tooltip would only show between its parts)
 assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")
-local infoIcon; for _, k in ipairs(VIEW.content.kids) do if k.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 then infoIcon = k end end
+local infoIcon; for _, k in ipairs(VIEW.content.kids) do if k.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 then infoIcon = infoIcon or k end end -- the first: column width's
 assert(infoIcon and infoIcon.width == 17, "info icon, a little smaller than 21 px")
 local function tipOn(target) for _, t in ipairs(TIPS) do if t.target == target and objs[t] then return t end end end
 assert(tipOn(infoIcon) and tipOn(infoIcon).text:find("Column list only"), "its tooltip")
@@ -1221,12 +1324,15 @@ db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = fals
 dofile("main.lua")
 layerSub({ component = comp() })
 local fitBtn = VIEW:find("Auto-fit width")
-assert(fitBtn.disabled and fitBtn.o.tooltip:find("^Size the overlay's width"), "hidden: Auto-fit greyed out, same tooltip")
+local fitTip; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("overlay is hidden") then fitTip = t end end
+assert(fitBtn.disabled and fitBtn.o.tooltip == nil, "hidden: Auto-fit greyed out; its tooltip is on the info icon")
+assert(fitTip and fitTip.target.spriteID and fitTip.target.x == 8 + 120 + 6 and fitTip.target.y == 300 + (26 - 17) // 2,
+  "the info icon just right of the button, and while greyed out it says why")
 fitBtn.fn(); logic()
 assert(db["persistent-timers-overlay"].width == 300, "hidden: nothing fitted")
 local showBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showBox = a end end
 showBox:click("overlay"); for _ = 1, 30 do logic() end -- shown, then the plugin window's refresh
-assert(not fitBtn.disabled and fitBtn.o.tooltip:find("^Size the overlay's width"), "shown: Auto-fit enabled again")
+assert(not fitBtn.disabled and fitTip.text:find("^Size the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
 PluginShutdown()
 
 -- too many timers for the game window: the overlay is as tall as the window and
@@ -1262,6 +1368,7 @@ print("OK: overlay scrollbar")
 -- the height fits every timer, up to the game window's height, and follows it
 db["persistent-timers"] = many
 db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" }
+nextMinute() -- past the last save's minute, so the time is known at once (no notice line)
 dofile("main.lua")
 layerSub({ component = comp() })
 local allH = 26 + (9 * 28 + 8 * 4) + 4 + 8
@@ -1331,6 +1438,7 @@ assert(db["persistent-timers-overlay"].y == 40 and db["persistent-timers-overlay
 PANEL:SetSize(300, 150); ticks(27)
 -- kept across sessions, and the box shows it
 PluginShutdown()
+nextMinute() -- past the save's minute: no "checking" notice line in the height
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.height == 150, "height kept: " .. PANEL.opts.height)
@@ -1541,6 +1649,7 @@ db["persistent-timers"] = four
 db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "row",
   popupSeconds = 5.0, popupX = 5000, popupY = 5000 }
 LAYER.interfaceID = 88
+nextMinute() -- past the save's minute: the time is known, then the clock stops changing
 dofile("main.lua")
 layerSub({ component = comp() })
 ticks(76 * 50) -- the game clock not changing: the warning shows

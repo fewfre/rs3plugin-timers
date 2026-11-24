@@ -80,7 +80,8 @@
 ## API gotchas (confirmed)
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026). Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
   minutes). It only updates while the game clock is shown (Settings > Interfaces > Game
-  Clock): hidden, it keeps an old minute across sessions (seen in the client, Nov 2026).
+  Clock): hidden, it keeps an old minute across sessions; shown again, it's current at once,
+  not only at the next minute change (seen in the client, Nov 2026).
 - Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
   also for the plugin's own `Chat.AddMessage` lines, which come back one logic tick later
   as `chatType` 33 (PLUGIN). The timestamp is there even with chat timestamps hidden in the
@@ -120,4 +121,9 @@
 - `src/timers.lua` and `src/clock.lua` stay free of API calls so the spec runs on plain Lua; PersistentDB is
   only touched in `src/store.lua`. State changes go through the actions in `main.lua`.
 - `ponytail:` comments mark behaviour not yet verified in the client.
+- Saved timers are one PersistentDB value, `persistent-timers-saved` = `{ savedAt, timers }`:
+  a running timer by its end time (`endsAt`, a string), paused and finished ones by
+  `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
+  (src/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to saved
+  data need no migration (the earlier `persistent-timers` / `-clock` keys aren't read).
 - Commit only when asked. The repo has no remote yet.

@@ -80,10 +80,26 @@ local function timeWidth(text)
 	end
 	return w
 end
-local WARN_H = 20 -- the "game clock hidden" line under the rows
-local WARN_TEXT = "Game clock hidden: time away won't count"
-local WARN_TIP = "The game only updates its clock while the clock is shown, so time spent"
-	.. " logged out can't be counted. Show it in Settings > Interfaces > Game Clock."
+local WARN_H = 20 -- the notice line under the rows (the time, or the game clock hidden)
+-- While main.lua doesn't know the time yet (app.timeStatus), in place of the
+-- "game clock hidden" warning: timers that were running wait for it.
+local TIME_NOTICES = {
+	checking = {
+		text = "Checking the time...",
+		tip = "Timers that were running wait for the time, from the game clock or the chat line"
+			.. " at login, to count the time you were away.",
+	},
+	unknown = {
+		text = "Time unknown: show the game clock",
+		tip = "Timers that were running can't count the time you were away until the plugin"
+			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock); for"
+			.. " the next login, chat access (Plugin Hub) gives it too.",
+	},
+}
+local WARN_TEXT = "Game clock hidden: timers will wait at login"
+local WARN_TIP = "The game only updates its clock while the clock is shown. If it's still"
+	.. " hidden at your next login, running timers wait until you show it (Settings >"
+	.. " Interfaces > Game Clock) to count the time you were away."
 -- Cells per layout: a fixed width `w`, or `minW` (stretched to fill: as many per
 -- line as fit). `down`: fill each column before the next. `columns`: split into
 -- columns near the plugin window's column width (none set: one column).
@@ -377,6 +393,7 @@ end
 --   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columnWidth,
 --     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
+--   timeStatus: nil (the time is known), "checking" or "unknown": a notice instead
 --   defer(fn)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
 --            moveTimer(t, delta), setOverlayVisible(bool), setOverlayLayout(key),
@@ -554,9 +571,22 @@ function M.create(app)
 		dropParts(takeParts())
 	end
 
-	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left.
+	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left; or
+	-- WAITING for a timer that waits for the time to be known.
 	local function statusOf(t)
-		return Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE" or Timers.countdownLabel(t.remaining)
+		return Timers.isWaiting(t) and "WAITING" or Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE"
+			or Timers.countdownLabel(t.remaining)
+	end
+
+	-- The notice line under the rows, { text, tip }, or nil: the time while it isn't
+	-- known, else the game clock hidden.
+	local function notice()
+		if app.timeStatus then
+			return TIME_NOTICES[app.timeStatus]
+		end
+		if app.clockStale then
+			return { text = WARN_TEXT, tip = WARN_TIP }
+		end
 	end
 
 	-- Column list rows: centre the countdown at its text's width and return the
@@ -628,7 +658,7 @@ function M.create(app)
 			-- Under the last line: a width drag can change the number of lines.
 			header.warning:SetPos(PAD, listTop + linesHeight(layoutName, lines) + ROW_GAP)
 			header.warning:SetSize(innerWidth, WARN_H)
-			header.warning.content = textfit.fit(WARN_TEXT, innerWidth)
+			header.warning.content = textfit.fit(header.warningText or WARN_TEXT, innerWidth)
 		end
 		local w, h = cellWidth(layoutName, innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
@@ -919,7 +949,8 @@ function M.create(app)
 		local reorder = count > 1
 		-- Pills have no pause button, so their menu has Pause / Resume (not once done:
 		-- Restart covers that).
-		local pauseItem = layoutName == "compact" and t.remaining > 0
+		-- Not while the timer waits for the time: what's left isn't known, so it can't pause.
+		local pauseItem = layoutName == "compact" and t.remaining > 0 and not Timers.isWaiting(t)
 		local lines = 3 + (reorder and 1 or 0) + (pauseItem and 1 or 0)
 		local m = prettyui.Panel.new(layer, {
 			categoryID = "auto",
@@ -1045,7 +1076,7 @@ function M.create(app)
 		builtLocked = interfaceLocked()
 		band = showHeader and HEADER_H or not builtLocked and BAR_BAND or 0
 		listTop = showHeader and 0 or PAD
-		local warnH = app.clockStale and ROW_GAP + WARN_H or 0
+		local warnH = notice() and ROW_GAP + WARN_H or 0
 		builtExtra = listTop + warnH + PAD
 		-- The height, frame (PANEL_BORDER top and bottom) included: all the lines,
 		-- or as set by hand (at least one line), and no taller than the game window;
@@ -1172,14 +1203,16 @@ function M.create(app)
 		for _, t in ipairs(app.timers) do
 			buildCell(content, t)
 		end
-		if app.clockStale then
-			-- main.lua sets clockStale when the game clock stops changing (hidden).
+		local shown = notice()
+		if shown then
+			-- main.lua sets timeStatus and clockStale, and asks for a rebuild when they change.
 			local warn = text(content, PAD, listTop + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
 			warn.enabled = true -- receive hover, for the tooltip
 			closesMenu(warn) -- the tooltip makes it take clicks
 			forwardsWheel(warn)
-			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(warn, content, { text = WARN_TIP, placement = "above" })
+			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(warn, content, { text = shown.tip, placement = "above" })
 			header.warning = warn
+			header.warningText = shown.text
 		end
 		layout()
 		-- contentHeight is set through the options: Panel itself has no SetContentHeight
@@ -1393,7 +1426,8 @@ function M.create(app)
 					row.time.rgba = colour
 				end
 
-				-- Main button: restart once done, else resume / pause.
+				-- Main button: restart once done, else resume / pause; greyed out while the
+				-- timer waits for the time (what's left isn't known, so it can't pause).
 				if row.mainBtn then
 					local mode = done and "REFRESH" or paused and "PLAY" or "PAUSE"
 					if row.modeShown ~= mode then
@@ -1401,11 +1435,17 @@ function M.create(app)
 						row.mainBtn:SetTooltip(done and "Restart" or paused and "Resume" or "Pause")
 						row.modeShown = mode
 					end
+					local waiting = Timers.isWaiting(t)
+					if row.waitShown ~= waiting then
+						row.mainBtn:SetDisabled(waiting)
+						row.waitShown = waiting
+					end
 				end
 
 				-- Pill: the full name and the countdown in its tooltip.
 				if row.tip then
-					local tipText = display .. ": " .. (paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
+					local tipText = display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
+						or paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
 						or done and "done" or Timers.countdownLabel(t.remaining) .. " left")
 					if row.tipShown ~= tipText then
 						row.tip:SetText(tipText)

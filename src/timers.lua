@@ -6,11 +6,12 @@
 --
 -- Model divergence from the original (intentional):
 --   * Alt1 stored {start, length, paused} as wall-clock epoch ms and computed
---     progress from Date.now(). The plugin sandbox has no `os` clock, so we store
---     `remaining` (seconds) and decrement it per logic tick; pause stops the
---     decrement. Time logged out (or stalled) is counted down in one go from the
---     game's minute clock by src/clock.lua and main.lua, which use Timers.tick
---     with the elapsed seconds.
+--     progress from Date.now(). The plugin sandbox has no `os` clock: the real time
+--     only comes from the game clock or a chat line (src/clock.lua). So in a session
+--     `remaining` (seconds) counts down per logic tick (pause stops it), and a save
+--     stores a running timer's end time instead (Timers.toStored), the wall-clock
+--     second it finishes. Loaded, a running timer waits with that `endsAt` until the
+--     time is known (Timers.isWaiting), then Timers.settle works out what's left.
 --   * Alt1's web-only features (OS title-bar text, cursor tooltip) have no RS3
 --     equivalent and are dropped. `notify` becomes an in-game popup, and
 --     `sound` is a src/sound_list.lua key (a game sound, by name).
@@ -53,9 +54,24 @@ function Timers.isPaused(t)
 	return t.paused == true
 end
 
+-- Loaded running, waiting for the time to be known: `endsAt` (wall seconds) is set
+-- and `remaining` isn't real yet. Timers.settle ends the wait.
+function Timers.isWaiting(t)
+	return t.endsAt ~= nil
+end
+
 -- True while the timer is counting down (not paused, not finished).
 function Timers.isRunning(t)
 	return not Timers.isPaused(t) and t.remaining > 0
+end
+
+function Timers.anyWaiting(list)
+	for _, t in ipairs(list) do
+		if Timers.isWaiting(t) then
+			return true
+		end
+	end
+	return false
 end
 
 function Timers.anyRunning(list)
@@ -71,7 +87,7 @@ end
 -- where it crosses zero (its "just finished" event), so callers fire the
 -- finish handler exactly once.
 function Timers.tick(t, dt)
-	if Timers.isPaused(t) or t.remaining <= 0 then
+	if Timers.isPaused(t) or Timers.isWaiting(t) or t.remaining <= 0 then
 		return false
 	end
 	local was = t.remaining
@@ -83,8 +99,9 @@ function Timers.tick(t, dt)
 	return false
 end
 
+-- (Not while waiting: what's left isn't known yet.)
 function Timers.pause(t)
-	if t.remaining > 0 then
+	if t.remaining > 0 and not Timers.isWaiting(t) then
 		t.paused = true
 	end
 end
@@ -97,6 +114,7 @@ end
 function Timers.restart(t)
 	t.remaining = t.length
 	t.paused = false
+	t.endsAt = nil
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, sound? }
@@ -111,13 +129,38 @@ function Timers.applyEdit(t, fields)
 		t.sound = fields.sound
 	end
 	if fields.length and fields.length ~= t.length then
+		if Timers.isWaiting(t) then
+			-- Elapsed time kept: the end moves by the change in length. Timers.settle
+			-- sees whether that's already past.
+			t.endsAt = t.endsAt + (fields.length - t.length)
+			t.length = fields.length
+			t.remaining = fields.length
+			return
+		end
 		local elapsed = t.length - t.remaining
 		t.length = fields.length
 		t.remaining = math.max(0, fields.length - elapsed)
 	end
-	if t.remaining <= 0 then
+	if t.remaining <= 0 and not Timers.isWaiting(t) then
 		Timers.restart(t)
 	end
+end
+
+-- The time is known (`now`, wall seconds): every waiting timer gets what's left of
+-- it (its end less now, at most its length) and stops waiting. Returns those that
+-- ran out while away, to fire their finishes.
+function Timers.settle(list, now)
+	local finished = {}
+	for _, t in ipairs(list) do
+		if Timers.isWaiting(t) then
+			t.remaining = math.max(0, math.min(t.length, t.endsAt - now))
+			t.endsAt = nil
+			if t.remaining <= 0 then
+				finished[#finished + 1] = t
+			end
+		end
+	end
+	return finished
 end
 
 --- Split a whole-second count into hours/minutes/seconds.
@@ -237,8 +280,11 @@ function Timers.move(list, timer, delta)
 	return false
 end
 
--- Normalise a stored list (hand-edited, older, or corrupt) into valid timers.
--- Non-table entries are dropped. Returns a new list.
+-- Normalise a stored list (hand-edited or corrupt) into valid timers. Non-table
+-- entries are dropped. A running timer saved with an end time (`endsAt`, a string
+-- or a number) waits for the time to be known (Timers.isWaiting); one saved without
+-- (it started while the time wasn't known) carries on from its `remaining`, late
+-- by the time away rather than early. Returns a new list.
 function Timers.normalise(list)
 	local out = {}
 	if type(list) ~= "table" then
@@ -246,17 +292,47 @@ function Timers.normalise(list)
 	end
 	for _, t in ipairs(list) do
 		if type(t) == "table" then
-			local length = tonumber(t.length) or 0
+			local length = math.max(0, tonumber(t.length) or 0)
+			local paused = t.paused == true
+			local endsAt = not paused and tonumber(t.endsAt) or nil
 			out[#out + 1] = {
 				name = type(t.name) == "string" and t.name or "",
-				length = math.max(0, length),
-				remaining = math.max(0, math.min(tonumber(t.remaining) or length, length)),
-				paused = t.paused == true,
+				length = length,
+				-- While waiting, the full length stands in (what's shown is "waiting").
+				remaining = endsAt and length or math.max(0, math.min(tonumber(t.remaining) or length, length)),
+				endsAt = endsAt,
+				paused = paused,
 				notify = t.notify == true,
 				pulse = t.pulse == true,
 				sound = type(t.sound) == "string" and t.sound or Timers.DEFAULT_SOUND,
 			}
 		end
+	end
+	return out
+end
+
+-- The list as stored: a running timer by its end time, `now` + what's left (wall
+-- seconds, as a string: PersistentDB keeps numbers as 32-bit floats, 128-s steps
+-- near today's Unix time), or a waiting one's own; paused and finished ones by
+-- what's left. `now` nil (the time isn't known): running ones by what's left.
+function Timers.toStored(list, now)
+	local out = {}
+	for i, t in ipairs(list) do
+		local entry = {
+			name = t.name,
+			length = t.length,
+			paused = t.paused == true,
+			notify = t.notify == true,
+			pulse = t.pulse == true,
+			sound = t.sound,
+		}
+		local endsAt = t.endsAt or (now and Timers.isRunning(t) and now + t.remaining) or nil
+		if endsAt then
+			entry.endsAt = string.format("%.3f", endsAt)
+		else
+			entry.remaining = t.remaining
+		end
+		out[i] = entry
 	end
 	return out
 end

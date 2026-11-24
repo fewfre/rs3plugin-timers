@@ -33,7 +33,9 @@ function M.create(app)
 	local fitButton ---@type prettyui.SimpleButton?
 	local fitDisabled -- whether fitButton was last disabled (it needs the overlay shown)
 	local columnIcon ---@type ui.Sprite? the info icon after columnText's text (goes with the view)
-	local columnTips = {} ---@type prettyui.Tooltip[] on columnText and columnIcon; destroyed with the window
+	local fitIcon ---@type ui.Sprite? the info icon right of fitButton (goes with the view)
+	local fitTip ---@type prettyui.Tooltip? on fitIcon: what Auto-fit does, or why it's greyed out
+	local infoTips = {} ---@type prettyui.Tooltip[] on columnText, columnIcon and fitIcon; destroyed with the window
 	local viewInterfaceID -- the plugin window's interface, read at mount while it was loaded
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
@@ -77,38 +79,45 @@ function M.create(app)
 		.. " card on one line, Column list one column per timer at its column width, or,"
 		.. " as one column, the longest name in full. If that's wider than the screen,"
 		.. " the timers are split evenly over the fewest lines that fit."
-	-- Greyed out while the overlay isn't shown (it measures the overlay as built).
-	-- A disabled button shows no tooltip, so there's no "why" to give.
+	local FIT_TIP_DISABLED = "Disabled while the overlay is hidden: show it with the \"Show timers overlay\" checkbox above."
+	-- Greyed out while the overlay isn't shown (it measures the overlay as built). A
+	-- disabled button shows no tooltip, so the info icon beside it says why.
 	local function syncFitButton()
 		local disabled = not app.overlayShown()
 		if fitButton and fitDisabled ~= disabled then
 			fitButton:SetDisabled(disabled)
 			fitDisabled = disabled
+			if fitTip then
+				fitTip:SetText(disabled and FIT_TIP_DISABLED or FIT_TIP)
+			end
 		end
 	end
 
 	local function summaryText()
-		local running, done = 0, 0
+		local running, waiting, done = 0, 0, 0
 		for _, t in ipairs(app.timers) do
-			if Timers.isRunning(t) then
+			if Timers.isWaiting(t) then
+				waiting = waiting + 1 -- not counting down until the time is known
+			elseif Timers.isRunning(t) then
 				running = running + 1
 			elseif t.remaining <= 0 then
 				done = done + 1
 			end
 		end
 		local n = #app.timers
-		return string.format("%d timer%s: %d running, %d finished.", n, n == 1 and "" or "s", running, done)
+		return string.format("%d timer%s: %d running, %s%d finished.", n, n == 1 and "" or "s", running,
+			waiting > 0 and string.format("%d waiting, ", waiting) or "", done)
 	end
 
-	-- The label's and the icon's tooltips. Tooltip:Destroy only touches its target
-	-- while its window is loaded, so it's safe after the client has closed the
-	-- window too.
-	local function dropColumnTips()
-		for _, tip in ipairs(columnTips) do
+	-- The tooltips on the column width label and the info icons. Tooltip:Destroy only
+	-- touches its target while its window is loaded, so it's safe after the client
+	-- has closed the window too.
+	local function dropTips()
+		for _, tip in ipairs(infoTips) do
 			tip:Destroy()
 		end
-		columnTips = {}
-		columnIcon = nil
+		infoTips = {}
+		columnIcon, fitIcon, fitTip = nil, nil, nil
 	end
 
 	-- The info icon sits just after the column width label's text, which changes
@@ -124,10 +133,25 @@ function M.create(app)
 		columnIcon:SetPos(math.floor((columnText.x or 0) + w + 6),
 			math.floor((columnText.y or 0) + ((columnText.height or 24) - ICON_SIZE) / 2))
 	end
+	-- Auto-fit's info icon, just right of the button (placed by hand, like the column one).
+	local function placeFitIcon()
+		local root = fitButton and fitButton.root
+		if not (fitIcon and root) then
+			return
+		end
+		fitIcon:SetPos(math.floor((root.x or 0) + (root.width or 0) + 6),
+			math.floor((root.y or 0) + ((root.height or 24) - ICON_SIZE) / 2))
+	end
+	local function infoIcon(v)
+		local icon = prettyui.NewComponent(ui.Sprite, v.content)
+		icon.spriteID = id.Sprite.RS3_ICON_INFO_21PX_2
+		icon:SetSize(ICON_SIZE, ICON_SIZE)
+		return icon
+	end
 
 	-- Forget the window and its controls (and drop the tooltips we attached).
 	local function forget()
-		dropColumnTips()
+		dropTips()
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID = nil, nil, nil
@@ -237,11 +261,9 @@ function M.create(app)
 		-- what the slider does. Not on the slider itself: its tooltip only shows in
 		-- the gaps between its parts, which take the hover themselves.
 		columnText = v:AddText(columnLabel())
-		columnIcon = prettyui.NewComponent(ui.Sprite, v.content)
-		columnIcon.spriteID = id.Sprite.RS3_ICON_INFO_21PX_2
-		columnIcon:SetSize(ICON_SIZE, ICON_SIZE)
+		columnIcon = infoIcon(v)
 		placeColumnIcon()
-		columnTips = {
+		infoTips = {
 			prettyui.Tooltip.attach(columnText, v.content, columnHelp),
 			prettyui.Tooltip.attach(columnIcon, v.content, columnHelp),
 		}
@@ -275,9 +297,15 @@ function M.create(app)
 			end),
 		})
 		addHint(v, "Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.")
+		-- What it does on the info icon beside it, not the button: greyed out, the
+		-- button shows no tooltip, and the icon then says why.
 		fitButton = v:AddSimpleButton("Auto-fit width", app.defer(function()
 			actions.fitOverlayWidth()
-		end), { tooltip = FIT_TIP })
+		end))
+		fitIcon = infoIcon(v)
+		placeFitIcon()
+		fitTip = prettyui.Tooltip.attach(fitIcon, v.content, FIT_TIP)
+		infoTips[#infoTips + 1] = fitTip
 		fitDisabled = false
 		syncFitButton()
 		v:AddSimpleButton("Reset position and size", app.defer(function()
@@ -373,6 +401,7 @@ function M.create(app)
 			columnText.content = columnLabel()
 		end
 		placeColumnIcon() -- also follows the label should the view's flow move it
+		placeFitIcon()
 		syncColumnSlider()
 		syncFitButton()
 	end

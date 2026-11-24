@@ -8,9 +8,11 @@ local Timers = require("src/timers")
 
 local M = {}
 
-local TIMERS_KEY = "persistent-timers"
+-- The timers and when they were saved, in one value: one write, so they always
+-- match. (Earlier builds kept them under two keys, "persistent-timers" and
+-- "persistent-timers-clock", no longer read.)
+local TIMERS_KEY = "persistent-timers-saved"
 local OVERLAY_KEY = "persistent-timers-overlay"
-local CLOCK_KEY = "persistent-timers-clock"
 local DEV_GRANT_KEY = "persistent-timers-dev-chat-grant"
 
 -- Default overlay placement, in plugin-layer interface units (top-left area,
@@ -78,28 +80,26 @@ function M.popupSeconds(value)
 	return math.tointeger(n) -- nil for inf
 end
 
+-- The saved timers (src/timers.lua's Timers.normalise: running ones wait for the
+-- time with their end time), and when they were saved (wall seconds) or nil.
 function M.loadTimers()
-	return Timers.normalise(PersistentDB:GetStructuredData(TIMERS_KEY))
-end
-
--- `wall` (wall-clock seconds, from src/clock.lua) is when the list was saved, so the
--- next session can count down the time away. nil leaves the stored time as is.
---
--- PersistentDB keeps numbers as 32-bit floats (seen in the client's store: 34.86
--- comes back as 34.86000061035156), which near today's Unix time (~1.8e9 s) can
--- only hold multiples of 128 s. So `wall` is stored as a string, which is exact;
--- loadClock reads either form. (Timer seconds are small enough for floats.)
-function M.saveTimers(list, wall)
-	PersistentDB:SetStructuredData(TIMERS_KEY, list)
-	if wall then
-		PersistentDB:SetStructuredData(CLOCK_KEY, { wall = string.format("%.3f", wall) })
+	local stored = PersistentDB:GetStructuredData(TIMERS_KEY)
+	if type(stored) ~= "table" then
+		return {}, nil
 	end
+	return Timers.normalise(stored.timers), tonumber(stored.savedAt)
 end
 
--- Wall-clock seconds of the last save, or nil.
-function M.loadClock()
-	local stored = PersistentDB:GetStructuredData(CLOCK_KEY)
-	return type(stored) == "table" and tonumber(stored.wall) or nil
+-- Save the timers: running ones by their end time, `now` + what's left (wall
+-- seconds; nil if the time isn't known), and `savedAt` (wall seconds, or nil) with
+-- them. PersistentDB keeps numbers as 32-bit floats (seen in the client's store:
+-- 34.86 comes back as 34.86000061035156), which near today's Unix time (~1.8e9 s)
+-- can only hold multiples of 128 s, so times are stored as strings, which are exact.
+function M.saveTimers(list, now, savedAt)
+	PersistentDB:SetStructuredData(TIMERS_KEY, {
+		savedAt = savedAt and string.format("%.3f", savedAt) or nil,
+		timers = Timers.toStored(list, now),
+	})
 end
 
 -- Dev plugins only (src/chat_clock.lua): whether chatAccess was self-granted once.

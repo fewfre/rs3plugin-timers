@@ -114,6 +114,10 @@ function M.create(onTime)
 		request = request,
 		-- True when chat can give the exact time (the permission is granted).
 		available = granted,
+		-- True while the line is posted and its timestamp hasn't come back yet.
+		pending = function()
+			return pending
+		end,
 		-- Called from PluginShutdown; unsubscribes directly (see AGENTS.md).
 		shutdown = function()
 			if subscribed then

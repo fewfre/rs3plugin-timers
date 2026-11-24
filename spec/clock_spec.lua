@@ -1,4 +1,5 @@
--- Offline self-check for src/clock.lua (catch-up after time away). Plain Lua 5.4:
+-- Offline self-check for src/clock.lua (the wall-clock time, as far as it's known).
+-- Plain Lua 5.4:
 --   lua spec/clock_spec.lua   (from the plugin root)
 
 local C = dofile("src/clock.lua")
@@ -23,79 +24,104 @@ local function near(a, b, msg)
 	eq(math.abs(a - b) < 1e-6, true, msg .. " (" .. tostring(a) .. " vs " .. tostring(b) .. ")")
 end
 
--- first run ever: nothing saved, nothing to catch up
+-- first run ever: nothing saved; the first reading makes the time known
 local c = C.new(nil)
-eq(C.observe(c, 1000), 0, "first run: no catch-up")
-eq(C.saveValue(c), 1000 * 60, "save is the counted-to time")
+local behind, known = C.observe(c, 1000)
+eq(behind, 0, "first run: nothing behind")
+eq(known, true, "first run: known at once")
+eq(C.saveValue(c), 1000 * 60, "save is now")
 
 -- readings that aren't there yet are ignored
 c = C.new(100)
-eq(C.observe(c, nil), 0, "nil reading ignored")
-eq(C.observe(c, 0), 0, "zero reading ignored")
-eq(c.wall, nil, "no wall until a real reading")
+behind, known = C.observe(c, nil)
+eq(behind == 0 and known == false, true, "nil reading ignored")
+behind, known = C.observe(c, 0)
+eq(behind == 0 and known == false, true, "zero reading ignored")
+eq(C.known(c), false, "not known until a real reading")
 
--- away: saved at exactly 10:00:20 (pinned), back at some point in minute 15
+-- away: saved at 10:00:20, back in minute 15: now is the minute's start
 c = C.new(10 * 60 + 20)
-eq(C.observe(c, 15), 15 * 60 - (10 * 60 + 20), "time away up to the start of this minute")
+behind, known = C.observe(c, 15)
+eq(known and behind == 0, true, "known at the first reading, nothing behind")
+eq(c.wall, 15 * 60, "now: the start of the minute (late, never early)")
 -- 25 s into this session the minute changes: we came back at 15:35
 run(c, 25)
-near(C.observe(c, 16), 35, "first minute change adds the missed seconds")
+near((C.observe(c, 16)), 35, "the first minute change adds the missed seconds")
 run(c, 10)
-eq(C.observe(c, 16), 0, "same minute: nothing more")
-near(C.saveValue(c), 16 * 60 + 10, "save is the counted-to time")
+eq((C.observe(c, 16)), 0, "same minute: nothing more")
+near(C.saveValue(c), 16 * 60 + 10, "save is now")
 
--- ticks before the first reading already counted down the timers
-c = C.new(600)
-run(c, 3)
-near(C.observe(c, 20), 20 * 60 - 600 - 3, "time already ticked isn't counted twice")
-
--- reloaded within the minute of the save: nothing is counted twice
--- (saved exactly at 10:00:30, reloaded at 10:00:31; the minute changes 29 s later)
+-- reloaded within the minute of the save (saved 10:00:30, reloaded at 10:00:31):
+-- that minute's reading might be kept from a clock hidden then, so it waits
 c = C.new(10 * 60 + 30)
 run(c, 1)
-eq(C.observe(c, 10), 0, "same minute: nothing away")
+behind, known = C.observe(c, 10)
+eq(known == false and c.confirming == true and c.hidden == false, true, "a reading in the save's minute: wait for a change")
+eq(C.known(c), false, "unknown until the minute changes")
 run(c, 29)
-near(C.observe(c, 11), 0, "the minute change adds only what the ticks missed")
--- 30 s counted (1 + 29) for 30 s of real time; the save itself counted the rest
+behind, known = C.observe(c, 11) -- the clock is shown: it moves on
+eq(known == true and c.confirming == false, true, "known at the minute change")
+near(c.wall, 11 * 60, "now: the new minute's start (the save plus the ticks is behind it)")
+-- the save exactly on a minute's start: that minute's reading waits too
+c = C.new(600)
+eq(select(2, C.observe(c, 10)) == false and c.confirming, true, "saved at 10:00:00, reading 10: waits")
+-- a chat line's exact time ends the wait at once
+c = C.new(600)
+C.observe(c, 10)
+behind, known = C.observeSeconds(c, 600 + 5)
+eq(known == true and c.confirming == false and c.wall == 605, true, "exact time: known, no longer waiting")
 
--- short sessions don't push the saved time ahead of real time (reloads every
--- 10 s, then 10 minutes away: everything is caught up, nothing early)
+-- ticks before the time was known: now is at least the save plus them
+c = C.new(600)
+run(c, 70)
+C.observe(c, 11) -- 10:01:00, but the ticks say at least 10:01:10
+near(c.wall, 670, "the save plus the ticks since, if later than the reading")
+
+-- the game clock hidden: its reading is a minute that ended before the save
+c = C.new(10 * 60 + 20)
+behind, known = C.observe(c, 9)
+eq(known == false and c.hidden == true, true, "older than the save: hidden, time unknown")
+eq((C.observe(c, 9)), 0, "still the same: still unknown")
+eq(C.known(c), false, "unknown")
+behind, known = C.observe(c, 25) -- shown again: it moves on
+eq(known == true and c.hidden == false and c.wall == 25 * 60, true, "known once it moves past the save")
+
+-- short sessions don't push the saved time ahead of real time (reloads every 10 s,
+-- then 10 minutes away: nothing early, late by under a minute)
 do
-	local saved, real, counted = nil, 1000 * 60 + 5, 0
+	local saved, real, start = nil, 1000 * 60 + 5, 1000 * 60 + 5
 	for _ = 1, 3 do
 		local s = C.new(saved)
-		counted = counted + C.observe(s, real // 60)
-		run(s, 10); counted = counted + 10
+		C.observe(s, real // 60) -- may be the save's minute: waits
+		run(s, 10)
 		real = real + 10
-		counted = counted + C.observe(s, real // 60)
-		saved = C.saveValue(s)
+		C.observe(s, real // 60)
+		saved = C.saveValue(s) -- known or not: never ahead of real time
 		eq(saved <= real, true, "saved time never ahead of real time")
 	end
 	real = real + 600
 	local s = C.new(saved)
-	counted = counted + C.observe(s, real // 60)
-	eq(counted <= real - (1000 * 60 + 5) + 1e-6, true, "never early")
-	eq(real - (1000 * 60 + 5) - counted < 60, true, "late by less than a minute: " .. (real - (1000 * 60 + 5) - counted))
+	C.observe(s, real // 60)
+	eq(s.wall <= real, true, "never early")
+	eq(real - s.wall < 60, true, "late by less than a minute: " .. (real - s.wall))
+	eq(s.wall >= start, true, "not before the first load")
 end
 
--- an exact reading (a chat line's timestamp): exact time away, at once
-c = C.new(10 * 60 + 20)            -- saved at 10:00:20
+-- an exact reading (a chat line's timestamp): exact, at once
+c = C.new(10 * 60 + 20) -- saved at 10:00:20
 run(c, 0.02)
-eq(C.observeSeconds(c, 15 * 60 + 35), 15 * 60 + 35 - (10 * 60 + 20) - 0.02, "exact time away at the first reading")
-eq(C.observe(c, 15), 0, "a minute reading behind it adds nothing")
+behind, known = C.observeSeconds(c, 15 * 60 + 35)
+eq(known and c.wall == 15 * 60 + 35, true, "exact time at the first reading")
+eq((C.observe(c, 15)), 0, "a minute reading behind it adds nothing")
 run(c, 25)
-near(C.observe(c, 16), 0, "the minute change at 16:00 adds nothing: the ticks covered it")
+near((C.observe(c, 16)), 0, "the minute change at 16:00 adds nothing: the ticks covered it")
 -- a minute reading first (lower bound), then the exact time tops it up
 c = C.new(10 * 60 + 20)
-eq(C.observe(c, 15), 15 * 60 - (10 * 60 + 20), "minute reading: up to the minute's start")
+C.observe(c, 15)
 run(c, 1)
-near(C.observeSeconds(c, 15 * 60 + 36), 35, "the exact reading adds the rest")
-eq(C.observeSeconds(c, 15 * 60 + 10), 0, "an older reading never moves wall back")
-eq(C.observeSeconds(c, nil), 0, "missing reading ignored")
-
--- never negative (a saved time past now)
-c = C.new(20 * 60 + 60)
-eq(C.observe(c, 20), 0, "saved later than now: no catch-up")
+near((C.observeSeconds(c, 15 * 60 + 36)), 35, "the exact reading adds the rest")
+eq((C.observeSeconds(c, 15 * 60 + 10)), 0, "an older reading never moves now back")
+eq((C.observeSeconds(c, nil)), 0, "missing reading ignored")
 
 -- a stall: ticks stop for 2 minutes while the clock moves on
 c = C.new(nil)
@@ -103,13 +129,13 @@ C.observe(c, 50)
 run(c, 30)
 C.observe(c, 51) -- pins at 51:00 (we came in at 50:30)
 run(c, 5)
-near(C.observe(c, 53), 115, "missed ticks caught up at the next reading")
+near((C.observe(c, 53)), 115, "missed ticks caught up at the next reading")
 
--- nothing read this session: save carries the old value forward plus ticked time
+-- not known this session: save carries the old value forward plus the ticks
 c = C.new(500)
 run(c, 4)
-near(C.saveValue(c), 504, "no reading: saved + ticked")
-eq(C.saveValue(C.new(nil)), nil, "no reading, nothing saved: nil")
+near(C.saveValue(c), 504, "unknown: saved + ticked")
+eq(C.saveValue(C.new(nil)), nil, "unknown, never saved: nil")
 
 print(string.format("clock_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

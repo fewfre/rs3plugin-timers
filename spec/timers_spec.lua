@@ -158,5 +158,49 @@ eq(n[1].remaining, 60, "normalise: remaining clamped to length")
 ok_(n[2].length == 120 and n[2].remaining == 120 and n[2].name == "" and n[2].sound == "", "normalise: defaults")
 eq(#T.normalise(nil), 0, "normalise: nil -> empty")
 
+-- end times: a running timer is saved by when it ends (a string: exact)
+local NOW = 1764000000.25
+local run1 = T.new("run", 600); run1.remaining = 100
+local held = T.new("held", 600); held.remaining = 300; held.paused = true
+local done = T.new("done", 60); done.remaining = 0
+local stored = T.toStored({ run1, held, done }, NOW)
+ok_(type(stored[1].endsAt) == "string" and tonumber(stored[1].endsAt) == NOW + 100 and stored[1].remaining == nil,
+	"toStored: a running timer by its end time")
+ok_(stored[2].endsAt == nil and stored[2].remaining == 300 and stored[2].paused, "toStored: a paused one by what's left")
+ok_(stored[3].endsAt == nil and stored[3].remaining == 0, "toStored: a finished one by what's left")
+local unknown = T.toStored({ run1 }, nil)
+ok_(unknown[1].endsAt == nil and unknown[1].remaining == 100, "toStored: time unknown: by what's left")
+
+-- loaded: running timers wait for the time with their end time
+local loaded = T.normalise(stored)
+ok_(T.isWaiting(loaded[1]) and loaded[1].endsAt == NOW + 100 and not T.isWaiting(loaded[2]), "normalise: running ones wait")
+eq(T.tick(loaded[1], 1), false, "a waiting timer doesn't tick")
+T.pause(loaded[1])
+eq(loaded[1].paused, false, "a waiting timer can't be paused (what's left isn't known)")
+local noEnd = T.normalise({ { name = "x", length = 600, remaining = 200 } })[1]
+ok_(not T.isWaiting(noEnd) and noEnd.remaining == 200, "saved while the time was unknown: carries on from what's left")
+
+-- settled: what's left is its end less now; those past their end finish
+local later = T.normalise({
+	{ name = "a", length = 600, endsAt = tostring(NOW + 100) },
+	{ name = "b", length = 600, endsAt = tostring(NOW + 50) },
+	{ name = "c", length = 600, remaining = 300, paused = true },
+	{ name = "d", length = 60, endsAt = tostring(NOW + 500) },
+})
+local finished = T.settle(later, NOW + 60)
+eq(#finished, 1, "settle: one ran out while away")
+eq(finished[1], later[2], "settle: the one whose end has passed")
+ok_(later[1].remaining == 40 and not T.isWaiting(later[1]), "settle: end less now, and no longer waiting")
+eq(later[3].remaining, 300, "settle: a paused one untouched")
+eq(later[4].remaining, 60, "settle: never more than its length")
+eq(#T.settle(later, NOW + 999), 0, "settle again: nothing waits any more")
+
+-- editing a waiting timer's length keeps the time elapsed: its end moves
+local w = T.normalise({ { name = "w", length = 600, endsAt = tostring(NOW + 100) } })[1]
+T.applyEdit(w, { name = "w", length = 900 })
+ok_(T.isWaiting(w) and w.endsAt == NOW + 400 and w.length == 900, "edit while waiting: end moves by the change")
+T.restart(w)
+ok_(not T.isWaiting(w) and w.remaining == 900, "restart: no longer waiting")
+
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

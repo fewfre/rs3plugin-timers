@@ -65,19 +65,25 @@ it first.
   or column on one line, split evenly over the fewest lines that fit the screen if
   not; as one column, the longest name in full; with the overlay shown), reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
-- **Saving.** Timers are saved on every change, when one finishes, on shutdown,
-  and every 30 s while one is running, with the time of the save. Timers keep
-  running while you are logged out: on login they count down the time away,
-  and any that finished meanwhile alarm then. Never early:
-  - **With chat access allowed** (optional permission `chatAccess`): exact. At
-    login, when a timer was running, the plugin adds one line to your chat
-    (seen only by you), reads the time from it, and turns it into a summary
-    such as "Away 10m 15s: 2 timers counted down, 1 finished."
-  - **Without it**: from the game's minute clock, up to a minute late. This
-    needs the **game clock shown** (Settings > Interfaces > Game Clock): while
-    it's hidden the game doesn't update its time, so time away isn't counted. If
-    the clock hasn't changed for over 75 seconds of play (and chat access isn't
-    allowed), the overlay shows a warning line until it does.
+- **Saving.** Timers are saved on every change, when one finishes, and on
+  shutdown (logging out included): a running timer by the time it ends, a paused
+  one by what's left, with the time of the save, all in one write. Timers keep
+  running while you are logged out: at login, running timers show WAITING until
+  the plugin knows the time, then what's left is their end less now, and any
+  that finished meanwhile alarm then. Never early. The time comes from:
+  - **Chat access** (optional permission `chatAccess`): exact. At login, when a
+    timer was running, the plugin adds one line to your chat (seen only by you),
+    reads the time from it, and turns it into a summary such as "Away 10m 15s:
+    2 timers counted down, 1 finished."
+  - **The game clock** (Settings > Interfaces > Game Clock), shown: at once, up
+    to a minute late. While it's hidden the game doesn't update its time, and a
+    reading from before the last save shows it's hidden. A reading in the save's
+    own minute can't tell, so timers wait for the next minute (up to a minute,
+    unless chat gives the time first).
+  - **Neither**: the overlay says "Time unknown: show the game clock" and running
+    timers wait until it's shown. If the clock stops changing for over 75
+    seconds of play (and chat access isn't allowed), the overlay shows a warning
+    line: at the next login, timers will wait until it's shown.
 
 ## Permissions
 
@@ -97,7 +103,7 @@ persistent-timers/
   main.lua             # entry: wiring, actions, Event.Logic loop, PluginShutdown
   src/
     timers.lua         # pure model: tick/pause/restart, edit rules, formatting, parsing
-    clock.lua          # pure wall-clock tracking: catch-up for time logged out
+    clock.lua          # pure wall-clock tracking: the time, once known
     store.lua          # PersistentDB: timer list + overlay settings
     sound.lua          # alarm-sound lookup + audio.Play
     sound_list.lua     # the alarm sounds offered, and the fallbacks (data only)
@@ -199,12 +205,12 @@ lua spec/ui_smoke.lua
   master channel past them (louder than those channels even at 100%). There is
   no volume slider: the client doesn't scale game sounds by volume.
 - **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
-  sandbox has no `os` library, so we store `remaining` and decrement it per logic
-  tick, plus the wall-clock time of each save. At login the exact time comes from
-  a chat line's timestamp (with `chatAccess`); otherwise from the game's
-  `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes, only while the game
-  clock is shown), with `src/clock.lua` pinning the seconds at the next minute
-  change. Either way catch-up errs towards finishing late, never early.
+  sandbox has no `os` library, so the time is only known from a chat line's
+  timestamp (with `chatAccess`) or the game's `var.VarPlayer.CLOCK_TIME_DATE_MINUTES`
+  (whole minutes, only while the game clock is shown; `src/clock.lua` pins the
+  seconds at the next minute change). A running timer is stored by its end time;
+  in a session `remaining` counts down per logic tick (Event.Logic keeps real
+  time). Either way timers err towards finishing late, never early.
 
 ## Game sound IDs
 

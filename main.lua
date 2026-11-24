@@ -21,14 +21,17 @@
 -- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
 -- requiredDependencies; the client loads it first as the global `prettyui`.
 --
--- Persistence: on every change, when a timer finishes, on shutdown, and every
--- 30 s while a timer is running (crash fallback).
+-- Persistence: on every change, when a timer finishes, and on shutdown (logging
+-- out too), in one write; a running timer by its end time, which doesn't change
+-- while it runs, so nothing needs saving in between.
 --
--- Time away: timers count down by Event.Logic ticks while logged in. At load,
--- with the optional chatAccess permission, a chat line's timestamp gives the exact
--- time (src/chat_clock.lua); the game's minute clock (CLOCK_TIME_DATE_MINUTES,
--- updated only while the game clock is shown) catches up the rest and any stalls
--- (src/clock.lua). Catch-up errs late, never early.
+-- Time away: timers count down by Event.Logic ticks while logged in, and are saved
+-- with their end times. At load, running timers wait (overlay: WAITING, and a
+-- notice) until the time is known: from the game's minute clock
+-- (CLOCK_TIME_DATE_MINUTES, which only updates while the game clock is shown), or
+-- the exact time from a chat line's timestamp with the optional chatAccess
+-- permission (src/chat_clock.lua). Then what's left of each is its end less now
+-- (src/clock.lua). Errs late, never early.
 
 local Timers = require("src/timers")
 local Clock = require("src/clock")
@@ -46,17 +49,24 @@ local LAYER_SUB = "persistenttimers"
 local LOGIC_HZ = 50
 local DT = 1 / LOGIC_HZ
 local REFRESH_TICKS = 25 -- 500 ms, matching Alt1's update cadence
-local PERSIST_TICKS = 30 * LOGIC_HZ
 local FAST_CLOCK_TICKS = LOGIC_HZ -- read the clock every tick for this long, until it answers
 -- The game clock changes every minute while it is shown; this long without a change
--- means it is hidden (its variable only updates then), so time away can't be counted.
+-- means it is hidden (its variable only updates then): at the next login, running
+-- timers would wait until it's shown.
 local CLOCK_STALE_TICKS = 75 * LOGIC_HZ
+-- How long running timers wait for the chat line's time before the overlay says the
+-- time is unknown (it normally comes back a tick after it's posted).
+local CHAT_WAIT_TICKS = 5 * LOGIC_HZ
+-- How long a game clock reading in the save's own minute waits for the minute to
+-- change (src/clock.lua `confirming`) before the overlay says the time is unknown.
+local CONFIRM_TICKS = 65 * LOGIC_HZ
 local tickCount = 0 -- Event.Logic ticks since load
 
 ---@class Timer
 ---@field name string "" shows the duration instead (Timers.displayName)
 ---@field length number seconds
----@field remaining number seconds
+---@field remaining number seconds (while waiting: the full length, standing in)
+---@field endsAt number? wall seconds it ends: set while it waits for the time (Timers.isWaiting)
 ---@field paused boolean
 ---@field notify boolean popup when finished
 ---@field pulse boolean pulse the row while finished
@@ -67,13 +77,13 @@ if not prettyui then
 	return
 end
 
-local timers = store.loadTimers() ---@type Timer[]
-local clock = Clock.new(store.loadClock())
+local timers, savedAt = store.loadTimers() ---@type Timer[], number?
+local clock = Clock.new(savedAt)
 
--- Timers running at load, before any catch-up: what the chat line reports on.
+-- Timers running at load, waiting for the time: what the chat line reports on.
 local runningAtLoad = {}
 for _, t in ipairs(timers) do
-	if Timers.isRunning(t) then
+	if Timers.isWaiting(t) then
 		runningAtLoad[#runningAtLoad + 1] = t
 	end
 end
@@ -93,6 +103,7 @@ local app = {
 	overlaySettings = store.loadOverlay(),
 	actions = {},
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
+	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
 sound.masterBus = app.overlaySettings.masterAlarms
 
@@ -135,8 +146,9 @@ local ribbon = Ribbon.create(app)
 local popup = Popup.create(app)
 local confirmDialog ---@type prettyui.Dialog?
 
+-- Save the timers: running ones by their end time, with the time of the save.
 local function persist()
-	store.saveTimers(timers, Clock.saveValue(clock))
+	store.saveTimers(timers, clock.wall, Clock.saveValue(clock))
 end
 
 local function indexOf(timer)
@@ -396,6 +408,19 @@ local function onFinished(list)
 	ribbon.refresh()
 end
 
+-- The time just became known: what's left of the timers that waited for it is
+-- their end less now. Those that ran out while away finish now, together; save.
+local function settle()
+	local finished = Timers.settle(timers, clock.wall)
+	if #finished > 0 then
+		onFinished(finished) -- saves
+	else
+		persist()
+	end
+	overlay.invalidate() -- the notice goes, and the rows show their times
+	ribbon.refresh()
+end
+
 ------------------------------------------------------------ lifecycle ----
 
 -- Called by the client on disable or reload (`prl`). Defined before any UI is
@@ -454,30 +479,32 @@ local lastMinute -- the last clock value read, to notice it changing
 local ticksSinceChange = 0 -- logic ticks since it last changed (or since load)
 
 local function syncClock()
-	local firstReading = clock.wall == nil
 	local minute = clockMinute()
 	if minute ~= lastMinute then
 		lastMinute = minute
 		ticksSinceChange = 0
 	end
-	local behind = Clock.observe(clock, minute)
-	if behind > 0 then
+	local behind, known = Clock.observe(clock, minute)
+	if known then
+		settle()
+	elseif behind > 0 then
 		countDown(behind)
-	end
-	if firstReading and clock.wall then
-		persist() -- anchor the save time to the clock early
 	end
 end
 
 -- The exact time from the chat line (src/chat_clock.lua): catch up to it, and
 -- return the line's text, a summary of what happened while away.
 local function onChatTime(seconds)
-	local behind = Clock.observeSeconds(clock, seconds)
-	if behind > 0 then
-		countDown(behind)
+	local behind, known = Clock.observeSeconds(clock, seconds)
+	if known then
+		settle()
+	else
+		if behind > 0 then
+			countDown(behind)
+		end
+		persist()
+		overlay.refresh()
 	end
-	persist()
-	overlay.refresh()
 	local away = clock.saved and math.max(0, seconds - clock.saved) or 0
 	local finished = 0
 	for _, t in ipairs(runningAtLoad) do
@@ -502,6 +529,26 @@ local function requestChatTime()
 	end
 end
 
+-- The overlay's notice while any timer waits for the time (not once all that waited
+-- were restarted or deleted): "checking" for the first
+-- second (the game clock is read every tick), or while the chat line is on its way
+-- (a few seconds at most); then "unknown", until the game clock gives it.
+-- Seen in the client: settled at login from the game clock alone and from chat
+-- alone; "unknown" with neither, settling as soon as the clock is shown.
+local function updateTimeStatus()
+	local status
+	if not Clock.known(clock) and Timers.anyWaiting(timers) then
+		local checking = (tickCount <= FAST_CLOCK_TICKS and not clock.hidden)
+			or (clock.confirming and tickCount <= CONFIRM_TICKS)
+			or (chatClock.pending() and tickCount <= CHAT_WAIT_TICKS)
+		status = checking and "checking" or "unknown"
+	end
+	if status ~= app.timeStatus then
+		app.timeStatus = status
+		overlay.invalidate()
+	end
+end
+
 Event.Logic.Subscribe(LOGIC_SUB, function()
 	runDeferred()
 	Clock.advance(clock, DT)
@@ -512,11 +559,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- Every tick until the first reading lands (so stale times never show), for at
 	-- most a second; then, and after it lands, with the refresh.
 	if refreshDue or (not clock.wall and tickCount <= FAST_CLOCK_TICKS) then
-		local wasUnknown = not clock.wall
 		syncClock()
-		if wasUnknown and clock.wall then
-			overlay.refresh()
-		end
 		-- Warn while the game clock looks hidden, unless chat gives the exact time at
 		-- login instead; clear as soon as it changes again.
 		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not chatClock.available()
@@ -525,6 +568,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 			overlay.invalidate()
 		end
 	end
+	updateTimeStatus()
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
 	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
@@ -540,15 +584,13 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	if refreshDue then
 		ribbon.refresh()
 	end
-	-- User actions and PluginShutdown already save; this only bounds what a
-	-- crash can lose, and skips the write when nothing is counting down.
-	if tickCount % PERSIST_TICKS == 0 and Timers.anyRunning(timers) then
-		persist()
-	end
+	-- No saves on a timer here: a running timer is saved by its end time, which
+	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
 end)
 
-syncClock() -- catch up before the overlay first draws (the clock is usually readable at load)
-overlay.build()
+syncClock() -- the time before the overlay first draws (the clock is usually readable at load)
 chatClock.devSelfGrant(store)
 requestChatTime()
+updateTimeStatus()
+overlay.build()
 dev.log(string.format("loaded: %d timers", #timers))
