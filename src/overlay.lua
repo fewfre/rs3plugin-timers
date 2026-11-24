@@ -11,18 +11,18 @@
 -- buttons and stays put while the timers below it scroll; one cell per timer,
 -- laid out as the plugin window chooses (overlaySettings.layout):
 --
---   column   one full-width row each, countdown centred as in Alt1:
+--   list     one row each, countdown centred as in Alt1:
 --              [fill....] Name ...        12:34              (||) (:)
---   multi    the same rows, split into side-by-side columns (each at least
---            COLUMN_MIN_W wide) once the overlay is wide enough; filled down
---            the first column, then the next
+--            split into side-by-side columns as close to
+--            overlaySettings.columnWidth wide as the width allows (0: one
+--            column), sharing it evenly; filled down the first column, then the next
 --   row      cards side by side, wrapping onto new lines:
 --              [Name ...        (||)]  [Name ...        (||)]
 --              [12:34            (:)]  [PAUSED           (:)]
 --   compact  small pills, just the name over the fill; details in a tooltip:
 --              [Herb r...] [Farm run] [Bird h...]
 --
--- In column, multi and row, the first button pauses / resumes (restarts once done) and the
+-- In list and row, the first button pauses / resumes (restarts once done) and the
 -- second opens a small action menu under it: Restart, Edit, Delete, and Up / Down
 -- to reorder (with more than one timer). A pill has no buttons: clicking it opens
 -- the menu, which then also has Pause / Resume. A click anywhere else on the
@@ -39,10 +39,10 @@
 --
 -- The panel is rebuilt (destroyed and recreated) when the set of timers changes.
 -- A resize only repositions the existing parts (layout()), so the drag isn't
--- interrupted; in multi, row and compact, if the number of cells per line changes,
--- it is rebuilt once the drag ends (the height follows the number of lines; by
--- hand, a resize that adds or drops the scrollbar rebuilds too). refresh()
--- updates the cells in place every 500 ms.
+-- interrupted, and the height follows the number of lines as the width changes
+-- (followHeight()). Once the drag ends it is rebuilt only to add or drop the
+-- scrollbar (by hand, the height decides that). refresh() updates the cells in
+-- place every 500 ms.
 
 local textfit = require("src/textfit")
 
@@ -88,10 +88,11 @@ local WARN_TIP = "The game only updates its clock while the clock is shown, so t
 -- line as fit), or neither (one per line, full width). `down`: fill each column
 -- before the next.
 local CELL_GAP = 4
-local COLUMN_MIN_W = 220
+-- The narrowest a split column gets: about a lone column in the narrowest overlay
+-- (MIN_WIDTH less frame and padding). src/store.lua's COLUMN_MIN.
+local COLUMN_MIN_W = 200
 local LAYOUTS = {
-	column = { h = ROW_H },
-	multi = { minW = COLUMN_MIN_W, h = ROW_H, down = true },
+	list = { minW = COLUMN_MIN_W, h = ROW_H, down = true, columns = true },
 	row = { w = 136, h = 44 }, -- two per line at the default width
 	compact = { w = 88, h = 22 }, -- three per line at the default width
 }
@@ -99,13 +100,12 @@ local LAYOUTS = {
 -- and the tooltip that explains them (<br> breaks lines in game text, as in
 -- PrettyUI's own tooltips).
 M.LAYOUT_CHOICES = {
-	{ key = "column", label = "Column (single)" },
-	{ key = "multi", label = "Column (multi)" },
+	{ key = "list", label = "Column list" },
 	{ key = "row", label = "Row" },
 	{ key = "compact", label = "Row (compact)" },
 }
-M.LAYOUT_TIP = "- Column (single): one full-width line per timer"
-	.. "<br>- Column (multi): the same lines, in side-by-side columns when the overlay is wide"
+M.LAYOUT_TIP = "- Column list: one line per timer, in side-by-side columns as the overlay"
+	.. " widens (Column width, in the plugin window)"
 	.. "<br>- Row: cards side by side, wrapping onto new lines"
 	.. "<br>- Row (compact): small pills with just the name; hover for the time, click for actions"
 local LAYOUT_MENU_W = 150
@@ -279,8 +279,8 @@ local function screenScale(component, x, y, raw)
 	return percent > 0 and percent / 100 or 1
 end
 
--- No maximum of our own: as wide as the screen (the layer) allows. Multi adds a
--- column every COLUMN_MIN_W or so, row and compact fit more cards per line.
+-- No maximum of our own: as wide as the screen (the layer) allows. A column list
+-- adds columns as it widens, row and compact fit more cards per line.
 local function clampWidth(w, screenWidth)
 	local width = math.max(MIN_WIDTH, math.floor(tonumber(w) or DEFAULT_WIDTH))
 	if type(screenWidth) == "number" and screenWidth >= MIN_WIDTH then
@@ -290,31 +290,44 @@ local function clampWidth(w, screenWidth)
 end
 
 local function layoutOf(settings)
-	return LAYOUTS[settings.layout] and settings.layout or "column"
+	return LAYOUTS[settings.layout] and settings.layout or "list"
 end
 
--- Cells that fit on one line of `inner` width (column: always one).
-local function perLine(name, inner)
+-- The column list's column width, or nil for one column.
+local function columnEvery(settings)
+	local w = tonumber(settings.columnWidth)
+	return w and w > 0 and math.max(COLUMN_MIN_W, w) or nil
+end
+
+-- Cells that fit on one line of `inner` width. A column list: the number of
+-- columns that comes closest to `columnW` each (nil: one column), so a column
+-- swings as far above it as below (the next one is added halfway); none narrower
+-- than COLUMN_MIN_W.
+local function perLine(name, inner, columnW)
 	local spec = LAYOUTS[name]
-	local w = spec.w or spec.minW
-	if not w then
-		return 1
+	local most = math.max(1, (inner + CELL_GAP) // ((spec.w or spec.minW) + CELL_GAP))
+	if spec.columns then
+		if not columnW then
+			return 1
+		end
+		local nearest = math.floor((inner + CELL_GAP) / (columnW + CELL_GAP) + 0.5)
+		return math.max(1, math.min(most, nearest))
 	end
-	return math.max(1, (inner + CELL_GAP) // (w + CELL_GAP))
+	return most
 end
 
--- Cells per line for `count` timers. Multi fills each column top to bottom, so
--- it uses only as many columns as that takes (3 timers never get 4 columns, nor 5
--- timers 4 with one empty); stretched (cellWidth), they fill the width.
-local function perLineFor(name, inner, count)
-	local per = perLine(name, inner)
+-- Cells per line for `count` timers. A column list fills each column top to
+-- bottom, so it uses only as many columns as that takes (3 timers never get 4
+-- columns, nor 5 timers 4 with one empty); stretched (cellWidth), they fill the width.
+local function perLineFor(name, inner, count, columnW)
+	local per = perLine(name, inner, columnW)
 	if LAYOUTS[name].down and count > 0 then
 		per = math.ceil(count / math.ceil(count / per))
 	end
 	return per
 end
 
--- A cell's width: fixed, or the line's width shared out (column, multi).
+-- A cell's width: fixed, or the line's width shared out (column list).
 local function cellWidth(name, inner, per)
 	local spec = LAYOUTS[name]
 	return spec.w or (inner - (per - 1) * CELL_GAP) // per
@@ -332,22 +345,23 @@ end
 -- them) are taller than `room`, the scrolling area's height (nil: never). Build,
 -- layout and the resize check all use this, so they agree. PrettyUI's
 -- panel.contentWidth doesn't take the scrollbar off, so it isn't used for this.
-local function fit(name, width, count, room, extra)
+-- `columnW`: the column list's column width (nil: one column).
+local function fit(name, width, count, room, extra, columnW)
 	local inner = width - 2 * PANEL_BORDER - 2 * PAD
-	local per = perLineFor(name, inner, count)
+	local per = perLineFor(name, inner, count, columnW)
 	local lines = math.max(1, math.ceil(count / per))
 	local scrolls = room ~= nil and (extra or 0) + linesHeight(name, lines) > room
 	if scrolls then
 		inner = inner - SCROLLBAR
-		per = perLineFor(name, inner, count)
+		per = perLineFor(name, inner, count, columnW)
 		lines = math.max(1, math.ceil(count / per))
 	end
 	return inner, per, lines, scrolls
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, opacity, manualHeight,
---     height? }), layer() -> parent
+--   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columnWidth,
+--     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   defer(fn)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
@@ -365,7 +379,8 @@ function M.create(app)
 	-- w, h (cell size), anchorX, anchorY (bottom-right of what the menu drops from),
 	-- nameW, shown* }
 	local rows = {}
-	local layoutName = "column" -- the layout the panel was built with
+	local layoutName = "list" -- the layout the panel was built with
+	local builtColumnW -- the column list's column width it was built with (nil: one column)
 	local builtPerLine = 1 -- cells per line it was built for
 	local builtScrolls = false -- whether it was built with a scrollbar
 	local builtManual = false -- built with overlaySettings.manualHeight (height resizable)
@@ -374,6 +389,7 @@ function M.create(app)
 	local builtExtra = 0 -- what scrolls with the lines of cells: their top gap, the warning, PAD
 	local innerWidth = DEFAULT_WIDTH - 2 * PANEL_BORDER - 2 * PAD
 	local contentH = 0
+	local rawSetSize -- PrettyUI's Panel:SetSize, before build() wrapped it
 	local dirty = false -- rebuild requested (deferred to the next tick)
 	local resized = false -- the panel's width changed; lay out on the next tick
 	local saveIn = 0 -- ticks until the new width is saved (0 = nothing pending)
@@ -410,7 +426,7 @@ function M.create(app)
 	end
 	-- fit() for the panel at `width` by `height` (frame included), as built.
 	local function measure(width, height)
-		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra)
+		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra, builtColumnW)
 	end
 	-- Wheel turns over something that takes the mouse (a cell's buttons, a pill, the
 	-- click catcher) stop there: pass them on to the scrolling area, as PrettyUI's
@@ -519,7 +535,7 @@ function M.create(app)
 		return Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE" or Timers.countdownLabel(t.remaining)
 	end
 
-	-- Column and multi rows: centre the countdown at its text's width and return the
+	-- Column list rows: centre the countdown at its text's width and return the
 	-- name's width, the room left of it.
 	local function placeTime(r, status)
 		local tw = timeWidth(status)
@@ -583,10 +599,10 @@ function M.create(app)
 			header.warning.content = textfit.fit(WARN_TEXT, innerWidth)
 		end
 
-		-- Cells in lines, as many per line as fit (column: one, full width); multi
-		-- fills each column top to bottom before the next.
+		-- Cells in lines, as many per line as fit; a column list fills each column
+		-- top to bottom before the next.
 		local spec = LAYOUTS[layoutName]
-		local per = perLineFor(layoutName, innerWidth, #app.timers)
+		local per = perLineFor(layoutName, innerWidth, #app.timers, builtColumnW)
 		local lines = math.max(1, math.ceil(#app.timers / per))
 		local w, h = cellWidth(layoutName, innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
@@ -604,7 +620,7 @@ function M.create(app)
 				r.track:SetSize(w, h)
 				r.border:SetSize(w, h)
 				local nameW
-				if layoutName == "column" or layoutName == "multi" then
+				if layoutName == "list" then
 					nameW = placeTime(r, statusOf(t))
 				elseif layoutName == "row" then
 					-- Two lines, each with one button on the right: the name beside the
@@ -657,9 +673,8 @@ function M.create(app)
 		header.plusBtn = button(content, "PLUS", "Add timer", function()
 			actions.openEditor(nil)
 		end)
-		-- The layout choice, as in the plugin window: a menu of the four under the icon.
-		local listLike = layoutName == "column" or layoutName == "multi"
-		header.layoutBtn = button(content, listLike and "LIST_LAYOUT" or "GRID_LAYOUT",
+		-- The layout choice, as in the plugin window: a menu of them under the icon.
+		header.layoutBtn = button(content, layoutName == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
 			"Layout<br>" .. M.LAYOUT_TIP, function()
 				toggleLayoutMenu()
 			end, true)
@@ -830,7 +845,7 @@ function M.create(app)
 			r.tip = prettyui.Tooltip.attach(cell, content, { text = Timers.displayName(t), placement = "above" })
 			tooltips[#tooltips + 1] = r.tip
 		else
-			if layoutName == "column" or layoutName == "multi" then
+			if layoutName == "list" then
 				r.name = text(cell, 6, 4, 20, 20, TEXT)
 				r.time = text(cell, 0, 4, TIME_W_FALLBACK, 20, TEXT, ui.AlignMode.CENTRE) -- sized by layout()
 			else -- row: name over the countdown
@@ -991,6 +1006,7 @@ function M.create(app)
 		end
 
 		layoutName = layoutOf(settings)
+		builtColumnW = columnEvery(settings)
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
 		-- a resize by hand (applyResize) changes it.
@@ -1011,7 +1027,7 @@ function M.create(app)
 		builtManual = settings.manualHeight == true
 		builtLayerH = layer.height
 		local chrome = band + 2 * PANEL_BORDER
-		local _, _, allLines = fit(layoutName, width, #app.timers)
+		local _, _, allLines = fit(layoutName, width, #app.timers, nil, nil, builtColumnW)
 		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
 		local maxH = math.max(minH, math.floor(layer.height))
 		local height = chrome + builtExtra + linesHeight(layoutName, allLines)
@@ -1069,6 +1085,7 @@ function M.create(app)
 		-- PrettyUI has no resize callback, but its resize handles call SetSize.
 		-- That runs as PrettyUI, so only note it; onTick lays out and saves.
 		local baseSetSize = p.SetSize
+		rawSetSize = baseSetSize
 		p.SetSize = function(self, w, h)
 			baseSetSize(self, w, h)
 			if self == panel then
@@ -1144,6 +1161,56 @@ function M.create(app)
 		dropOld() -- now that the new panel holds PrettyUI's subscriptions
 	end
 
+	-- While the width is dragged, with the height not set by hand: the height follows
+	-- the lines the new width needs, as build() would size it, so none end up out of
+	-- sight below. Scrolling is left to the rebuild once the drag settles: not while
+	-- it scrolls, and lines past the game window's height (the height stops there)
+	-- stay hidden, with no scrollbar, until then. Uses PrettyUI 1.3.0 internals: the
+	-- panel's and its resize controller's min/max height pin the height (so the top
+	-- and bottom edges can't change it), and the controller keeps the height it
+	-- finds on the panel when the drag moves.
+	local function followHeight()
+		if builtManual or builtScrolls or not panel or not rawSetSize then
+			return
+		end
+		local layer = app.layer()
+		local _, per, lines = fit(layoutName, panel.width, #app.timers, nil, nil, builtColumnW)
+		local chrome = band + 2 * PANEL_BORDER
+		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
+		local wanted = chrome + builtExtra + linesHeight(layoutName, lines)
+		local maxH = math.max(minH, math.floor(layer and layer.height or wanted))
+		local height = math.min(wanted, maxH)
+		builtCapped = height < wanted
+		builtPerLine = per -- so the settled resize doesn't rebuild for it
+		if height == panel.height then
+			return
+		end
+		panel.minHeight, panel.maxHeight = height, height
+		for _, resize in ipairs({ panel.dockResize, panel.overlayResize }) do
+			resize.minHeight, resize.maxHeight = height, height
+		end
+		rawSetSize(panel, panel.width, height)
+		-- Taller, PrettyUI may push it up to stay on screen (without onPositionChange,
+		-- so the saved y stays). Shorter again, back down towards where it was put, as
+		-- a rebuild would place it, rather than staying up until the next rebuild.
+		local savedY = tonumber(app.overlaySettings.y)
+		local root = panel.root
+		if savedY and layer then
+			local y = math.max(0, math.min(savedY, math.floor(layer.height) - height))
+			if y > root.y then
+				root:SetPos(root.x, y)
+				if panel.dockBounds then
+					panel.dockBounds:Clamp()
+				end
+			end
+		end
+		contentH = builtExtra + linesHeight(layoutName, lines)
+		local scroll = panel.dock and panel.dock.scroll
+		if scroll and scroll.SetContentHeight then
+			scroll:SetContentHeight(contentH)
+		end
+	end
+
 	-- After a resize: lay the parts out again, and save the new width (and height,
 	-- if set by hand, and the position: dragging the left or top edge moves the
 	-- panel) once the edge has been still for 25 ticks, rather than on every tick.
@@ -1153,6 +1220,7 @@ function M.create(app)
 			return
 		end
 		closeMenu()
+		followHeight()
 		layout()
 		refresh()
 		local settings = app.overlaySettings
@@ -1171,9 +1239,9 @@ function M.create(app)
 		saveIn = 25
 	end
 
-	-- Once a resize has settled: in multi, row and compact, a different number of
-	-- cells per line means a different number of lines, so rebuild to fit the height;
-	-- and rebuild to add or drop the scrollbar (by hand, the height decides it).
+	-- Once a resize has settled: rebuild to add or drop the scrollbar (by hand, the
+	-- height decides it), or for a different number of cells per line that
+	-- followHeight() didn't take in (while it scrolls, or by hand).
 	local function settledResize()
 		actions.saveOverlay()
 		if panel then

@@ -26,6 +26,9 @@ function M.create(app)
 	local alarmToggle ---@type prettyui.CheckboxButton?
 	local opacityText ---@type ui.Text?
 	local opacitySlider ---@type prettyui.Slider?
+	local columnText ---@type ui.Text?
+	local columnSlider ---@type prettyui.Slider?
+	local columnDisabled -- whether columnSlider was last disabled (it only applies to the column list)
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
 	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
@@ -34,6 +37,24 @@ function M.create(app)
 
 	local function opacityLabel()
 		return "Background opacity: " .. tostring(app.overlaySettings.opacity) .. "%"
+	end
+
+	-- The column width slider's value: its last stop stands for one column (0).
+	local function columnStop()
+		local w = tonumber(app.overlaySettings.columnWidth) or 0
+		return w > 0 and w or store.COLUMN_ONE_STOP
+	end
+	local function columnLabel()
+		local w = tonumber(app.overlaySettings.columnWidth) or 0
+		return "Column width: " .. (w > 0 and "about " .. tostring(w) .. " px" or "Full (one column)")
+	end
+	-- Greyed out unless the column list is the layout.
+	local function syncColumnSlider()
+		local disabled = app.overlaySettings.layout ~= "list"
+		if columnSlider and columnDisabled ~= disabled then
+			columnSlider:SetDisabled(disabled)
+			columnDisabled = disabled
+		end
 	end
 
 	local function summaryText()
@@ -54,7 +75,7 @@ function M.create(app)
 			view:Destroy()
 		end
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
-		opacityText, opacitySlider = nil, nil
+		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 	end
 
 	-- Event.ContentLayerReady handler.
@@ -110,7 +131,7 @@ function M.create(app)
 		})
 		v:AddText("Layout:")
 		-- `order` makes PrettyUI use its ordered combo box: the game's own lists
-		-- entries alphabetically, which put "Column (multi)" above "Column (single)".
+		-- entries alphabetically; these follow LAYOUT_CHOICES.
 		local entries = {}
 		for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
 			entries[i] = { label = choice.label, id = i, order = i }
@@ -125,6 +146,25 @@ function M.create(app)
 				end
 			end),
 		})
+		-- The column list's column width: as many columns as keep each near it.
+		-- Applied as the slider moves (the overlay rebuilds), saved once it stops.
+		columnText = v:AddText(columnLabel())
+		columnSlider = v:AddSlider({
+			min = store.COLUMN_MIN,
+			max = store.COLUMN_ONE_STOP,
+			step = store.COLUMN_STEP,
+			value = columnStop(),
+			tooltip = "Column list only. The overlay splits its timers into the number of columns"
+				.. " that keeps each closest to this width (not under " .. store.COLUMN_MIN .. "), sharing"
+				.. " the width evenly. Slide to the end for one column.",
+			onChange = app.defer(function(_, value)
+				actions.setOverlayColumnWidth(value)
+				if columnText then
+					columnText.content = columnLabel()
+				end
+			end),
+		})
+		syncColumnSlider()
 		-- The background's opacity: applied as the slider moves, saved once it stops.
 		opacityText = v:AddText(opacityLabel())
 		opacitySlider = v:AddSlider({
@@ -207,7 +247,7 @@ function M.create(app)
 			-- The window was closed: forget it (nothing left to destroy). The next
 			-- ContentLayerReady mounts a fresh one.
 			view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
-			opacityText, opacitySlider = nil, nil
+			opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 			return
 		end
 		if summary then
@@ -237,6 +277,11 @@ function M.create(app)
 		if layoutCombo and layoutCombo:GetSelectedID() ~= layoutID then
 			layoutCombo:Select(layoutID, false) -- no onChange
 		end
+		if columnText and columnSlider and columnSlider:GetValue() ~= columnStop() then
+			columnSlider:SetValue(columnStop(), false) -- no onChange
+			columnText.content = columnLabel()
+		end
+		syncColumnSlider()
 	end
 
 	return { mount = mount, refresh = refresh, destroy = destroy }

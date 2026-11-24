@@ -261,9 +261,11 @@ function actions.setMasterAlarms(on)
 	actions.saveOverlay()
 end
 
--- The overlay's background opacity, in percent (the plugin window's slider). Saved
--- once the slider has been still for a moment, not on every step of a drag.
-local opacitySaveIn = 0
+-- The plugin window's sliders apply as they move, and are saved once the slider has
+-- been still for a moment (this many ticks), not on every step of a drag.
+local sliderSaveIn = 0
+
+-- The overlay's background opacity, in percent (the plugin window's slider).
 function actions.setOverlayOpacity(percent)
 	local opacity = store.opacity(percent)
 	if not opacity or opacity == app.overlaySettings.opacity then
@@ -271,7 +273,20 @@ function actions.setOverlayOpacity(percent)
 	end
 	app.overlaySettings.opacity = opacity
 	overlay.setOpacity()
-	opacitySaveIn = 25
+	sliderSaveIn = 25
+end
+
+-- The column list's column width (the plugin window's slider; 0 = one column).
+function actions.setOverlayColumnWidth(width)
+	local w = store.columnWidth(width)
+	if not w or w == app.overlaySettings.columnWidth then
+		return
+	end
+	app.overlaySettings.columnWidth = w
+	if app.overlaySettings.layout == "list" then
+		overlay.invalidate() -- rebuilt for the new number of columns
+	end
+	sliderSaveIn = 25
 end
 
 -- Show a sample finish popup, so it can be dragged into place.
@@ -306,7 +321,7 @@ function actions.setOverlayHeader(show)
 	ribbon.refresh()
 end
 
--- "column", "multi", "row" or "compact" (src/overlay.lua).
+-- "list", "row" or "compact" (src/overlay.lua).
 function actions.setOverlayLayout(layout)
 	if app.overlaySettings.layout == layout then
 		return
@@ -478,9 +493,9 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
 	end
-	if opacitySaveIn > 0 then
-		opacitySaveIn = opacitySaveIn - 1
-		if opacitySaveIn == 0 then
+	if sliderSaveIn > 0 then
+		sliderSaveIn = sliderSaveIn - 1
+		if sliderSaveIn == 0 then
 			actions.saveOverlay()
 		end
 	end

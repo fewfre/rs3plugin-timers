@@ -45,6 +45,9 @@ function audio.SoundPlaybackParams.new() end
 ---@field backgroundAlpha? number Internal (1.3.0 source): the background alpha asked for, 0 to 1.
 ---@field transparencyScale? number Internal (1.3.0 source): 1 unless it follows the game's transparency.
 ---@field dockResize? prettyui.ResizeController Internal (1.3.0 source): present when `resizable`.
+---@field overlayResize? prettyui.ResizeController Internal (1.3.0 source): the popped-out surface's, when it has one.
+---@field minHeight? number Internal (1.3.0 source): SetSize clamps the height to these.
+---@field maxHeight? number
 
 --- Internal (1.3.0 src/panel.lua createSurface): a panel surface. `container` is the
 --- content container inside the frame; the scroll area fills it, unless moved.
@@ -67,6 +70,9 @@ local PanelScroll = {}
 ---@param heightAnchor? number
 function PanelScroll:SetSize(width, height, widthAnchor, heightAnchor) end
 
+---@param contentHeight number
+function PanelScroll:SetContentHeight(contentHeight) end
+
 ---@class prettyui.TooltipModule
 local TooltipModule = {}
 
@@ -87,6 +93,8 @@ function TooltipModule.unregisterContext(collection) end
 ---@field dragState? { edge: string, captureExpanded: boolean }
 ---@field _Refresh fun(self: prettyui.ResizeController, raise: boolean) Places the handles; per tick and after changes.
 ---@field Refresh fun(self: prettyui.ResizeController)
+---@field minHeight? number A drag keeps the height within these (copied from the panel's options).
+---@field maxHeight? number
 
 ---@class prettyui.SpriteButton
 ---@field root ui.Sprite The button's native sprite (1.3.0 source); SetPos moves it.

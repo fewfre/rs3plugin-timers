@@ -26,17 +26,18 @@ it first.
   game's little X over its top-right corner hides the overlay, like the header's hide
   button. The header
   stays in place while the timers under it scroll (the mouse wheel works
-  anywhere over them). The overlay grows to fit its timers, up to the height of
+  anywhere over them). The overlay grows to fit its timers (also while you drag its width), up to the height of
   the game window, then scrolls; or, with "Manual overlay height" in the
   plugin window, drag its top or bottom edge to set the height. Position, width
   and that height are saved. **+** adds a timer; the eye button hides the overlay; the layout button
   (a list or grid icon, its tooltip describing each layout) opens a menu of the
   layouts. The header (title and those buttons) can be hidden from the plugin
   window. The overlay is at least 220 px wide, and up to the width of the screen.
-- **Overlay layouts** (plugin window, or the header's layout button): **Column (single)** (above), **Column
-  (multi)** (the same rows, split into side-by-side columns of at least 220 px
-  once the overlay is wide enough, filled down each column, only as many columns as
-  the timers need), **Row** (cards side by side, name over countdown, with the
+- **Overlay layouts** (plugin window, or the header's layout button): **Column list**
+  (the rows above; with a column width set in the plugin window, the overlay
+  splits them into as many side-by-side columns as keep each closest to it,
+  none under 200 px, sharing the width evenly, filled down each column and only
+  as many as the timers need; "Full (one column)", the default, keeps one column), **Row** (cards side by side, name over countdown, with the
   pause / restart button beside the name and the menu button below it; they wrap onto new lines,
   so the overlay's width sets how many fit per line), and **Row (compact)** (small
   pills with just the name over the progress fill; hover one for the time left,
@@ -58,7 +59,7 @@ it first.
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, set its height by hand, pick its layout, set its background
+  or its header, set its height by hand, pick its layout and the column list's column width, set its background
   opacity (60% by default), reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, on shutdown,
@@ -176,8 +177,9 @@ lua spec/ui_smoke.lua
   The OS notification is now PrettyUI's in-game achievement popup.
 - **Changed:** Alt1 reordered timers by dragging; here, use the arrows in a
   timer's action menu.
-- **Changed:** Alt1's grid/list toggle became four overlay layouts: column
-  (single and multi), row (cards that wrap, like a grid) and row (compact) (pills).
+- **Changed:** Alt1's grid/list toggle became three overlay layouts: column list
+  (rows, adding columns as the overlay widens), row (cards that wrap, like a grid)
+  and row (compact) (pills).
 - **Audio:** Alt1's preset sounds (Reception Bell, Notification 1-3, ...) are
   not included: the alarms are the game's own sounds and voice lines, played by
   name (below), so the plugin bundles no sound files. Jagex's plugin guidelines

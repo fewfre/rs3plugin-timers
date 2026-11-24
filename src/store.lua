@@ -21,13 +21,37 @@ M.OVERLAY_DEFAULTS = {
 	width = 300,
 	visible = true,
 	showHeader = true,
-	layout = "column",
+	layout = "list",
+	columnWidth = 0, -- the column list's column width (columns near it); 0 = one column
 	popupSeconds = 5,
 	masterAlarms = false,
 	opacity = 60, -- the overlay's background, in percent
 	manualHeight = false, -- the overlay's height set by hand (else it fits its timers)
 }
-local LAYOUT_NAMES = { column = true, multi = true, row = true, compact = true } -- src/overlay.lua's layouts
+local LAYOUT_NAMES = { list = true, row = true, compact = true } -- src/overlay.lua's layouts
+
+-- The plugin window's column width slider: COLUMN_MIN to COLUMN_MAX in
+-- COLUMN_STEP steps, and one step more for one column (stored as 0). COLUMN_MIN is
+-- src/overlay.lua's COLUMN_MIN_W, the narrowest a column gets.
+M.COLUMN_MIN = 200
+M.COLUMN_MAX = 800
+M.COLUMN_STEP = 20
+M.COLUMN_ONE_STOP = M.COLUMN_MAX + M.COLUMN_STEP -- the slider's last stop: one column
+
+-- A valid column width: 0 (one column) for 0 or less, or anything past
+-- COLUMN_MAX; else COLUMN_MIN to COLUMN_MAX in COLUMN_STEP steps. nil if `value`
+-- isn't a number.
+function M.columnWidth(value)
+	local n = tonumber(value)
+	if not n or n ~= n then
+		return nil
+	end
+	if n <= 0 or n > M.COLUMN_MAX then
+		return 0
+	end
+	n = math.max(M.COLUMN_MIN, n)
+	return M.COLUMN_MIN + math.floor((n - M.COLUMN_MIN) / M.COLUMN_STEP + 0.5) * M.COLUMN_STEP
+end
 
 -- The plugin window's opacity slider moves in these steps.
 M.OPACITY_STEP = 5
@@ -89,8 +113,9 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, opacity, manualHeight, height?, popupX?,
--- popupY?, popupSeconds, masterAlarms }: the overlay panel (opacity: its background, in
+-- { x, y, width, visible, showHeader, layout, columnWidth, opacity, manualHeight, height?,
+-- popupX?, popupY?, popupSeconds, masterAlarms }: the overlay panel (columnWidth: the
+-- column list's column width, 0 = one column; opacity: its background, in
 -- percent; height: as last set by hand, nil = fit the timers), the finish popup's spot
 -- (nil = default, top centre) and how long it stays (0 = until closed), and whether
 -- alarms play at master volume. Missing or invalid fields take the defaults.
@@ -105,6 +130,7 @@ function M.loadOverlay()
 			visible = d.visible,
 			showHeader = d.showHeader,
 			layout = d.layout,
+			columnWidth = d.columnWidth,
 			opacity = d.opacity,
 			manualHeight = d.manualHeight,
 			popupSeconds = d.popupSeconds,
@@ -118,6 +144,7 @@ function M.loadOverlay()
 		visible = stored.visible ~= false,
 		showHeader = stored.showHeader ~= false,
 		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
+		columnWidth = M.columnWidth(stored.columnWidth) or d.columnWidth,
 		opacity = M.opacity(stored.opacity) or d.opacity,
 		manualHeight = stored.manualHeight == true,
 		height = tonumber(stored.height),
@@ -136,6 +163,7 @@ function M.saveOverlay(settings)
 		visible = settings.visible,
 		showHeader = settings.showHeader ~= false,
 		layout = settings.layout,
+		columnWidth = settings.columnWidth,
 		opacity = settings.opacity,
 		manualHeight = settings.manualHeight == true,
 		height = settings.height,
