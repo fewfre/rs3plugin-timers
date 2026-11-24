@@ -73,6 +73,8 @@
   when its last Panel goes and re-adds them for the next; dropped and re-added under one name
   in the same dispatch, a subscription is lost (rsplugins "Dispatch edge cases"): the resize
   edges stop showing and Alt-drag stops.
+- `AddSprite` (PrettyUI 1.3.0's Sprite) sets `root.sprite`, which the client doesn't draw:
+  set `root.spriteID` too (src/info_icon.lua does; the icons showed once it did).
 - A SpriteButton (anything with a tooltip) needs a PrettyUI content container as its parent
   (`panel.content`, `window.content`), not a native layer made with `NewComponent`: its tooltip
   builds a container there and PrettyUI errors "this parent cannot host a content container".
@@ -107,7 +109,7 @@
   past the game's effects/voice sliders, louder than SFX at 100%), but `volume` doesn't
   scale them: under 1 (0.99, 0.5, 0.1) is silent, and 1 to 255 all sound the same (checked
   in the client, Nov 2026). So no volume slider of our own for game sounds; the plugin
-  window's "Play alarms at master volume" (master bus on/off) is the only level control.
+  window's "Use master volume" (master bus on/off) is the only level control.
   A dev plugin lists "Test: missing sound (dev only)", a name the game doesn't have: pick it
   and save to see the missing-alarm handling (editor note, fallback sound). For
   plugin resources, should they come back: `audio.Play(Plugin.resources.<name>, params)` loads

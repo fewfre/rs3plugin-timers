@@ -5,6 +5,8 @@
 -- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
 -- so each open builds a fresh window and closing destroys it.
 
+local InfoIcon = require("src/info_icon")
+
 local M = {}
 
 local MIN_WIDTH = 340
@@ -134,24 +136,18 @@ function M.create(app)
 		})
 		local errorText = w:AddText({ text = "", colour = ERROR_COLOUR, maxLines = 1 })
 
-		local notify = w:AddCheckboxButton({
-			{
-				text = "Popup when finished",
-				value = "notify",
-				selected = timer ~= nil and timer.notify,
-				-- src/popup.lua: movable, position saved.
-				tooltip = "Shows a popup with the timer's name when it finishes."
-					.. " Drag the popup by its title bar to move it, or place it with"
-					.. " 'Show test popup' in the plugin window.",
-			},
-			{
-				text = "Pulse when finished",
-				value = "pulse",
-				selected = timer ~= nil and timer.pulse,
-				tooltip = "The timer's bar slowly brightens and dims (once every 2 seconds)"
-					.. " until you restart it.",
-			},
-		})
+		-- One checkbox per row, each with the game's info icon just after its label
+		-- carrying what it does (not on the checkbox: hovering to toggle it would show
+		-- the tooltip in the way). The window owns the icons and their tooltips.
+		-- src/popup.lua: movable, position saved.
+		local notify = InfoIcon.checkbox(w,
+			{ text = "Popup when finished", value = "notify", selected = timer ~= nil and timer.notify },
+			"Shows a popup with the timer's name when it finishes. Drag the popup by its title"
+				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
+		local pulse = InfoIcon.checkbox(w,
+			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
+			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it.",
+			true)
 
 		w:AddText({ text = "Alarm sound", marginTop = 8 })
 		local currentKey = timer and timer.sound or Timers.DEFAULT_SOUND
@@ -291,7 +287,7 @@ function M.create(app)
 				name = Timers.cleanName(nameField:GetText()) or "",
 				length = length,
 				notify = notify:IsSelected("notify"),
-				pulse = notify:IsSelected("pulse"),
+				pulse = pulse:IsSelected("pulse"),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
 			})

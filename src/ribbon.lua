@@ -9,6 +9,7 @@
 local Overlay = require("src/overlay") -- for the layout choices and their tooltip
 local store = require("src/store") -- for the opacity slider's step
 local textfit = require("src/textfit") -- to size the column width label
+local InfoIcon = require("src/info_icon") -- info icons after controls, and their sprite and size
 
 local M = {}
 
@@ -23,6 +24,8 @@ function M.create(app)
 	local view ---@type prettyui.SimpleView?
 	local summary ---@type ui.Text?
 	local overlayToggle ---@type prettyui.CheckboxButton?
+	local headerToggle ---@type prettyui.CheckboxButton?
+	local heightToggle ---@type prettyui.CheckboxButton?
 	local layoutCombo ---@type prettyui.ComboBox?
 	local alarmToggle ---@type prettyui.CheckboxButton?
 	local opacityText ---@type ui.Text?
@@ -33,9 +36,8 @@ function M.create(app)
 	local fitButton ---@type prettyui.SimpleButton?
 	local fitDisabled -- whether fitButton was last disabled (it needs the overlay shown)
 	local columnIcon ---@type ui.Sprite? the info icon after columnText's text (goes with the view)
-	local fitIcon ---@type ui.Sprite? the info icon right of fitButton (goes with the view)
-	local fitTip ---@type prettyui.Tooltip? on fitIcon: what Auto-fit does, or why it's greyed out
-	local infoTips = {} ---@type prettyui.Tooltip[] on columnText, columnIcon and fitIcon; destroyed with the window
+	local columnTip ---@type prettyui.Tooltip? on columnIcon; destroyed with the window
+	local fitIcon ---@type prettyui.Sprite? the info icon after fitButton: what it does, or why it's greyed out
 	local viewInterfaceID -- the plugin window's interface, read at mount while it was loaded
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
@@ -87,8 +89,8 @@ function M.create(app)
 		if fitButton and fitDisabled ~= disabled then
 			fitButton:SetDisabled(disabled)
 			fitDisabled = disabled
-			if fitTip then
-				fitTip:SetText(disabled and FIT_TIP_DISABLED or FIT_TIP)
+			if fitIcon then
+				fitIcon:SetTooltip(disabled and FIT_TIP_DISABLED or FIT_TIP)
 			end
 		end
 	end
@@ -109,21 +111,21 @@ function M.create(app)
 			waiting > 0 and string.format("%d waiting, ", waiting) or "", done)
 	end
 
-	-- The tooltips on the column width label and the info icons. Tooltip:Destroy only
-	-- touches its target while its window is loaded, so it's safe after the client
-	-- has closed the window too.
+	-- The column width icon's tooltip (the other info icons are the view's own, from
+	-- src/info_icon.lua). Tooltip:Destroy only touches its target while its window is
+	-- loaded, so it's safe after the client has closed the window too.
 	local function dropTips()
-		for _, tip in ipairs(infoTips) do
-			tip:Destroy()
+		if columnTip then
+			columnTip:Destroy()
 		end
-		infoTips = {}
-		columnIcon, fitIcon, fitTip = nil, nil, nil
+		columnIcon, columnTip, fitIcon = nil, nil, nil
 	end
 
 	-- The info icon sits just after the column width label's text, which changes
 	-- as the slider moves: placed by hand (not by PrettyUI's flow, which places an
-	-- inline control once, after the text as it was then).
-	local ICON_SIZE = 17 -- the game's 21 px info icon, a little smaller
+	-- inline control once, after the text as it was then). The others follow their
+	-- controls in the flow (src/info_icon.lua).
+	local ICON_SIZE = InfoIcon.SIZE
 	local function placeColumnIcon()
 		if not (columnIcon and columnText) then
 			return
@@ -133,26 +135,12 @@ function M.create(app)
 		columnIcon:SetPos(math.floor((columnText.x or 0) + w + 6),
 			math.floor((columnText.y or 0) + ((columnText.height or 24) - ICON_SIZE) / 2))
 	end
-	-- Auto-fit's info icon, just right of the button (placed by hand, like the column one).
-	local function placeFitIcon()
-		local root = fitButton and fitButton.root
-		if not (fitIcon and root) then
-			return
-		end
-		fitIcon:SetPos(math.floor((root.x or 0) + (root.width or 0) + 6),
-			math.floor((root.y or 0) + ((root.height or 24) - ICON_SIZE) / 2))
-	end
-	local function infoIcon(v)
-		local icon = prettyui.NewComponent(ui.Sprite, v.content)
-		icon.spriteID = id.Sprite.RS3_ICON_INFO_21PX_2
-		icon:SetSize(ICON_SIZE, ICON_SIZE)
-		return icon
-	end
 
 	-- Forget the window and its controls (and drop the tooltips we attached).
 	local function forget()
 		dropTips()
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
+		headerToggle, heightToggle = nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID = nil, nil, nil
 	end
@@ -207,34 +195,28 @@ function M.create(app)
 			.. " (Settings > Interfaces > Game Clock).")
 
 		v:AddTitle("Overlay")
-		overlayToggle = v:AddCheckboxButton({
-			{ text = "Show timers overlay", value = "overlay", selected = app.overlaySettings.visible },
-			{
-				text = "Show overlay header",
-				value = "header",
-				selected = app.overlaySettings.showHeader ~= false,
-				tooltip = "The TIMERS title with the add and hide buttons. Without it, add timers"
-					.. " here and show or hide the overlay with the checkbox above.",
-			},
-			{
-				text = "Manual overlay height",
-				value = "height",
-				selected = app.overlaySettings.manualHeight == true,
-				tooltip = "On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
-					.. " its timers, up to the game window's height.",
-			},
-		}, {
-			onChange = app.defer(function(_, _, value, selected)
-				if value == "header" then
-					actions.setOverlayHeader(selected)
-				elseif value == "height" then
-					actions.setOverlayManualHeight(selected)
-				else
-					actions.setOverlayVisible(selected)
-				end
-			end),
-		})
+		-- One checkbox per row, so an info icon can follow a label and carry what it
+		-- does (src/info_icon.lua). No gap between them, as one group would have.
+		local function toggle(text, value, selected, onChange, tip, last)
+			return InfoIcon.checkbox(v, { text = text, value = value, selected = selected }, tip, last, {
+				onChange = app.defer(function(_, _, _, isSelected)
+					onChange(isSelected)
+				end),
+			})
+		end
+		overlayToggle = toggle("Show timers overlay", "overlay", app.overlaySettings.visible,
+			actions.setOverlayVisible)
+		headerToggle = toggle("Show overlay header", "header", app.overlaySettings.showHeader ~= false,
+			actions.setOverlayHeader,
+			"The TIMERS title with the add and hide buttons. Without it, add timers"
+				.. " here and show or hide the overlay with the checkbox above.")
+		heightToggle = toggle("Manual overlay height", "height", app.overlaySettings.manualHeight == true,
+			actions.setOverlayManualHeight,
+			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
+				.. " its timers, up to the game window's height.", true)
+		-- What each layout is: on an info icon after the label (the dropdown fills the row).
 		v:AddText("Layout:")
+		InfoIcon.add(v, Overlay.LAYOUT_TIP, InfoIcon.TEXT_ROW)
 		-- `order` makes PrettyUI use its ordered combo box: the game's own lists
 		-- entries alphabetically; these follow LAYOUT_CHOICES.
 		local entries = {}
@@ -244,7 +226,6 @@ function M.create(app)
 		layoutCombo = v:AddComboBox({
 			entries = entries,
 			selectedID = layoutIDs[app.overlaySettings.layout] or 1,
-			tooltip = Overlay.LAYOUT_TIP,
 			onChange = app.defer(function(_, entryID)
 				if layoutKeys[entryID] then
 					actions.setOverlayLayout(layoutKeys[entryID])
@@ -257,16 +238,15 @@ function M.create(app)
 			.. " that keeps each closest to this width (not under " .. store.COLUMN_MIN .. "), sharing"
 			.. " the width evenly, so they come out near it rather than exactly at it. Slide to"
 			.. " the end (Full) for one column."
-		-- The label, with the game's info icon just after its text: hover either for
+		-- The label, with the game's info icon just after its text: hover the icon for
 		-- what the slider does. Not on the slider itself: its tooltip only shows in
 		-- the gaps between its parts, which take the hover themselves.
 		columnText = v:AddText(columnLabel())
-		columnIcon = infoIcon(v)
+		columnIcon = prettyui.NewComponent(ui.Sprite, v.content)
+		columnIcon.spriteID = InfoIcon.SPRITE
+		columnIcon:SetSize(ICON_SIZE, ICON_SIZE)
 		placeColumnIcon()
-		infoTips = {
-			prettyui.Tooltip.attach(columnText, v.content, columnHelp),
-			prettyui.Tooltip.attach(columnIcon, v.content, columnHelp),
-		}
+		columnTip = prettyui.Tooltip.attach(columnIcon, v.content, columnHelp)
 		columnSlider = v:AddSlider({
 			min = store.COLUMN_MIN,
 			max = store.COLUMN_ONE_STOP,
@@ -302,10 +282,7 @@ function M.create(app)
 		fitButton = v:AddSimpleButton("Auto-fit width", app.defer(function()
 			actions.fitOverlayWidth()
 		end))
-		fitIcon = infoIcon(v)
-		placeFitIcon()
-		fitTip = prettyui.Tooltip.attach(fitIcon, v.content, FIT_TIP)
-		infoTips[#infoTips + 1] = fitTip
+		fitIcon = InfoIcon.add(v, FIT_TIP, InfoIcon.BUTTON_ROW)
 		fitDisabled = false
 		syncFitButton()
 		v:AddSimpleButton("Reset position and size", app.defer(function()
@@ -314,7 +291,7 @@ function M.create(app)
 
 		v:AddTitle("Alarms")
 		alarmToggle = v:AddCheckboxButton({
-			{ text = "Play alarms at master volume", value = "master", selected = app.overlaySettings.masterAlarms },
+			{ text = "Use master volume", value = "master", selected = app.overlaySettings.masterAlarms },
 		}, {
 			onChange = app.defer(function(_, _, _, selected)
 				actions.setMasterAlarms(selected)
@@ -336,7 +313,6 @@ function M.create(app)
 			text = tostring(app.overlaySettings.popupSeconds),
 			filterMode = ui.InputFieldFilterMode.NUMERIC,
 			maxLength = 5,
-			tooltip = "0 keeps a popup open until you close it.",
 			onChange = app.defer(function()
 				-- A tick later: closing the window can submit the field (focus lost),
 				-- and its text can't be read once the window has gone.
@@ -348,6 +324,7 @@ function M.create(app)
 				secondsLabel.rgba = ok and labelColour or 0xFF6A5AFF
 			end),
 		})
+		InfoIcon.add(v, "0 keeps a popup open until you close it.", InfoIcon.TEXT_FIELD_ROW)
 		addHint(v, "Drag a popup by its title bar to move it (with game UI unlocked).")
 		v:AddSimpleButton("Show test popup", app.defer(function()
 			actions.showTestPopup()
@@ -376,12 +353,12 @@ function M.create(app)
 			overlayToggle:SetSelected("overlay", app.overlaySettings.visible, false) -- no onChange
 		end
 		local header = app.overlaySettings.showHeader ~= false
-		if overlayToggle and overlayToggle:IsSelected("header") ~= header then
-			overlayToggle:SetSelected("header", header, false)
+		if headerToggle and headerToggle:IsSelected("header") ~= header then
+			headerToggle:SetSelected("header", header, false)
 		end
 		local manual = app.overlaySettings.manualHeight == true
-		if overlayToggle and overlayToggle:IsSelected("height") ~= manual then
-			overlayToggle:SetSelected("height", manual, false)
+		if heightToggle and heightToggle:IsSelected("height") ~= manual then
+			heightToggle:SetSelected("height", manual, false)
 		end
 		local master = app.overlaySettings.masterAlarms == true
 		if alarmToggle and alarmToggle:IsSelected("master") ~= master then
@@ -401,7 +378,6 @@ function M.create(app)
 			columnText.content = columnLabel()
 		end
 		placeColumnIcon() -- also follows the label should the view's flow move it
-		placeFitIcon()
 		syncColumnSlider()
 		syncFitButton()
 	end

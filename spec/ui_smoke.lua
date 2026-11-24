@@ -207,7 +207,7 @@ local function host(root)
   h.content.isContent = true -- a PrettyUI content container
   h.content.width = (root.width or 300) - 12
   function h:AddText(v) local t = comp(self.content); t.content = type(v)=="table" and v.text or v; t.o = type(v)=="table" and v or nil; self.added[#self.added+1]=t; return t end
-  function h:AddSprite(sprite, o) local sp = { sprite = sprite, o = o or {} }; self.added[#self.added+1]=sp; return sp end
+  function h:AddSprite(sprite, o) local sp = { sprite = sprite, o = o or {}, root = {} }; function sp:SetTooltip(t) self.o.tooltip = t end; self.added[#self.added+1]=sp; return sp end
   h.AddTitle = h.AddText
   function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
   function h:AddCheckboxButton(choices, o) local g = { sel = {}, o = o or {}, choices = choices }
@@ -255,7 +255,7 @@ local function host(root)
       end
     end
     self.added[#self.added+1]=c; return c end
-  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {}, root = { x = 8, y = 300, width = 120, height = 26 } }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
+  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
   h.AddSimpleButton = h.AddFancyButton
   -- like PrettyUI's Slider: snaps to its step; SetValue(v, false) skips onChange
   function h:AddSlider(o) local sl = { o = o, value = o.value or o.min or 0, onChange = asPrettyUI(o.onChange) }
@@ -452,10 +452,23 @@ local f = fieldsOf(WINDOW)
 -- each a 64 px label + 8 px gap + field
 assert(f[2].o.width == 162 - 64 - 8 and f[3].o.width == 162 - 64 - 8, "equal halves: " .. f[2].o.width)
 assert(f[2].text == "" and f[3].text == "" and f[2].o.placeholder == "0" and f[3].o.placeholder == "0", "new timer: 0h 0m as placeholders, nothing to delete")
-local popupChoice; for _, a in ipairs(WINDOW.added) do if a.IsSelected then popupChoice = a end end
-assert(popupChoice.choices[1].tooltip:find("Drag the popup by its title bar"), "popup checkbox says the popup can be moved")
+local popupTip; for _, a in ipairs(WINDOW.added) do if a.sprite and a.o.tooltip and a.o.tooltip:find("^Shows a popup") then popupTip = a.o.tooltip end end
+assert(popupTip and popupTip:find("Drag the popup by its title bar"), "the popup checkbox's info icon says the popup can be moved")
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
-for _, a in ipairs(WINDOW.added) do if a.IsSelected then a:click("notify"); a:click("pulse") end end
+for _, a in ipairs(WINDOW.added) do if a.IsSelected then a:click(a.choices[1].value) end end
+-- each checkbox has no tooltip of its own: an info icon after it carries it
+local boxes, icons = {}, {}
+for i, a in ipairs(WINDOW.added) do
+  if a.IsSelected then
+    boxes[#boxes + 1] = a
+    local icon = WINDOW.added[i + 1]
+    if icon and icon.sprite and icon.o.inline and icon.o.tooltip then icons[#icons + 1] = icon end
+  end
+end
+assert(#boxes == 2 and #icons == 2, "two checkboxes, each followed by an info icon")
+for _, b in ipairs(boxes) do assert(b.choices[1].tooltip == nil and b.o.tooltip == nil, "no tooltip on the checkbox") end
+assert(icons[1].o.tooltip:find("^Shows a popup") and icons[2].o.tooltip:find("brightens and dims"), "the icons say what each does")
+assert(icons[1].root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 and icons[1].o.size == 17, "the game's info icon, 17 px")
 local combo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then combo = a end end
 -- Alt1's order (Nuclear Meltdown, unused there, last), kept by `order`: the game's combo sorts by label
 assert(combo.o.maxVisibleEntries == 14, "sound dropdown shows more rows")
@@ -665,7 +678,19 @@ assert(not objs[MENU], "frame click closes the menu")
 VIEW:find("Reset position and size").fn(); logic()
 assert(PANEL.opts.x == 40 and PANEL.opts.width == 300, "position and width reset")
 -- the plugin window can hide the overlay's header: rows move up, add/hide go
-local header; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then header = a end end
+local header; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.header ~= nil then header = a end end
+-- the header and height checkboxes: an info icon after each carries what it does
+local function iconAfter(box) for i, a in ipairs(VIEW.added) do if a == box then local n = VIEW.added[i + 1]; return n and n.sprite and n.o.inline and n end end end
+assert(header.choices[1].tooltip == nil and iconAfter(header) and iconAfter(header).o.tooltip:find("^The TIMERS title"), "header: tooltip on its info icon")
+local heightBoxTip; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.height ~= nil then heightBoxTip = a end end
+assert(heightBoxTip.choices[1].tooltip == nil and iconAfter(heightBoxTip).o.tooltip:find("^On: Drag"), "height: tooltip on its info icon")
+local showOnly; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showOnly = a end end
+-- the layouts explained on an info icon after the "Layout:" label, not on the dropdown
+local layoutLabel, layoutDrop; for _, a in ipairs(VIEW.added) do
+  if a.content == "Layout:" then layoutLabel = a elseif a.GetSelectedID and not layoutDrop then layoutDrop = a end end
+assert(iconAfter(layoutLabel) and iconAfter(layoutLabel).o.tooltip:find("Column list") and iconAfter(layoutLabel).o.offsetY == (24 - 17) // 2
+  and layoutDrop.o.tooltip == nil, "layout: tooltip on the label's info icon, not the dropdown")
+assert(not iconAfter(showOnly), "no icon after Show timers overlay")
 assert(header:IsSelected("header") == true, "header shown by default")
 header:click("header"); logic()
 assert(db["persistent-timers-overlay"].showHeader == false, "saved")
@@ -709,8 +734,8 @@ x.hooks[ui.Hook.ONCLICK](x, 0, 0)
 assert(objs[PANEL], "not destroyed inside its own click")
 logic()
 assert(db["persistent-timers-overlay"].visible == false and not objs[PANEL], "hidden")
-assert(header:IsSelected("overlay") == false, "the plugin window's box follows")
-header:click("overlay"); logic()
+assert(showOnly:IsSelected("overlay") == false, "the plugin window's box follows")
+showOnly:click("overlay"); logic()
 assert(barClose(), "shown again, with its X")
 local unlockedH = PANEL.opts.height
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
@@ -727,7 +752,10 @@ assert(btn("PLUS") and btn("MENU").root.y == 4 and PANEL.dock.scroll.root.y == 2
 -- popup duration: a whole number >= 0; anything else is refused with a message
 local secs; for _, a in ipairs(VIEW.added) do if a.GetText and a.text == "5" then secs = a end end
 assert(secs, "duration field shows the default 5")
-assert(secs.o.tooltip:find("0 keeps a popup open"), "0 explained in its tooltip")
+local secsIcon; for i, a in ipairs(VIEW.added) do if a == secs then secsIcon = VIEW.added[i + 1] end end
+assert(secs.o.tooltip == nil and secsIcon and secsIcon.sprite and secsIcon.o.inline
+  and secsIcon.o.tooltip:find("0 keeps a popup open") and secsIcon.root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2
+  and secsIcon.o.offsetY == (30 - 17) // 2, "0 explained on an info icon right of the field, not on the field")
 secs.text = "-2"; secs.o.onChange(secs); logic()
 assert(db["persistent-timers-overlay"].popupSeconds ~= -2, "negative refused")
 local errText; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("whole number") then errText = a end end
@@ -1105,14 +1133,14 @@ for _, a in ipairs(VIEW.added) do
   end
 end
 assert(hints == 4 and not columnLabel.o, "four descriptions muted; the column label isn't")
--- what it does: on the game's info icon just after its label's text, and the
--- label; not on the slider (its tooltip would only show between its parts)
+-- what it does: on the game's info icon just after its label's text; not on the
+-- label (the icon has it) or the slider (its tooltip would only show between its parts)
 assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")
 local infoIcon; for _, k in ipairs(VIEW.content.kids) do if k.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 then infoIcon = infoIcon or k end end -- the first: column width's
 assert(infoIcon and infoIcon.width == 17, "info icon, a little smaller than 21 px")
 local function tipOn(target) for _, t in ipairs(TIPS) do if t.target == target and objs[t] then return t end end end
 assert(tipOn(infoIcon) and tipOn(infoIcon).text:find("Column list only"), "its tooltip")
-assert(tipOn(columnLabel) and tipOn(columnLabel).text == tipOn(infoIcon).text and tipOn(columnLabel).parent == VIEW.content, "same on the label")
+assert(tipOn(infoIcon).parent == VIEW.content and not tipOn(columnLabel), "on the icon only, not the label")
 local iconX = infoIcon.x
 assert(iconX and iconX > (columnLabel.x or 0), "after the label's text")
 assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
@@ -1324,15 +1352,16 @@ db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = fals
 dofile("main.lua")
 layerSub({ component = comp() })
 local fitBtn = VIEW:find("Auto-fit width")
-local fitTip; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("overlay is hidden") then fitTip = t end end
+local fitIcon; for i, a in ipairs(VIEW.added) do if a == fitBtn then fitIcon = VIEW.added[i + 1] end end
 assert(fitBtn.disabled and fitBtn.o.tooltip == nil, "hidden: Auto-fit greyed out; its tooltip is on the info icon")
-assert(fitTip and fitTip.target.spriteID and fitTip.target.x == 8 + 120 + 6 and fitTip.target.y == 300 + (26 - 17) // 2,
+assert(fitIcon and fitIcon.sprite and fitIcon.o.inline and fitIcon.o.offsetY == (24 - 17) // 2
+  and fitIcon.o.tooltip:find("overlay is hidden"),
   "the info icon just right of the button, and while greyed out it says why")
 fitBtn.fn(); logic()
 assert(db["persistent-timers-overlay"].width == 300, "hidden: nothing fitted")
 local showBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showBox = a end end
 showBox:click("overlay"); for _ = 1, 30 do logic() end -- shown, then the plugin window's refresh
-assert(not fitBtn.disabled and fitTip.text:find("^Size the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
+assert(not fitBtn.disabled and fitIcon.o.tooltip:find("^Size the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
 PluginShutdown()
 
 -- too many timers for the game window: the overlay is as tall as the window and
@@ -1480,7 +1509,7 @@ assert(longTime.content == "59:59" and longTime.width == 5 * 7 + 8, "under an ho
 assert(longName.width > nameBefore and longName.width == (284 // 2) - (43 // 2) - 10, "the name gets the room: " .. longName.width)
 PluginShutdown()
 
--- "Play alarms at master volume": the master bus (past the game's sound sliders), saved
+-- "Use master volume": the master bus (past the game's sound sliders), saved
 db["persistent-timers"] = {}
 db["persistent-timers-overlay"] = nil
 dofile("main.lua")

@@ -114,6 +114,7 @@ persistent-timers/
     chat_clock.lua     # exact time at login from a chat line (chatAccess)
     dev.lua            # tells a dev plugin from a published one
     textfit.lua        # cut labels to a pixel width with "..."
+    info_icon.lua      # the game's info icon after a control, carrying its tooltip
   spec/*_spec.lua     # offline tests of src/timers.lua and src/clock.lua
   spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI
   types/               # editor-only type stubs (vendored, MIT) + local.d.lua additions
@@ -201,7 +202,7 @@ lua spec/ui_smoke.lua
   "Missing: ..." selected, with a note, until another is picked. The popup is
   silent, unlike Alt1's OS notification: a timer that should make a sound has
   its own alarm. Alarms follow the game's Sound effects and Voice over sliders,
-  or, with "Play alarms at master volume" in the plugin window, play on the
+  or, with "Use master volume" in the plugin window, play on the
   master channel past them (louder than those channels even at 100%). There is
   no volume slider: the client doesn't scale game sounds by volume.
 - **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
@@ -253,8 +254,8 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   during loading screens, the time lost is only corrected by the game clock's next
   minute change, which needs the clock shown; with only chat access, nothing
   corrects it mid-session. Probably seconds at most.
-- **Latest layout tweaks**: the tighter row padding, the "game clock hidden"
-  warning line, and the dropdown's list-style tooltip (`<br>` line breaks).
+- **Latest layout tweaks**: the tighter row padding and the "game clock hidden"
+  warning line.
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.

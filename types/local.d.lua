@@ -33,8 +33,8 @@ function audio.SoundPlaybackParams.new() end
 ---@class prettyui.SimpleViewOptions
 ---@field categoryID? "auto"
 
----@class prettyui.SimpleButton
----@field root ui.Layer Its layer (1.3.0 source): x, y and its size, for placing things beside it.
+---@class prettyui.Sprite
+---@field root ui.Sprite Its sprite (1.3.0 source).
 
 ---@class prettyui.Panel
 ---@field root ui.Layer Outer layer of the docked surface.
