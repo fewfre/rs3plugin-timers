@@ -19,7 +19,12 @@ local function comp(parent)
   function c:SetSize(w,h) self.width, self.height = w, h end
   function c:AlignTo() end
   function c:MoveToFront() FRONT = (FRONT or 0) + 1; self.front = FRONT end
-  function c:Subscribe(hook, idOrFn, fn) self.hooks = self.hooks or {}; self.hooks[hook] = fn or idOrFn end
+  function c:Subscribe(hook, idOrFn, fn) self.hooks = self.hooks or {}; self.hooks[hook] = fn or idOrFn
+    if fn then self.named = self.named or {}; self.named[hook .. ":" .. idOrFn] = fn end end
+  function c:Unsubscribe(hook, id)
+    -- in the client, touching a component of an unloaded interface can crash it
+    assert(not (self.interfaceID and DEAD[self.interfaceID]), "Unsubscribe on a component of an unloaded interface")
+    if self.named and id then self.named[hook .. ":" .. id] = nil end end
   function c:Destroy() if self.dead then return end self.dead=true for _,k in ipairs(self.kids) do k:Destroy() end end
   return c
 end
@@ -45,7 +50,7 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
   return soundNumbers[name] end })
 id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2}, Sound=MOCK_SOUND,
-  Sprite={RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
+  Sprite={RS3_ICON_INFO_21PX_2=503, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
     RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end } },
@@ -147,7 +152,8 @@ local function host(root)
   local h = { root = root, content = comp(root), added = {} }
   h.content.isContent = true -- a PrettyUI content container
   h.content.width = (root.width or 300) - 12
-  function h:AddText(v) local t = comp(self.content); t.content = type(v)=="table" and v.text or v; self.added[#self.added+1]=t; return t end
+  function h:AddText(v) local t = comp(self.content); t.content = type(v)=="table" and v.text or v; t.o = type(v)=="table" and v or nil; self.added[#self.added+1]=t; return t end
+  function h:AddSprite(sprite, o) local sp = { sprite = sprite, o = o or {} }; self.added[#self.added+1]=sp; return sp end
   h.AddTitle = h.AddText
   function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
   function h:AddCheckboxButton(choices, o) local g = { sel = {}, o = o or {}, choices = choices }
@@ -216,7 +222,7 @@ end
 prettyui = {
   NewComponent = function(kind, parent) return kind.new(parent) end,
   Text = { new = function(p, o) local t = comp(p); t.content = o.text; return t end },
-  Tooltip = { attach = function(_, _, v) local t = track({ text = v }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
+  Tooltip = { attach = function(target, parent, v) local t = track({ text = v, target = target, parent = parent }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
     -- tooltip contexts by collection (PrettyUI registers one for each panel's content)
     registerContext = function(c, parent, position) CONTEXTS[c] = { parent = parent, position = position } end,
     unregisterContext = function(c) CONTEXTS[c] = nil end },
@@ -564,8 +570,8 @@ assert(t1.paused == true, "pause kept across edit")
 PANEL.opts.onPositionChange(PANEL, 610, 220, false); logic()
 assert(db["persistent-timers-overlay"].x == 610)
 
--- the overlay follows the game's interface lock (no Alt-drag, no resize while locked)
-assert(PANEL.opts.respectInterfaceLock == true)
+-- Alt-drag ignores the game's interface lock; resizing follows it (below)
+assert(PANEL.opts.respectInterfaceLock == false)
 
 -- hide via HIDE, then show again from the ribbon window
 btn("HIDE").action(); logic()
@@ -702,7 +708,8 @@ logic()
 
 -- the plugin window closed by the client: refresh leaves its dead parts alone
 local summaryText = VIEW.added[2]
-summaryText.interfaceID = 77; DEAD[77] = true
+summaryText.interfaceID = 77
+DEAD[77] = true
 summaryText.content = "untouched"
 ticks(25)
 assert(summaryText.content == "untouched", "no writes to a closed plugin window")
@@ -966,8 +973,17 @@ local columnSlider; for _, a in ipairs(VIEW.added) do if a.o and a.o.min == 200 
 local columnLabel; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("^Column width") then columnLabel = a end end
 assert(columnSlider and columnSlider:GetValue() == 820 and columnSlider.o.max == 820 and columnSlider.o.step == 20,
   "column width slider, at one column")
-assert(columnLabel.content == "Column width: Full (one column)" and columnSlider.disabled == false, "labelled; enabled for the column list")
-assert(columnSlider.o.tooltip:find("Column list only"), "its tooltip says what it's for")
+assert(columnLabel.content == "Column width: Full" and columnSlider.disabled == false, "labelled; enabled for the column list")
+-- what it does: on the game's info icon just after its label's text, and the
+-- label; not on the slider (its tooltip would only show between its parts)
+assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")
+local infoIcon; for _, k in ipairs(VIEW.content.kids) do if k.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 then infoIcon = k end end
+assert(infoIcon and infoIcon.width == 17, "info icon, a little smaller than 21 px")
+local function tipOn(target) for _, t in ipairs(TIPS) do if t.target == target and objs[t] then return t end end end
+assert(tipOn(infoIcon) and tipOn(infoIcon).text:find("Column list only"), "its tooltip")
+assert(tipOn(columnLabel) and tipOn(columnLabel).text == tipOn(infoIcon).text and tipOn(columnLabel).parent == VIEW.content, "same on the label")
+local iconX = infoIcon.x
+assert(iconX and iconX > (columnLabel.x or 0), "after the label's text")
 assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
 -- the header's layout icon: a menu of the four layouts, the current one greyed out
 local layoutIcon = btn("LIST_LAYOUT")
@@ -999,7 +1015,8 @@ end
 local c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[1].width == 284, "one full-width column")
 columnSlider:SetValue(240); logic()
-assert(columnLabel.content == "Column width: about 240 px", "label follows: " .. columnLabel.content)
+assert(columnLabel.content == "Column width: 240 px", "label follows: " .. columnLabel.content)
+assert(infoIcon.x > iconX, "the icon follows the shorter text")
 c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[5].y == 26 + 4 * 32, "one column while narrow")
 assert(db["persistent-timers-overlay"].columnWidth == 0, "not saved mid-slide")
@@ -1032,7 +1049,7 @@ PANEL.dockResize.dragState = nil; ticks(27)
 assert(PANEL == beforeMulti and PANEL.height == fitted, "and back")
 columnSlider:SetValue(820); logic()
 c = cells()
-assert(c[5].x == 4 and c[1].width == 484 and columnLabel.content == "Column width: Full (one column)", "one column again")
+assert(c[5].x == 4 and c[1].width == 484 and columnLabel.content == "Column width: Full", "one column again")
 ticks(25)
 assert(db["persistent-timers-overlay"].columnWidth == 0, "one column saved as 0")
 PANEL:SetSize(300, PANEL.opts.height); ticks(27) -- back to 300 for the rest
@@ -1128,6 +1145,61 @@ wide = multiCells(3, 400, 200)
 assert(wide[1].width == 384 and wide[3].x == 4, "two of 190 would be too narrow: one column: " .. wide[1].width)
 wide = multiCells(3, 420, 200)
 assert(wide[1].width == 200 and wide[3].x == 4 + 204, "two of 200 fit: " .. wide[1].width)
+
+-- Auto-fit width (plugin window): every timer on one line, or as evenly as possible
+-- over the fewest lines that fit the 1600-wide screen
+local function autoFit(n, layout, every, name)
+  local list = {}
+  for i = 1, n do list[i] = { name = name or ("m" .. i), length = 3600, remaining = 600 } end
+  db["persistent-timers"] = list
+  db["persistent-timers-overlay"] = { x = 1000, y = 120, width = 300, visible = true, layout = layout,
+    columnWidth = every or 0 }
+  dofile("main.lua")
+  layerSub({ component = comp() })
+  VIEW:find("Auto-fit width").fn(); logic()
+  local saved, out = db["persistent-timers-overlay"], cells()
+  assert(PANEL.opts.width == saved.width, "rebuilt at the fitted width")
+  PluginShutdown()
+  return saved.width, saved.x, out
+end
+local fw, fx, fc = autoFit(5, "row")
+assert(fw == 5 * 140 - 4 + 16 and fc[5].y == fc[1].y, "row: five cards on one line: " .. fw)
+assert(fx == 1600 - fw, "moved left to stay on screen: " .. fx)
+fw, fx, fc = autoFit(5, "compact")
+assert(fw == 5 * 92 - 4 + 16 and fc[5].y == fc[1].y and fx == 1000, "compact: one line: " .. fw)
+fw, _, fc = autoFit(5, "list", 240)
+assert(fw == 5 * 244 - 4 + 16 and fc[1].width == 240 and fc[5].y == fc[1].y, "column list: a 240 column each: " .. fw)
+fw, fx, fc = autoFit(5, "list", 400)
+-- filled downwards: 1-2, 3-4, 5
+assert(fw == 3 * 404 - 4 + 16 and fc[1].width == 400 and fc[2].y > fc[1].y and fc[3].y == fc[1].y
+  and fc[5].x == 4 + 2 * 404 and fx == 1600 - fw, "too wide for one line: three columns of 400 over two lines: " .. fw)
+fw, _, fc = autoFit(15, "row")
+assert(fw == 8 * 140 - 4 + 16 and fc[8].y == fc[1].y and fc[9].y > fc[1].y, "15 cards: 8 and 7: " .. fw)
+local longName = "A rather long timer name"
+fw, _, fc = autoFit(2, "list", nil, longName)
+local shown; for _, k in ipairs(fc[1].kids) do if k.content == longName then shown = k end end
+assert(fw > 300 and fc[1].width == fw - 16 and shown, "one column: the longest name in full: " .. fw)
+-- lines that scroll: the scrollbar counts when choosing the lines. On a 1560-wide
+-- screen eleven cards fit one line (1552), but not with the scrollbar (1570): two
+-- lines, 6 and 5
+local layerW, layerH = LAYER.width, LAYER.height
+LAYER.width, LAYER.height = 1560, 60
+fw, _, fc = autoFit(11, "row")
+LAYER.width, LAYER.height = layerW, layerH
+assert(fw == 6 * 140 - 4 + 16 + 18 and fc[6].y == fc[1].y and fc[7].y > fc[1].y, "scrollbar included: 6 and 5: " .. fw)
+-- greyed out while the overlay is hidden (it measures the overlay as built)
+db["persistent-timers"] = { { name = "h", length = 3600, remaining = 600 } }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = false, layout = "row" }
+dofile("main.lua")
+layerSub({ component = comp() })
+local fitBtn = VIEW:find("Auto-fit width")
+assert(fitBtn.disabled and fitBtn.o.tooltip:find("^Size the overlay's width"), "hidden: Auto-fit greyed out, same tooltip")
+fitBtn.fn(); logic()
+assert(db["persistent-timers-overlay"].width == 300, "hidden: nothing fitted")
+local showBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showBox = a end end
+showBox:click("overlay"); for _ = 1, 30 do logic() end -- shown, then the plugin window's refresh
+assert(not fitBtn.disabled and fitBtn.o.tooltip:find("^Size the overlay's width"), "shown: Auto-fit enabled again")
+PluginShutdown()
 
 -- too many timers for the game window: the overlay is as tall as the window and
 -- scrolls, and nothing goes under the scrollbar (18)
@@ -1358,12 +1430,14 @@ assert(d.x == 300 + 4, "drag layer follows the panel: " .. d.x)
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 ticks(25)
 assert(not dragLayer() and d.dead, "locked: no drag layer")
+assert(not PANEL.opts.resizable and PANEL.opts.respectInterfaceLock == false, "locked: no resizing, but Alt-drag")
 local before = PANEL.root.x
 d.hooks[ui.Hook.ONCLICK](d, 5, 5); MOUSE.x = MOUSE.x + 50; d.hooks[ui.Hook.ONHOLD](d, 0, 0)
 assert(PANEL.root.x == before, "and nothing moves")
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
 ticks(25)
 assert(dragLayer(), "unlocked again")
+assert(PANEL.opts.resizable, "unlocked: resizable again")
 -- the header's menu drops from the icon; a row's menu from its button, under the header
 btn("MENU").action(); logic()
 assert(MENU.opts.y == PANEL.root.y + 4 + 26 + 4 + 20 + 2, "row menu under the header: " .. MENU.opts.y)

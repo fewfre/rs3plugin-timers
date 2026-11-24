@@ -8,12 +8,13 @@
 
 local Overlay = require("src/overlay") -- for the layout choices and their tooltip
 local store = require("src/store") -- for the opacity slider's step
+local textfit = require("src/textfit") -- to size the column width label
 
 local M = {}
 
 -- app fields used:
 --   timers, Timers, overlaySettings
---   actions: openEditor(nil), setOverlayVisible(bool), resetOverlayPosition(),
+--   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
 --            setMasterAlarms(bool), ...
 function M.create(app)
 	local Timers = app.Timers
@@ -29,6 +30,10 @@ function M.create(app)
 	local columnText ---@type ui.Text?
 	local columnSlider ---@type prettyui.Slider?
 	local columnDisabled -- whether columnSlider was last disabled (it only applies to the column list)
+	local fitButton ---@type prettyui.SimpleButton?
+	local fitDisabled -- whether fitButton was last disabled (it needs the overlay shown)
+	local columnIcon ---@type ui.Sprite? the info icon after columnText's text (goes with the view)
+	local columnTips = {} ---@type prettyui.Tooltip[] on columnText and columnIcon; destroyed with the window
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
 	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
@@ -46,7 +51,8 @@ function M.create(app)
 	end
 	local function columnLabel()
 		local w = tonumber(app.overlaySettings.columnWidth) or 0
-		return "Column width: " .. (w > 0 and "about " .. tostring(w) .. " px" or "Full (one column)")
+		-- Kept short: the plugin window is narrow, and the info icon goes after it.
+		return "Column width: " .. (w > 0 and tostring(w) .. " px" or "Full")
 	end
 	-- Greyed out unless the column list is the layout.
 	local function syncColumnSlider()
@@ -54,6 +60,20 @@ function M.create(app)
 		if columnSlider and columnDisabled ~= disabled then
 			columnSlider:SetDisabled(disabled)
 			columnDisabled = disabled
+		end
+	end
+
+	local FIT_TIP = "Size the overlay's width to its timers: Row and Row (compact) fit every"
+		.. " card on one line, Column list one column per timer at its column width, or,"
+		.. " as one column, the longest name in full. If that's wider than the screen,"
+		.. " the timers are split evenly over the fewest lines that fit."
+	-- Greyed out while the overlay isn't shown (it measures the overlay as built).
+	-- A disabled button shows no tooltip, so there's no "why" to give.
+	local function syncFitButton()
+		local disabled = not app.overlayShown()
+		if fitButton and fitDisabled ~= disabled then
+			fitButton:SetDisabled(disabled)
+			fitDisabled = disabled
 		end
 	end
 
@@ -70,12 +90,39 @@ function M.create(app)
 		return string.format("%d timer%s: %d running, %d finished.", n, n == 1 and "" or "s", running, done)
 	end
 
+	-- The label's and the icon's tooltips. Tooltip:Destroy only touches its target
+	-- while its window is loaded, so it's safe after the client has closed the
+	-- window too.
+	local function dropColumnTips()
+		for _, tip in ipairs(columnTips) do
+			tip:Destroy()
+		end
+		columnTips = {}
+		columnIcon = nil
+	end
+
+	-- The info icon sits just after the column width label's text, which changes
+	-- as the slider moves: placed by hand (not by PrettyUI's flow, which places an
+	-- inline control once, after the text as it was then).
+	local ICON_SIZE = 17 -- the game's 21 px info icon, a little smaller
+	local function placeColumnIcon()
+		if not (columnIcon and columnText) then
+			return
+		end
+		local text = columnText.content or ""
+		local w = textfit.width(text) or #text * 7
+		columnIcon:SetPos(math.floor((columnText.x or 0) + w + 6),
+			math.floor((columnText.y or 0) + ((columnText.height or 24) - ICON_SIZE) / 2))
+	end
+
 	local function destroy()
+		dropColumnTips()
 		if view then
 			view:Destroy()
 		end
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
+		fitButton, fitDisabled = nil, nil
 	end
 
 	-- Event.ContentLayerReady handler.
@@ -148,19 +195,32 @@ function M.create(app)
 		})
 		-- The column list's column width: as many columns as keep each near it.
 		-- Applied as the slider moves (the overlay rebuilds), saved once it stops.
+		local columnHelp = "Column list only. The overlay splits its timers into the number of columns"
+			.. " that keeps each closest to this width (not under " .. store.COLUMN_MIN .. "), sharing"
+			.. " the width evenly, so they come out near it rather than exactly at it. Slide to"
+			.. " the end (Full) for one column."
+		-- The label, with the game's info icon just after its text: hover either for
+		-- what the slider does. Not on the slider itself: its tooltip only shows in
+		-- the gaps between its parts, which take the hover themselves.
 		columnText = v:AddText(columnLabel())
+		columnIcon = prettyui.NewComponent(ui.Sprite, v.content)
+		columnIcon.spriteID = id.Sprite.RS3_ICON_INFO_21PX_2
+		columnIcon:SetSize(ICON_SIZE, ICON_SIZE)
+		placeColumnIcon()
+		columnTips = {
+			prettyui.Tooltip.attach(columnText, v.content, columnHelp),
+			prettyui.Tooltip.attach(columnIcon, v.content, columnHelp),
+		}
 		columnSlider = v:AddSlider({
 			min = store.COLUMN_MIN,
 			max = store.COLUMN_ONE_STOP,
 			step = store.COLUMN_STEP,
 			value = columnStop(),
-			tooltip = "Column list only. The overlay splits its timers into the number of columns"
-				.. " that keeps each closest to this width (not under " .. store.COLUMN_MIN .. "), sharing"
-				.. " the width evenly. Slide to the end for one column.",
 			onChange = app.defer(function(_, value)
 				actions.setOverlayColumnWidth(value)
 				if columnText then
 					columnText.content = columnLabel()
+					placeColumnIcon()
 				end
 			end),
 		})
@@ -179,7 +239,12 @@ function M.create(app)
 				end
 			end),
 		})
-		v:AddText("Unlock the game's interface to move and resize the overlay.")
+		v:AddText("Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.")
+		fitButton = v:AddSimpleButton("Auto-fit width", app.defer(function()
+			actions.fitOverlayWidth()
+		end), { tooltip = FIT_TIP })
+		fitDisabled = false
+		syncFitButton()
 		v:AddSimpleButton("Reset position and size", app.defer(function()
 			actions.resetOverlayPosition()
 		end))
@@ -192,7 +257,7 @@ function M.create(app)
 				actions.setMasterAlarms(selected)
 			end),
 		})
-		v:AddText("When enabled alarms then ignore the game's Sound Effects and Voice Over sliders, and may play"
+		v:AddText("When enabled, alarms ignore the game's Sound Effects and Voice Over sliders, and may play"
 			.. " louder than those channels do, even when they are at 100%.")
 
 		v:AddTitle("Popup alerts")
@@ -244,10 +309,13 @@ function M.create(app)
 			return
 		end
 		if not loaded() then
-			-- The window was closed: forget it (nothing left to destroy). The next
-			-- ContentLayerReady mounts a fresh one.
+			-- The window was closed: forget it (nothing left to destroy but the
+			-- label's and the icon's tooltips). The next ContentLayerReady mounts a
+			-- fresh one.
+			dropColumnTips()
 			view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 			opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
+			fitButton, fitDisabled = nil, nil
 			return
 		end
 		if summary then
@@ -281,7 +349,9 @@ function M.create(app)
 			columnSlider:SetValue(columnStop(), false) -- no onChange
 			columnText.content = columnLabel()
 		end
+		placeColumnIcon() -- also follows the label should the view's flow move it
 		syncColumnSlider()
+		syncFitButton()
 	end
 
 	return { mount = mount, refresh = refresh, destroy = destroy }

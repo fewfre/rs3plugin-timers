@@ -20,7 +20,8 @@ it first.
   timer). A click elsewhere on the overlay closes it. Like the game's own
   interfaces, it follows the game's interface lock: while unlocked, drag its
   header to move it, and drag its left or right edge to make it wider or
-  narrower; while locked, it stays put. With
+  narrower; while locked, it can't be resized or dragged by its header.
+  Alt-drag (PrettyUI's) moves it either way. With
   the header hidden, unlocking shows a thin brown bar inside its top edge, with
   a border under it, as the game's own interfaces do, to drag it by; the
   game's little X over its top-right corner hides the overlay, like the header's hide
@@ -37,7 +38,7 @@ it first.
   (the rows above; with a column width set in the plugin window, the overlay
   splits them into as many side-by-side columns as keep each closest to it,
   none under 200 px, sharing the width evenly, filled down each column and only
-  as many as the timers need; "Full (one column)", the default, keeps one column), **Row** (cards side by side, name over countdown, with the
+  as many as the timers need; "Full", the default, keeps one column; the width is a target, so columns come out near it rather than exactly at it), **Row** (cards side by side, name over countdown, with the
   pause / restart button beside the name and the menu button below it; they wrap onto new lines,
   so the overlay's width sets how many fit per line), and **Row (compact)** (small
   pills with just the name over the progress fill; hover one for the time left,
@@ -60,7 +61,9 @@ it first.
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
   or its header, set its height by hand, pick its layout and the column list's column width, set its background
-  opacity (60% by default), reset its position and size, and under "Popup alerts" set how
+  opacity (60% by default), fit its width to the timers ("Auto-fit width": every card
+  or column on one line, split evenly over the fewest lines that fit the screen if
+  not; as one column, the longest name in full; with the overlay shown), reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, on shutdown,
   and every 30 s while one is running, with the time of the save. Timers keep

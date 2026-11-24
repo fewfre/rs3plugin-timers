@@ -663,7 +663,7 @@ function M.create(app)
 		-- Above the title: left-aligned with it, just above the panel's top edge.
 		-- Seen while the interface is locked (unlocked, the drag layer covers the title).
 		tooltips[#tooltips + 1] = prettyui.Tooltip.attach(title, content, {
-			text = "Unlock the game's interface to move and resize the overlay.",
+			text = "Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.",
 			placement = "above",
 		})
 		header.title = title
@@ -1060,14 +1060,15 @@ function M.create(app)
 			-- By hand, PrettyUI shows the scrollbar as the height needs it.
 			scrollable = scrolls or builtManual,
 			contentHeight = contentH,
-			-- Width only, unless the height is set by hand.
-			resizable = true,
+			-- Width only, unless the height is set by hand; not while the game's
+			-- interface is locked (rebuilt when the lock changes).
+			resizable = not builtLocked,
 			minWidth = MIN_WIDTH,
 			minHeight = builtManual and minH or height,
 			maxHeight = builtManual and maxH or height,
-			-- PrettyUI's default, said outright: locked like the game's interfaces (no
-			-- Alt-drag, no resizing while the interface is locked).
-			respectInterfaceLock = true,
+			-- Alt-drag moves it even while the game's interface is locked. PrettyUI's
+			-- lock would also stop resizing, which `resizable` above sees to instead.
+			respectInterfaceLock = false,
 			onPositionChange = function(_, x, y)
 				settings.x, settings.y = x, y
 				-- Deferred: PersistentDB fails in PrettyUI's context. The menu would be
@@ -1159,6 +1160,64 @@ function M.create(app)
 		-- (only its inner content owners do).
 		refresh()
 		dropOld() -- now that the new panel holds PrettyUI's subscriptions
+	end
+
+	-- The width that shows the timers without wrapping, for the plugin window's
+	-- "Auto-fit width": row and compact, every card on one line; a column list with a
+	-- column width, one column per timer at that width; with one column, the longest
+	-- name in full beside its countdown (centred) and the buttons. Too wide for the
+	-- game window (the layer): the fewest lines that fit, split as evenly as possible.
+	-- Frame included, and the scrollbar if the lines are taller than the overlay can
+	-- be. Measured against the overlay as built (its header, the warning line): nil
+	-- while it isn't (hidden), as without a layer.
+	local function fitWidth()
+		local layer = app.layer()
+		if not layer or not panel then
+			return nil
+		end
+		local settings = app.overlaySettings
+		local name = layoutOf(settings)
+		local spec = LAYOUTS[name]
+		local count = #app.timers
+		local columnW = columnEvery(settings)
+		local frame = 2 * PANEL_BORDER + 2 * PAD
+		local cellW, per = spec.w or columnW, count
+		if not cellW then
+			-- One column: the countdown sits in the middle, so each half needs the
+			-- name (or the buttons) and half the widest countdown the timer shows.
+			local buttons = 2 * BTN + BTN_GAP + 4 + 6
+			local half = buttons
+			for _, t in ipairs(app.timers) do
+				local display = Timers.displayName(t)
+				local nameW = textfit.width(display) or #display * 8
+				local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"),
+					timeWidth(Timers.countdownLabel(t.length or 0)), timeWidth(Timers.countdownLabel(t.remaining or 0)))
+				half = math.max(half, math.max(nameW + 10, buttons) + timeW / 2)
+			end
+			cellW, per = 2 * math.ceil(half), 1
+		end
+		local function widthFor(n)
+			return math.max(1, n) * (cellW + CELL_GAP) - CELL_GAP + frame
+		end
+		-- With `n` cells per line: plus the scrollbar (it comes off the cells' width)
+		-- when the lines don't fit the overlay's height.
+		local tallest = builtManual and panel and panel.height or layer.height
+		local function fittedWidth(n)
+			local width = widthFor(n)
+			local _, _, allLines = fit(name, width, count, nil, nil, columnW)
+			if builtExtra + linesHeight(name, allLines) > tallest - band - 2 * PANEL_BORDER then
+				width = width + SCROLLBAR
+			end
+			return width
+		end
+		-- The fewest lines that fit the screen, scrollbar included.
+		local lines, width = 1, fittedWidth(per)
+		while per > 1 and width > layer.width do
+			lines = lines + 1
+			per = math.ceil(count / lines)
+			width = fittedWidth(per)
+		end
+		return clampWidth(width, layer.width)
 	end
 
 	-- While the width is dragged, with the height not set by hand: the height follows
@@ -1356,7 +1415,7 @@ function M.create(app)
 			end
 			if panel and refreshDue and interfaceLocked() ~= builtLocked then
 				-- The interface was locked or unlocked: rebuild to add or drop the drag
-				-- layer (and, with the header hidden, the title bar).
+				-- layer and the resize edges (and, with the header hidden, the title bar).
 				dirty = true
 			end
 			if panel and refreshDue then
@@ -1411,6 +1470,7 @@ function M.create(app)
 			end
 		end,
 		destroy = destroyPanel,
+		fitWidth = fitWidth,
 		isBuilt = function()
 			return panel ~= nil
 		end,

@@ -123,6 +123,12 @@ end
 local chatClock -- forward: made once countDown exists (below)
 local overlay = Overlay.create(app)
 local editor = Editor.create(app)
+-- Whether the overlay is on screen (built): the plugin window's "Auto-fit width"
+-- measures it as built, so it waits until it is.
+function app.overlayShown()
+	return overlay.isBuilt()
+end
+
 local ribbon = Ribbon.create(app)
 local popup = Popup.create(app)
 local confirmDialog ---@type prettyui.Dialog?
@@ -330,6 +336,24 @@ function actions.setOverlayLayout(layout)
 	actions.saveOverlay()
 	overlay.invalidate() -- rebuilt with the new layout (its header icon and menu too)
 	ribbon.refresh() -- the plugin window's dropdown, when picked from the overlay
+end
+
+-- Size the overlay's width to its timers (the plugin window's "Auto-fit width"),
+-- moved left if it would run off the screen.
+function actions.fitOverlayWidth()
+	local width = overlay.fitWidth()
+	if not width then
+		return
+	end
+	local settings = app.overlaySettings
+	settings.width = width
+	local layer = app.layer()
+	local x = tonumber(settings.x)
+	if layer and x and x + width > layer.width then
+		settings.x = math.max(0, math.floor(layer.width - width))
+	end
+	actions.saveOverlay()
+	overlay.invalidate()
 end
 
 function actions.resetOverlayPosition()
