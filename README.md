@@ -177,7 +177,8 @@ lua spec/ui_smoke.lua
 ## What was dropped / changed from Alt1
 
 - **Dropped (no RS3 equivalent):** OS title-bar text and cursor tooltip.
-  The OS notification is now PrettyUI's in-game achievement popup.
+  The OS notification is now an in-game popup (a movable PrettyUI window) listing
+  the timers that finished.
 - **Changed:** Alt1 reordered timers by dragging; here, use the arrows in a
   timer's action menu.
 - **Changed:** Alt1's grid/list toggle became three overlay layouts: column list
@@ -197,6 +198,13 @@ lua spec/ui_smoke.lua
   or, with "Play alarms at master volume" in the plugin window, play on the
   master channel past them (louder than those channels even at 100%). There is
   no volume slider: the client doesn't scale game sounds by volume.
+- **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
+  sandbox has no `os` library, so we store `remaining` and decrement it per logic
+  tick, plus the wall-clock time of each save. At login the exact time comes from
+  a chat line's timestamp (with `chatAccess`); otherwise from the game's
+  `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes, only while the game
+  clock is shown), with `src/clock.lua` pinning the seconds at the next minute
+  change. Either way catch-up errs towards finishing late, never early.
 
 ## Game sound IDs
 
@@ -226,19 +234,12 @@ The names are in the client's local cache:
 Jagex's data, so keep the CSV out of the repo. `src/sound_list.lua` lists game sounds
 by **name** and looks the number up in `id.Sound` when playing, so renumbering in
 a game update can't make it play the wrong sound; a name the client doesn't know
-plays nothing. Use the list to find names (voice lines are named after what is
+plays the fallback sound instead (see Audio above). Use the list to find names (voice lines are named after what is
 said).
-- **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
-  sandbox has no `os` library, so we store `remaining` and decrement it per logic
-  tick, plus the wall-clock time of each save. At login the exact time comes from
-  a chat line's timestamp (with `chatAccess`); otherwise from the game's
-  `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes, only while the game
-  clock is shown), with `src/clock.lua` pinning the seconds at the next minute
-  change. Either way catch-up errs towards finishing late, never early.
 
 ## Known unverified seams (needs the client to confirm)
 Seen working in the beta client: the overlay (rows, buttons, action menu, Alt-drag,
-resizing, tooltips), the four layouts, the add/edit window, the game-sound alarms
+resizing, tooltips), the three layouts, the add/edit window, the game-sound alarms
 (looked up by name) and the missing-sound fallback, finish popups, catch-up
 for time logged out from the game clock (with the clock shown) and from chat
 timestamps (also with chat timestamps hidden). Not yet confirmed:

@@ -86,9 +86,11 @@ function M.create(app)
 			destroyOnClose = true,
 			onClose = function()
 				-- The close button (or Close()) destroys the window itself.
+				-- Runs as PrettyUI: clear our state here, and stop the preview (a
+				-- client call) from our own next tick.
 				window = nil
 				editing = nil
-				sound.stopPreview() -- only upvalues and a method call, safe as PrettyUI
+				app.defer(sound.stopPreview)()
 			end,
 		})
 		window = w
@@ -231,8 +233,7 @@ function M.create(app)
 		-- and hidden from PrettyUI's _Open/_Close, which run as PrettyUI (upvalues and
 		-- method calls only).
 		if type(list) == "table" and list.root and comboInternals._Open and comboInternals._Close then
-			local catcher = prettyui.NewComponent and prettyui.NewComponent(ui.Layer, w.root)
-				or ui.Layer.new(w.root)
+			local catcher = prettyui.NewComponent(ui.Layer, w.root)
 			catcher:SetPos(0, 0)
 			catcher:SetSize(0, 0, 1.0, 1.0) -- all of the window
 			catcher.clickthrough = false

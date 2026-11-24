@@ -134,16 +134,25 @@ M.masterBus = false
 
 -- Play a sound by number (nil: nothing). By default game sounds play with no
 -- parameters, as proven in the client with ARCH_INFO_POPUP, at the game's own level.
+-- Returns the playing instance, or nil. A sound that fails to play gives nil rather
+-- than an error: a finish goes on to its popup and save without it.
 function M.playID(soundID)
 	if not soundID then
 		return nil
 	end
-	if M.masterBus then
-		local params = audio.SoundPlaybackParams.new()
-		params.audioBus = audio.AudioBus.MASTER
-		return audio.Play(soundID, params)
+	local ok, instance = pcall(function()
+		if M.masterBus then
+			local params = audio.SoundPlaybackParams.new()
+			params.audioBus = audio.AudioBus.MASTER
+			return audio.Play(soundID, params)
+		end
+		return audio.Play(soundID)
+	end)
+	if not ok then
+		dev.log("sound " .. tostring(soundID) .. " didn't play: " .. tostring(instance))
+		return nil
 	end
-	return audio.Play(soundID)
+	return instance
 end
 
 -- Play a sound by key: nothing for None, the fallback for a missing key.
@@ -155,9 +164,13 @@ local previewing ---@type audio.SoundInstance? the editor's current preview
 
 -- Stop the editor's preview, if one is playing.
 function M.stopPreview()
-	if previewing then
-		pcall(previewing.Stop, previewing) -- a finished instance may be expired
-		previewing = nil
+	local instance = previewing
+	previewing = nil
+	if instance then
+		-- A finished instance may be expired: even looking up its Stop can fail.
+		pcall(function()
+			instance:Stop()
+		end)
 	end
 end
 

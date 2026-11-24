@@ -29,14 +29,12 @@ function audio.SoundPlaybackParams.new() end
 ---@class prettyui.WindowOptions
 ---@field categoryID? "auto"
 ---@field onPositionChange? fun(window: prettyui.Window, x: number, y: number)
----@field hideCloseButton? boolean
 
 ---@class prettyui.SimpleViewOptions
 ---@field categoryID? "auto"
 
 ---@class prettyui.Panel
 ---@field root ui.Layer Outer layer of the docked surface.
----@field contentWidth number Width inside the frame (1.3.0 source).
 ---@field width number Current width, frame included (1.3.0 source; updated by SetSize).
 ---@field height? number Current height, frame included (1.3.0 source; updated by SetSize).
 ---@field dock? prettyui.PanelSurface Internal (1.3.0 source): the docked surface.
@@ -89,7 +87,6 @@ function TooltipModule.unregisterContext(collection) end
 --- Internal (1.3.0 src/core/resize.lua): a panel's resize handles and their refresh.
 ---@class prettyui.ResizeController
 ---@field handles table<string, ui.Layer> By edge: n, s, e, w, and nw_v / nw_h / ... for corner arms.
----@field root ui.Layer The resized component.
 ---@field dragState? { edge: string, captureExpanded: boolean }
 ---@field _Refresh fun(self: prettyui.ResizeController, raise: boolean) Places the handles; per tick and after changes.
 ---@field Refresh fun(self: prettyui.ResizeController)

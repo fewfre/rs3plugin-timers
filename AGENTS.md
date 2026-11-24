@@ -13,7 +13,12 @@
   aim for no problems.
 - `gh` is not installed; use `curl` against api.github.com for GitHub lookups.
 - `C:\ProgramData\Jagex\RuneScape-BETA\dev_plugins\persistent-timers` is a junction to this
-  repo: edits are live after `prl`. Never delete it recursively.
+  repo: edits are live after `prl`. Never delete it recursively. Logging out to the lobby
+  stops it, calling `PluginShutdown()` (which runs to the end, so the save completes): after
+  logging back in it's disabled, and comes back only when re-enabled in the Plugin Hub (or
+  with `prl`), freshly loaded (seen in the client, Nov 2026). A dev plugin logs its load and
+  shutdown to the developer console (src/dev.lua's `dev.log`; the client prefixes each
+  line with the plugin's name).
 - The beta client's PersistentDB is SQLite: `C:\ProgramData\Jagex\RuneScape-BETA\plugins\PluginData.db`,
   table `DataStore (PluginID, Key, Type, Value)`. Open it read-only (`?mode=ro`) to see what the
   plugin stored.
@@ -24,8 +29,10 @@
   sound names and numbers are in the client's cache instead: README "Game sound IDs", and
   `tools/sound_names.py` to list them (keep the CSV out of the repo). Seen with a dev probe
   that walked `id` in batches, saving checkpoints (they reached PluginData.db). Both dump attempts were followed by a
-  client crash, the second after the probe had finished; both had called `log(...)`, so `log`
-  is the main suspect (unconfirmed). Avoid `log` until that's ruled out.
+  client crash, the second after the probe had finished; the cause is unknown. It wasn't
+  `log(...)`, which both probes had called: `log` writes to the developer console without a
+  crash for one line, 100 lines in one tick, one 10,000-character line and 1,000 lines over
+  10 s (checked with a dev probe in the client, Nov 2026).
 - Beta client: no download. `launch-beta.cmd` starts the Jagex Launcher with
   `--config="jagex:launch=runescape,args=[configURI=rs-launch://www.runescape.com/jav_config_beta.ws]"`
   (literal brackets; `%5B`/`%5D` are not decoded and silently launch live). Launcher log:
@@ -88,7 +95,10 @@
   strings.
 - While the game's developer console is open, no hover cursor changes anywhere (resize
   edges, buttons): close it before checking a cursor (seen in the client, Nov 2026).
-- `Event.Logic` runs at 50 Hz. Subscribing the same name twice keeps the *first* callback.
+- `Event.Logic` runs at 50 Hz and keeps real time: exactly 3,000 ticks per game-clock minute
+  through loading screens, lag, high graphics settings and the game minimised (counted with
+  temporary dev logging, Nov 2026); `Event.Draw`'s `timeDeltaSecs` summed to the same 60 s.
+  Subscribing the same name twice keeps the *first* callback.
 - `rgba` is `0xRRGGBBAA`. Game fonts lack most non-ASCII glyphs; keep UI strings ASCII.
 - Alarms are game sounds only: `audio.Play(id.Sound[name])`, no params (proven with
   ARCH_INFO_POPUP). No bundled sound files (custom resources get extra review in moderation).

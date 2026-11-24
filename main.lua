@@ -39,6 +39,7 @@ local Editor = require("src/editor")
 local Ribbon = require("src/ribbon")
 local Popup = require("src/popup")
 local ChatClock = require("src/chat_clock")
+local dev = require("src/dev")
 
 local LOGIC_SUB = "persistenttimers"
 local LAYER_SUB = "persistenttimers"
@@ -50,6 +51,7 @@ local FAST_CLOCK_TICKS = LOGIC_HZ -- read the clock every tick for this long, un
 -- The game clock changes every minute while it is shown; this long without a change
 -- means it is hidden (its variable only updates then), so time away can't be counted.
 local CLOCK_STALE_TICKS = 75 * LOGIC_HZ
+local tickCount = 0 -- Event.Logic ticks since load
 
 ---@class Timer
 ---@field name string "" shows the duration instead (Timers.displayName)
@@ -303,10 +305,7 @@ end
 function actions.resetPopupPosition()
 	app.overlaySettings.popupX, app.overlaySettings.popupY = nil, nil
 	actions.saveOverlay()
-	if popup.isShown() then
-		popup.destroy()
-		actions.showTestPopup()
-	end
+	popup.rebuild() -- a popup that's up moves there, keeping its names
 end
 
 -- The overlay's height set by hand (its top and bottom edges), or fitted to its timers.
@@ -403,10 +402,23 @@ end
 -- built. Unsubscribes directly (not via pcall: that aborted the client on
 -- self-reload, per UberMouse/rsplugins docs/api-concepts.md), saves, and
 -- destroys everything this plugin created.
+-- The client calls it on `prl` and when logging out, and it runs to the end (seen
+-- in the client with the start and end lines dev plugins log, src/dev.lua).
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
-	chatClock.shutdown()
+	-- After the unsubscribes, and written so it can't fail: nothing may stop them.
+	local running = 0
+	for _, t in ipairs(timers) do
+		if (tonumber(t.remaining) or 0) > 0 and t.paused ~= true then -- as Timers.isPaused
+			running = running + 1
+		end
+	end
+	dev.log(string.format("shutdown: start, %d timers (%d running), %.1f s since load", #timers, running,
+		tickCount / LOGIC_HZ))
+	if chatClock then -- nil if the load stopped with an error before it was made
+		chatClock.shutdown()
+	end
 	persist()
 	actions.saveOverlay()
 	if confirmDialog then
@@ -417,6 +429,7 @@ function PluginShutdown()
 	ribbon.destroy()
 	overlay.destroy()
 	popup.destroy()
+	dev.log("shutdown: done (timers and the time saved)")
 end
 
 Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
@@ -489,7 +502,6 @@ local function requestChatTime()
 	end
 end
 
-local tickCount = 0
 Event.Logic.Subscribe(LOGIC_SUB, function()
 	runDeferred()
 	Clock.advance(clock, DT)
@@ -539,3 +551,4 @@ syncClock() -- catch up before the overlay first draws (the clock is usually rea
 overlay.build()
 chatClock.devSelfGrant(store)
 requestChatTime()
+dev.log(string.format("loaded: %d timers", #timers))

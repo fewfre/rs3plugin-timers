@@ -13,10 +13,10 @@
 --     with the elapsed seconds.
 --   * Alt1's web-only features (OS title-bar text, cursor tooltip) have no RS3
 --     equivalent and are dropped. `notify` becomes an in-game popup, and
---     `sound` is an RS3 audio-resource key.
--- ponytail: `remaining` decrements by a fixed 1/50 s per Event.Logic tick.
--- Good enough for a countdown; switch to Event.Draw's timeDeltaSecs if drift
--- matters over very long timers.
+--     `sound` is a src/sound_list.lua key (a game sound, by name).
+-- `remaining` decrements by a fixed 1/50 s per Event.Logic tick: Logic keeps real
+-- time, 3,000 ticks a minute through loading screens, lag, high graphics and the
+-- game minimised (checked in the client against the game clock, Nov 2026).
 
 local Timers = {}
 

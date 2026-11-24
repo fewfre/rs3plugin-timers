@@ -18,6 +18,7 @@ local M = {}
 local SUB = "persistenttimers-chatclock"
 local PLACEHOLDER = "[Persistent Timers] Checking the time..."
 local FALLBACK = "[Persistent Timers] Couldn't read the time from chat; using the game clock."
+local FAILED = "[Persistent Timers] The catch-up hit an error; timers may be behind."
 -- A plausible Unix time: 2020 to 2096. Anything else is treated as missing.
 local MIN_EPOCH, MAX_EPOCH = 1577836800, 4000000000
 
@@ -68,7 +69,15 @@ function M.create(onTime)
 		local seconds = tonumber(stamp)
 		local text
 		if seconds and seconds > MIN_EPOCH and seconds < MAX_EPOCH then
-			text = onTime(seconds)
+			-- Protected: an error here would go into the client's chat dispatch and
+			-- leave the placeholder line in chat for good.
+			local caught, result = pcall(onTime, seconds)
+			if caught then
+				text = result
+			else
+				text = FAILED
+				dev.log("catch-up from chat failed: " .. tostring(result))
+			end
 		else
 			text = FALLBACK
 		end

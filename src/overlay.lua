@@ -44,13 +44,13 @@
 -- scrollbar (by hand, the height decides that). refresh() updates the cells in
 -- place every 500 ms.
 
+local store = require("src/store") -- the default width and the narrowest column
 local textfit = require("src/textfit")
 
 local M = {}
 
 -- Layout, in interface units.
-local DEFAULT_WIDTH = 300
-M.DEFAULT_WIDTH = DEFAULT_WIDTH
+local DEFAULT_WIDTH = store.OVERLAY_DEFAULTS.width
 local MIN_WIDTH = 220
 local PAD = 4 -- inset of rows inside the panel content (sides, bottom, top without header)
 local HEADER_TOP = 2 -- header title and buttons, from the top
@@ -85,12 +85,12 @@ local WARN_TEXT = "Game clock hidden: time away won't count"
 local WARN_TIP = "The game only updates its clock while the clock is shown, so time spent"
 	.. " logged out can't be counted. Show it in Settings > Interfaces > Game Clock."
 -- Cells per layout: a fixed width `w`, or `minW` (stretched to fill: as many per
--- line as fit), or neither (one per line, full width). `down`: fill each column
--- before the next.
+-- line as fit). `down`: fill each column before the next. `columns`: split into
+-- columns near the plugin window's column width (none set: one column).
 local CELL_GAP = 4
 -- The narrowest a split column gets: about a lone column in the narrowest overlay
--- (MIN_WIDTH less frame and padding). src/store.lua's COLUMN_MIN.
-local COLUMN_MIN_W = 200
+-- (MIN_WIDTH less frame and padding); the column width slider's low end.
+local COLUMN_MIN_W = store.COLUMN_MIN
 local LAYOUTS = {
 	list = { minW = COLUMN_MIN_W, h = ROW_H, down = true, columns = true },
 	row = { w = 136, h = 44 }, -- two per line at the default width
@@ -155,13 +155,13 @@ local FILL_DONE = 0x7A5A14CC
 local FILL_DONE_BRIGHT = 0xD9A030CC -- the pulse's bright end
 local ROW_BORDER = 0x8A7650C0 -- thin outline around each row
 
--- A native component under a PrettyUI host. NewComponent applies PrettyUI's
--- component-ID guards; older PrettyUI (1.2.0) lacks it, so fall back to raw.
-local function native(kind, parent)
-	if prettyui.NewComponent then
-		return prettyui.NewComponent(kind, parent)
-	end
-	return kind.new(parent)
+-- A native component, through PrettyUI's NewComponent (its component-ID guards).
+-- Inside a PrettyUI host it takes the host's ID allocation. Made straight on the
+-- plugin layer it's a root of its own, so `root` opts it in to automatic
+-- allocation (categoryID = "auto"), as AGENTS.md asks of every root: else
+-- PrettyUI uses its legacy allocation, to be dropped in PrettyUI v2.
+local function native(kind, parent, root)
+	return prettyui.NewComponent(kind, parent, root and { categoryID = "auto" } or nil)
 end
 
 local function rect(parent, rgba)
@@ -255,6 +255,20 @@ local function interfaceLocked()
 		return var.VarPlayer[LOCK_VARBIT].value
 	end)
 	return ok and type(value) == "number" and value ~= 0
+end
+
+-- Whether the interface with this id is still loaded (no id: assume so). A
+-- component of an unloaded interface must not be touched, not even to read its
+-- id (PrettyUI's rule): that can crash the client, past any pcall. So the id is
+-- read at build, while the plugin layer is there, and checked by number.
+local function interfaceLoaded(id)
+	if id == nil then
+		return true
+	end
+	local ok, iface = pcall(function()
+		return ui.Interfaces:GetInterface(id)
+	end)
+	return ok and iface ~= nil
 end
 
 -- Interface units per raw mouse pixel. Mouse.GetPosition() is in window pixels,
@@ -407,6 +421,7 @@ function M.create(app)
 	local builtLocked = false -- the interface lock the panel was built for
 	local panelBusy = false -- PrettyUI was moving (Alt) or resizing the panel last tick
 	local restY, restBottom -- the panel's top and bottom while PrettyUI last wasn't moving or resizing it
+	local builtInterfaceID -- the plugin layer's interface, read at build while it was loaded
 	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
 	local function backgroundAlpha()
 		return (tonumber(app.overlaySettings.opacity) or 60) / 100
@@ -499,6 +514,8 @@ function M.create(app)
 	end
 
 	-- Destroy a panel and what we made for it (buttons, tooltips, the drag layer).
+	-- PrettyUI's own Destroy checks that its interface is still loaded; the plain
+	-- components (the drag layer, the bar's X) are only touched while it is.
 	local function dropParts(parts)
 		for _, b in ipairs(parts.buttons) do
 			b:Destroy()
@@ -506,11 +523,13 @@ function M.create(app)
 		for _, tip in ipairs(parts.tooltips) do
 			tip:Destroy()
 		end
-		if parts.barClose then
-			parts.barClose:Destroy()
-		end
-		if parts.dragLayer then
-			parts.dragLayer:Destroy()
+		if interfaceLoaded(parts.interfaceID) then
+			if parts.barClose then
+				parts.barClose:Destroy()
+			end
+			if parts.dragLayer then
+				parts.dragLayer:Destroy()
+			end
 		end
 		if parts.container and prettyui.Tooltip.unregisterContext then
 			prettyui.Tooltip.unregisterContext(parts.container)
@@ -520,14 +539,19 @@ function M.create(app)
 		end
 	end
 
+	-- Hand over the panel and what we made for it, and forget them, for dropParts():
+	-- now (destroyPanel) or once the new panel exists (build).
+	local function takeParts()
+		local parts = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer,
+			container = container, barClose = titleBar and titleBar.close, interfaceID = builtInterfaceID }
+		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
+		dragLayer, container, titleBar, drag = nil, nil, nil, nil
+		return parts
+	end
+
 	local function destroyPanel()
 		closeMenu()
-		drag = nil
-		dropParts({ panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container,
-			barClose = titleBar and titleBar.close })
-		buttons, tooltips, rows = {}, {}, {}
-		header, panel, dragLayer, container, titleBar = nil, nil, nil, nil, nil
-		resized = false
+		dropParts(takeParts())
 	end
 
 	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left.
@@ -594,16 +618,18 @@ function M.create(app)
 		if header.empty then
 			header.empty:SetSize(innerWidth, 20)
 		end
-		if header.warning then
-			header.warning:SetSize(innerWidth, WARN_H)
-			header.warning.content = textfit.fit(WARN_TEXT, innerWidth)
-		end
 
 		-- Cells in lines, as many per line as fit; a column list fills each column
 		-- top to bottom before the next.
 		local spec = LAYOUTS[layoutName]
 		local per = perLineFor(layoutName, innerWidth, #app.timers, builtColumnW)
 		local lines = math.max(1, math.ceil(#app.timers / per))
+		if header.warning then
+			-- Under the last line: a width drag can change the number of lines.
+			header.warning:SetPos(PAD, listTop + linesHeight(layoutName, lines) + ROW_GAP)
+			header.warning:SetSize(innerWidth, WARN_H)
+			header.warning.content = textfit.fit(WARN_TEXT, innerWidth)
+		end
 		local w, h = cellWidth(layoutName, innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
 			local r = rows[t]
@@ -666,7 +692,6 @@ function M.create(app)
 			text = "Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.",
 			placement = "above",
 		})
-		header.title = title
 		header.hideBtn = button(content, "HIDE", HIDE_TIP, function()
 			actions.setOverlayVisible(false)
 		end)
@@ -700,7 +725,7 @@ function M.create(app)
 		-- frame container would clip it at the frame; raised with the drag layer.
 		-- Hiding destroys the panel, so that waits for the next tick.
 		local normal, over = id.Sprite.RS3_CHILD_COMPACT_CLOSE_BUTTON, id.Sprite.RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER
-		local close = native(ui.Sprite, layer)
+		local close = native(ui.Sprite, layer, true)
 		close.spriteID = normal
 		close.clickthrough = false
 		close:SetSize(BAR_CLOSE, BAR_CLOSE)
@@ -750,7 +775,7 @@ function M.create(app)
 	-- PrettyUI's window title bars do. Moves follow the raw mouse, so they don't
 	-- depend on where the hook's x, y are measured from once the layer has grown.
 	local function buildDragLayer(layer)
-		local d = native(ui.Layer, layer)
+		local d = native(ui.Layer, layer, true)
 		d.clickthrough = false
 		setCursor(d, config.Cursor and config.Cursor.TOPLEVEL_V2_MOVE)
 		d:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function(component, x, y)
@@ -944,7 +969,7 @@ function M.create(app)
 		end
 	end
 
-	-- The header's layout menu: the four layouts under the icon, the current one
+	-- The header's layout menu: the three layouts under the icon, the current one
 	-- greyed out; closed again by the icon, a choice, or a click elsewhere.
 	toggleLayoutMenu = function()
 		local wasOpen = menu and menu.layout
@@ -990,10 +1015,10 @@ function M.create(app)
 		-- one dispatch is lost for good (UberMouse/rsplugins docs/api-concepts.md,
 		-- "Dispatch edge cases"). Lost, the resize edges stayed hidden and Alt-drag
 		-- stopped after a rebuild.
-		local old = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer, container = container,
-			barClose = titleBar and titleBar.close }
-		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
-		dragLayer, container, titleBar, drag = nil, nil, nil, nil
+		if drag and panel and interfaceLoaded(builtInterfaceID) then
+			stopDrag() -- save where a drag in progress got to, rather than snap back
+		end
+		local old = takeParts()
 		local function dropOld()
 			dropParts(old)
 		end
@@ -1004,6 +1029,7 @@ function M.create(app)
 			dropOld()
 			return
 		end
+		builtInterfaceID = layer.interfaceID
 
 		layoutName = layoutOf(settings)
 		builtColumnW = columnEvery(settings)
@@ -1332,7 +1358,7 @@ function M.create(app)
 	-- Update every cell in place: name, countdown, progress fill, colours, the
 	-- pause/play button, and a pill's tooltip.
 	refresh = function()
-		if not panel then
+		if not panel or not interfaceLoaded(builtInterfaceID) then
 			return
 		end
 		for _, t in ipairs(app.timers) do
@@ -1407,6 +1433,15 @@ function M.create(app)
 				end
 			end
 			tickCount = tickCount + 1
+			if panel and not interfaceLoaded(builtInterfaceID) then
+				-- The plugin layer's interface was unloaded: forget the panel without
+				-- touching what's on it; main.lua builds a new one once the layer is back.
+				-- A layer that's only missing for a while with its interface still loaded
+				-- leaves the panel as it is. A safeguard: logging out to the lobby stops
+				-- the plugin altogether (it comes back disabled), so that isn't this path.
+				closeMenu()
+				dropParts(takeParts())
+			end
 			if drag and tickCount - drag.heldAt > RELEASE_TICKS then
 				-- ONHOLD repeats while the button is held: none for a while means the
 				-- release never reached us (say, let go outside the game window). End
@@ -1449,7 +1484,9 @@ function M.create(app)
 					end
 				end
 				panelBusy = busy
-				if not busy then
+				if not busy and not resized then
+					-- Not while a resize waits for applyResize(): a top edge moved in the
+					-- same tick as the release would look unmoved, and its y not saved.
 					restY, restBottom = panel.root.y, panel.root.y + (panel.height or 0)
 				end
 			end
@@ -1477,6 +1514,9 @@ function M.create(app)
 		-- Apply overlaySettings.opacity to the background, without a rebuild (the
 		-- plugin window's slider calls this as it moves).
 		setOpacity = function()
+			if not interfaceLoaded(builtInterfaceID) then
+				return
+			end
 			local p = panel
 			local background = p and p.dock and p.dock.background
 			if not (p and background) then

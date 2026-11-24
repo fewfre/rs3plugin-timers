@@ -85,11 +85,16 @@ function M.create(app)
 		end
 		local height = TITLE_BAR + START_Y + #lines * LINE_H + (#lines - 1) * LINE_GAP + PAD_BOTTOM + BORDER
 
+		-- On screen: a position saved in a larger game window could be off this one
+		-- (PrettyUI doesn't keep a new window on screen). The saved one is kept.
+		local layerW, layerH = layer.width or WIDTH, layer.height or height
+		local x = math.max(0, math.min(settings.popupX or (layerW - WIDTH) // 2, layerW - WIDTH))
+		local y = math.max(0, math.min(settings.popupY or DEFAULT_Y, layerH - height))
 		local w = prettyui.Window.new(layer, {
 			categoryID = "auto",
 			title = #names > 1 and "TIMERS FINISHED" or "TIMER FINISHED",
-			x = settings.popupX or ((layer.width or WIDTH) - WIDTH) // 2,
-			y = settings.popupY or DEFAULT_Y,
+			x = x,
+			y = y,
 			width = WIDTH,
 			height = height,
 			-- PrettyUI windows are at least 140 tall, which left a one-name popup with
@@ -161,6 +166,16 @@ function M.create(app)
 		end,
 		isShown = function()
 			return window ~= nil
+		end,
+		-- Build the shown popup again, with the same names, where the settings now
+		-- put it (after its position is reset).
+		rebuild = function()
+			if window then
+				build()
+				if not window then
+					reset() -- nothing to draw on: don't keep the names for a later popup
+				end
+			end
 		end,
 	}
 end

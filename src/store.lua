@@ -69,12 +69,13 @@ function M.opacity(value)
 end
 
 -- A valid popup duration: a whole number of seconds >= 0 (0 = until closed), or nil.
+-- An integer, so it shows as "5", not "5.0": PersistentDB hands numbers back as floats.
 function M.popupSeconds(value)
 	local n = tonumber(value)
 	if not n or n < 0 or n ~= math.floor(n) then
 		return nil
 	end
-	return n
+	return math.tointeger(n) -- nil for inf
 end
 
 function M.loadTimers()

@@ -34,6 +34,7 @@ function M.create(app)
 	local fitDisabled -- whether fitButton was last disabled (it needs the overlay shown)
 	local columnIcon ---@type ui.Sprite? the info icon after columnText's text (goes with the view)
 	local columnTips = {} ---@type prettyui.Tooltip[] on columnText and columnIcon; destroyed with the window
+	local viewInterfaceID -- the plugin window's interface, read at mount while it was loaded
 	-- Layout choices: key -> combo id, and back.
 	local layoutIDs, layoutKeys = {}, {}
 	for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
@@ -124,20 +125,44 @@ function M.create(app)
 			math.floor((columnText.y or 0) + ((columnText.height or 24) - ICON_SIZE) / 2))
 	end
 
-	local function destroy()
+	-- Forget the window and its controls (and drop the tooltips we attached).
+	local function forget()
 		dropColumnTips()
-		if view then
-			view:Destroy()
-		end
 		view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
-		fitButton, fitDisabled = nil, nil
+		fitButton, fitDisabled, viewInterfaceID = nil, nil, nil
+	end
+
+	-- True while the client still has the plugin window's interface loaded. Closing
+	-- the window unloads it, and its components must not be touched after that, not
+	-- even to read their id (PrettyUI's rule): so the id is read at mount and
+	-- checked by number.
+	local function loaded()
+		if not view then
+			return false
+		end
+		if viewInterfaceID == nil then
+			return true
+		end
+		local ok, iface = pcall(function()
+			return ui.Interfaces:GetInterface(viewInterfaceID)
+		end)
+		return ok and iface ~= nil
+	end
+
+	local function destroy()
+		local v = view
+		forget()
+		if v then
+			v:Destroy()
+		end
 	end
 
 	-- Event.ContentLayerReady handler.
 	local function mount(event)
 		destroy()
 		local parent = event.component
+		viewInterfaceID = parent.interfaceID
 		-- One column: every control on its own line, so nothing runs past the
 		-- window's edge however narrow the client makes it; scrolls if too tall.
 		local v = prettyui.SimpleView.new(parent, {
@@ -165,7 +190,7 @@ function M.create(app)
 				value = "header",
 				selected = app.overlaySettings.showHeader ~= false,
 				tooltip = "The TIMERS title with the add and hide buttons. Without it, add timers"
-					.. " here and show or hide the overlay with the box above.",
+					.. " here and show or hide the overlay with the checkbox above.",
 			},
 			{
 				text = "Manual overlay height",
@@ -227,7 +252,8 @@ function M.create(app)
 			value = columnStop(),
 			onChange = app.defer(function(_, value)
 				actions.setOverlayColumnWidth(value)
-				if columnText then
+				-- A tick later: the window may have closed since.
+				if columnText and loaded() then
 					columnText.content = columnLabel()
 					placeColumnIcon()
 				end
@@ -243,7 +269,7 @@ function M.create(app)
 			value = app.overlaySettings.opacity,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayOpacity(value)
-				if opacityText then
+				if opacityText and loaded() then
 					opacityText.content = opacityLabel()
 				end
 			end),
@@ -284,6 +310,11 @@ function M.create(app)
 			maxLength = 5,
 			tooltip = "0 keeps a popup open until you close it.",
 			onChange = app.defer(function()
+				-- A tick later: closing the window can submit the field (focus lost),
+				-- and its text can't be read once the window has gone.
+				if not loaded() then
+					return
+				end
 				local ok = actions.setPopupSeconds(secondsField:GetText())
 				secondsLabel.content = ok and SECONDS_LABEL or "Enter a whole number, 0 or more:"
 				secondsLabel.rgba = ok and labelColour or 0xFF6A5AFF
@@ -298,20 +329,6 @@ function M.create(app)
 		end))
 	end
 
-	-- True while the client still has the plugin window's interface loaded. Closing
-	-- the window unloads it, and its components must not be written to after that
-	-- (PrettyUI checks the same way before touching its own).
-	local function loaded()
-		local interfaceID = summary and summary.interfaceID
-		if interfaceID == nil then
-			return summary ~= nil
-		end
-		local ok, iface = pcall(function()
-			return ui.Interfaces:GetInterface(interfaceID)
-		end)
-		return ok and iface ~= nil
-	end
-
 	-- Keep the summary and the toggles in step with changes made elsewhere.
 	local function refresh()
 		if not view then
@@ -321,10 +338,7 @@ function M.create(app)
 			-- The window was closed: forget it (nothing left to destroy but the
 			-- label's and the icon's tooltips). The next ContentLayerReady mounts a
 			-- fresh one.
-			dropColumnTips()
-			view, summary, overlayToggle, layoutCombo, alarmToggle = nil, nil, nil, nil, nil
-			opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
-			fitButton, fitDisabled = nil, nil
+			forget()
 			return
 		end
 		if summary then

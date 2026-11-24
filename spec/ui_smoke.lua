@@ -220,7 +220,13 @@ local function host(root)
   return h
 end
 prettyui = {
-  NewComponent = function(kind, parent) return kind.new(parent) end,
+  -- As PrettyUI 1.3.0: a component made straight on the plugin layer is a root, and
+  -- without categoryID = "auto" it would take PrettyUI's legacy allocation (and its
+  -- console notice), to be dropped in v2. AGENTS.md: give every root "auto".
+  NewComponent = function(kind, parent, o)
+    assert(parent ~= LAYER or (o and o.categoryID == "auto"), "a root on the plugin layer without categoryID = \"auto\"")
+    return kind.new(parent)
+  end,
   Text = { new = function(p, o) local t = comp(p); t.content = o.text; return t end },
   Tooltip = { attach = function(target, parent, v) local t = track({ text = v, target = target, parent = parent }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
     -- tooltip contexts by collection (PrettyUI registers one for each panel's content)
@@ -696,6 +702,12 @@ LAYER_GONE = false
 assert(not objs[POPUP] or POPUP.opts.title == "TIMER FINISHED")
 VIEW:find("Show test popup").fn(); logic()
 assert(POPUP.opts.title == "TIMER FINISHED", "only the new name: " .. POPUP.opts.title)
+-- ...nor does one reset with nothing to draw on
+LAYER_GONE = true
+VIEW:find("Reset popup position").fn(); logic()
+LAYER_GONE = false
+VIEW:find("Show test popup").fn(); logic()
+assert(POPUP.opts.title == "TIMER FINISHED", "reset without a layer drops the names: " .. POPUP.opts.title)
 POPUP:Close(); logic()
 
 -- two Save clicks in one tick add one timer, not two
@@ -706,13 +718,19 @@ WINDOW:find("Add timer").fn(); WINDOW:find("Add timer").fn(); logic()
 assert(#db["persistent-timers"] == countBefore + 1, "one timer added: " .. #db["persistent-timers"] - countBefore)
 logic()
 
--- the plugin window closed by the client: refresh leaves its dead parts alone
+-- the plugin window closed by the client: refresh leaves its dead parts alone,
+-- going by the interface id read at mount (its components aren't asked again)
+local windowLayer = comp(); windowLayer.interfaceID = 77
+layerSub({ component = windowLayer })
 local summaryText = VIEW.added[2]
-summaryText.interfaceID = 77
 DEAD[77] = true
 summaryText.content = "untouched"
 ticks(25)
 assert(summaryText.content == "untouched", "no writes to a closed plugin window")
+-- nor a deferred callback queued as it closed (the seconds field submits on focus loss)
+local closedSeconds; for _, a in ipairs(VIEW.added) do if a.GetText then closedSeconds = a end end
+closedSeconds.text = "7"; closedSeconds.o.onChange(); logic()
+assert(db["persistent-timers-overlay"].popupSeconds ~= 7, "closed window's field not read")
 DEAD[77] = nil
 objs[VIEW] = nil -- the client unloaded it; the plugin forgot it rather than destroying it
 layerSub({ component = comp() }) -- reopening the plugin window mounts a fresh view
@@ -995,7 +1013,7 @@ assert(tipOn(columnLabel) and tipOn(columnLabel).text == tipOn(infoIcon).text an
 local iconX = infoIcon.x
 assert(iconX and iconX > (columnLabel.x or 0), "after the label's text")
 assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
--- the header's layout icon: a menu of the four layouts, the current one greyed out
+-- the header's layout icon: a menu of the three layouts, the current one greyed out
 local layoutIcon = btn("LIST_LAYOUT")
 assert(layoutIcon and layoutIcon.tooltip.text:find("Column list"), "layout icon with the layouts in its tooltip")
 layoutIcon.action(); logic()
@@ -1514,6 +1532,85 @@ layerSub({ component = comp() })
 assert(PANEL.opts.backgroundAlpha == 1, "out of range held to 100%: " .. PANEL.opts.backgroundAlpha)
 PluginShutdown()
 print("OK: overlay opacity")
+
+-- the clock warning follows the lines; the overlay lets go of an unloaded layer;
+-- the popup's duration and position after a reload
+local four = {}
+for i = 1, 4 do four[i] = { name = "w" .. i, length = 3600, remaining = 600 } end
+db["persistent-timers"] = four
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "row",
+  popupSeconds = 5.0, popupX = 5000, popupY = 5000 }
+LAYER.interfaceID = 88
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(76 * 50) -- the game clock not changing: the warning shows
+local function warnLine()
+  for _, k in ipairs(PANEL.content.kids) do
+    if type(k.content) == "string" and k.content:find("Game clock hidden") then return k end
+  end
+end
+assert(warnLine() and warnLine().y == 2 * 44 + 4 + 4, "warning under two lines of cards: " .. tostring(warnLine() and warnLine().y))
+PANEL.dockResize.dragState = {}
+PANEL:SetSize(600, PANEL.height); logic()
+assert(warnLine().y == 44 + 4, "...and under the one line left after widening: " .. warnLine().y)
+PANEL.dockResize.dragState = nil; ticks(27)
+-- a duration saved as a float (as PersistentDB hands it back) shows as a whole number
+local secsField; for _, a in ipairs(VIEW.added) do if a.GetText then secsField = a end end
+assert(secsField.text == "5", "popup seconds after a reload: " .. secsField.text)
+-- a popup position saved in a larger game window: shown on screen, the saved one kept
+VIEW:find("Show test popup").fn(); logic()
+assert(POPUP.opts.x + POPUP.opts.width <= LAYER.width and POPUP.opts.y + POPUP.opts.height <= LAYER.height,
+  "popup on screen: " .. POPUP.opts.x .. ", " .. POPUP.opts.y)
+assert(db["persistent-timers-overlay"].popupX == 5000, "saved position kept")
+-- resetting the position keeps what the popup says
+POPUP:Close(); logic()
+VIEW:find("Show test popup").fn(); logic()
+local popupLines = {}
+for _, a in ipairs(POPUP.added) do popupLines[#popupLines + 1] = a.content end
+VIEW:find("Reset popup position").fn(); logic()
+local after = {}
+for _, a in ipairs(POPUP.added) do after[#after + 1] = a.content end
+assert(#after == #popupLines and after[1] == popupLines[1] and db["persistent-timers-overlay"].popupX == nil,
+  "reset moves the popup, keeping its lines")
+POPUP:Close(); logic()
+-- a layer missing for a while with its interface loaded: the panel stays
+local keptPanel = PANEL
+LAYER_GONE = true; ticks(30); LAYER_GONE = false; logic()
+assert(PANEL == keptPanel and objs[PANEL], "panel kept while its interface stays loaded")
+-- the plugin layer unloaded (the lobby): the overlay forgets its panel without
+-- touching its own plain parts there, and builds again once the layer is back
+local oldPanel, oldDrag = PANEL, dragLayer()
+assert(oldDrag, "unlocked: a drag layer")
+DEAD[88] = true
+logic()
+assert(not objs[oldPanel] and not oldDrag.dead, "panel let go; the drag layer on the unloaded layer left alone")
+DEAD[88] = nil
+ticks(25)
+assert(PANEL ~= oldPanel and objs[PANEL] and dragLayer(), "built again once the layer is back")
+PluginShutdown()
+LAYER.interfaceID = nil
+-- a dev plugin logs what failed: an alarm that doesn't play
+local devLogged = {}
+log = function(text) devLogged[#devLogged + 1] = text end
+local realPlay = audio.Play
+audio.Play = function() error("no such sound") end
+Plugin.RemoteID = -4
+local Sound3 = dofile("src/sound.lua")
+assert(Sound3.playID(123) == nil and #devLogged == 1 and devLogged[1]:find("sound 123 didn't play"), "dev: failed alarm logged")
+Plugin.RemoteID = nil
+assert(Sound3.playID(123) == nil and #devLogged == 1, "published: nothing logged")
+audio.Play = realPlay
+-- ...and when it loads and shuts down (to see whether logging out shuts it down)
+Plugin.RemoteID = -4
+db["persistent-timers"] = { { name = "l", length = 600, remaining = 300 } }
+dofile("main.lua")
+assert(devLogged[#devLogged]:find("loaded: 1 timers"), "dev: load logged: " .. devLogged[#devLogged])
+PluginShutdown()
+assert(devLogged[#devLogged - 1]:find("shutdown: start, 1 timers %(1 running%)") and devLogged[#devLogged]:find("shutdown: done"),
+  "dev: shutdown logged, start and end")
+Plugin.RemoteID = nil
+log = nil
+print("OK: review fixes")
 
 -- no timers: the overlay says how to add one
 db["persistent-timers"] = {}
