@@ -40,8 +40,9 @@ it first.
   timer longer: 4 timers in 3 columns are 2, 1 and 1), never more columns than
   timers; fewer show while the overlay is too narrow for them, as a column
   is never under 160 px, or 110 px compact) and **Cards** (side by side, name over countdown, with the
-  pause / restart button beside the name and the menu button below it; they wrap onto new lines,
-  so the overlay's width sets how many fit per line). **Compact** makes either
+  pause / restart button beside the name and the menu button below it; each as
+  wide as its name needs, 110 to 220 px, and never wider than the overlay; they wrap onto new lines, so the overlay's
+  width sets how many fit per line). **Compact** makes either
   smaller, without buttons: shorter list rows (name, countdown at the right), or
   small card pills with just the name over the progress fill, each as wide as
   its name needs (up to 140 px; longer names are cut), as many per line as fit. Hover one for the details,
@@ -63,7 +64,8 @@ it first.
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, set its height by hand, pick its layout (and Compact) and the list's max columns, set its background
+  or its header or border (off, a faint border still shows while the interface is
+  unlocked or Alt is held over the overlay), set its height by hand, pick its layout (and Compact) and the list's max columns, set its background
   opacity (60% by default), fit its width to the timers ("Auto-fit width": every card
   on one line, or over the fewest lines that fit the screen; a list, one column per
   timer up to Max columns, each wide enough for the longest name in full; with the
@@ -260,12 +262,17 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   corrects it mid-session. Probably seconds at most.
 - **Latest layout tweaks**: the tighter row padding and the "game clock hidden"
   warning line.
+- **PrettyUI 1.4.0 on the world map**: it hides its components there. The overlay's
+  drag layer and the thin bar's X (ours, not PrettyUI's) hide when the panel's root
+  or its parent is hidden; how 1.4.0 hides them is unknown until it's out.
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.
 - Things inferred from PrettyUI 1.3.0's source rather than its docs (the
   `dockResize` handles, `panel.dock.scroll` (with its `scrollbarVisible` and the
-  `_onScrollWheel` handler wheel turns are forwarded to) and `panel.dock.container`,
+  `_onScrollWheel` handler wheel turns are forwarded to), `panel.dock.container` and
+  the frame sprites (`panel.dock.top` ... `bottomRight`, hidden with the border),
+  `panel.dockDragLayer` (Alt over the overlay shows the hidden border),
   `panel.dockBounds`, `Window.titleDrag`, the combo box's
   `dropdown._onEntryClick`, `_Filter`, `_Open`, `_Close` and
   `dropdown._RebuildRows`); a PrettyUI

@@ -338,6 +338,15 @@ function actions.setOverlayHeader(show)
 	ribbon.refresh()
 end
 
+-- The overlay's frame shown, or only while the interface is unlocked or Alt is
+-- held over the overlay.
+function actions.setOverlayBorder(show)
+	app.overlaySettings.showBorder = show == true
+	actions.saveOverlay()
+	overlay.applyBorder()
+	ribbon.refresh()
+end
+
 -- "list" or "cards" (src/overlay.lua).
 function actions.setOverlayLayout(layout)
 	if app.overlaySettings.layout == layout then

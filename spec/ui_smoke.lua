@@ -323,8 +323,8 @@ prettyui = {
     -- the overlay (it sets contentHeight), or a row's action menu
     if o.contentHeight then PANEL = p else MENU = p end
     if o.resizable then
-      -- like PrettyUI's Resize: twelve handles; a refresh resets a handle's
-      -- clickthrough and cursor only when it enables or disables it
+      -- like PrettyUI's Resize: twelve handles; every refresh shows an enabled one
+      -- again, and resets its clickthrough and cursor when it enables or disables it
       local handles = {}
       for _, k in ipairs({ "n", "s", "e", "w", "nw_v", "nw_h", "ne_v", "ne_h", "sw_v", "sw_h", "se_v", "se_h" }) do
         local h = comp(LAYER)
@@ -337,6 +337,7 @@ prettyui = {
       function p.dockResize:_Refresh()
         for _, h in pairs(self.handles) do
           local enabled = not self.off
+          if h.hidden ~= not enabled then h.hidden = not enabled end
           if h.enabled ~= enabled then
             h.enabled = enabled; h.clickthrough = not enabled
             h.cursorConfig.mouseOverCursor = enabled and h.edgeCursor or -1
@@ -351,7 +352,9 @@ prettyui = {
     -- the content up)
     local frame = comp(root); frame.isContent = true
     local scrollRoot = comp(frame); scrollRoot.x, scrollRoot.y = 0, 0
-    p.dock = { container = frame, scroll = { scrollY = 0, root = scrollRoot }, background = { alpha = o.backgroundAlpha } }
+    p.dock = { container = frame, scroll = { scrollY = 0, root = scrollRoot }, background = { alpha = o.backgroundAlpha },
+      top = {}, bottom = {}, left = {}, right = {}, topLeft = {}, topRight = {}, bottomLeft = {}, bottomRight = {} }
+    p.dockDragLayer = comp() -- PrettyUI's Alt-drag layer over the panel
     p.backgroundAlpha = o.backgroundAlpha
     function p.dock.scroll:SetSize(w, h, wa, ha) self.size = { w, h, wa, ha } end
     function p.dock.scroll:SetContentHeight(h) self.contentHeight = h end
@@ -409,14 +412,15 @@ assert(PANEL and PANEL.opts.x == 500 and PANEL.opts.y == 200, "overlay restored 
 assert(rowsShown() == 1, "one row")
 -- bottom inset matches the sides: header 28 + one row 28 + PAD 6, plus the 4 px frame top and bottom
 assert(PANEL.opts.height == 26 + 28 + 4 + 8, "panel height: " .. PANEL.opts.height)
--- only horizontal resizing shows: top/bottom handles take no clicks (no cursor), the
--- corner arms on the sides get the horizontal cursor, the side edges keep theirs
+-- only horizontal resizing shows: top/bottom handles hidden (a click-through handle
+-- still showed its cursor in the client), the corner arms on the sides get the
+-- horizontal cursor, the side edges keep theirs
 local rz = PANEL.dockResize
 local function checkHandles(when)
   for k, h in pairs(rz.handles) do
     if k == "e" or k == "w" then assert(not h.clickthrough and h.cursorConfig.mouseOverCursor == "horizontal", k .. " untouched " .. when)
     elseif k:sub(-2) == "_v" then assert(not h.clickthrough and h.cursorConfig.mouseOverCursor == 555, k .. " horizontal cursor " .. when)
-    else assert(h.clickthrough, k .. " takes no clicks " .. when) end
+    else assert(h.clickthrough and h.hidden, k .. " hidden, no clicks " .. when) end
   end
 end
 checkHandles("after build")
@@ -424,6 +428,7 @@ checkHandles("after build")
 local writesBefore = CURSOR_WRITES
 rz:_Refresh(false); rz:_Refresh(false)
 assert(CURSOR_WRITES == writesBefore, "no writes while nothing changed")
+checkHandles("after PrettyUI's refreshes")
 -- after PrettyUI disables and re-enables the handles (it resets them), re-applied
 rz.off = true; rz:_Refresh(false); rz.off = false; rz:_Refresh(false)
 checkHandles("after re-enable")
@@ -1231,26 +1236,27 @@ ticks(25)
 assert(db["persistent-timers-overlay"].columns == 1, "one column saved")
 PANEL:SetSize(300, PANEL.opts.height); ticks(27) -- back to 300 for the rest
 
--- cards: 136 wide, two per line in 284 (300 less frame and padding)
+-- cards: each as wide as its name and buttons need, 110 at least (these short
+-- names): two per line in 284 (300 less frame and padding)
 layoutRadio:SetSelectedValue("cards"); logic()
 assert(db["persistent-timers-overlay"].layout == "cards", "layout saved")
 c = cells()
 assert(#c == 5, "five cards: " .. #c)
-assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 140 and c[2].y == 26 and c[3].x == 4 and c[3].y == 26 + 48,
+assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 114 and c[2].y == 26 and c[3].x == 4 and c[3].y == 26 + 48,
   "two cards per line: " .. c[2].x .. "," .. c[3].y)
-assert(c[1].width == 136 and c[1].height == 44, "card size")
+assert(c[1].width == 110 and c[1].height == 44, "card size")
 assert(PANEL.opts.height == 26 + (3 * 44 + 2 * 4) + 4 + 8, "height fits three lines: " .. PANEL.opts.height)
 assert(rowsShown() == 5 and btn("PAUSE") and btn("PLAY"), "cards keep their pause and menu buttons")
 -- buttons stacked on the right: pause / restart by the name, the menu by the countdown
 local cardPause, cardMenu = btn("PAUSE"), btn("MENU")
 local top = PANEL.dock.scroll.root.y -- buttons are in the scrolling content too
 assert(cardPause.root.y + top == c[1].y + 2 and cardMenu.root.y + top == c[1].y + 22 and cardPause.root.x == cardMenu.root.x
-  and cardMenu.root.x == c[1].x + 136 - 20 - 4, "card buttons stacked on the right: " .. cardMenu.root.x .. "," .. cardMenu.root.y)
+  and cardMenu.root.x == c[1].x + 110 - 20 - 4, "card buttons stacked on the right: " .. cardMenu.root.x .. "," .. cardMenu.root.y)
 local cardTime, cardName
 for _, t in ipairs(c[1].kids) do
   if tostring(t.content):find("%d:%d") then cardTime = t elseif t.content == "one" then cardName = t end
 end
-assert(cardTime and cardTime.width == 136 - 12 - 20 - 4 and cardName.width == 136 - 12 - 20 - 4,
+assert(cardTime and cardTime.width == 110 - 12 - 20 - 4 and cardName.width == 110 - 12 - 20 - 4,
   "name and countdown both stop at the buttons: " .. tostring(cardTime and cardTime.width))
 -- compact cards: pills each as wide as its name (7 px a letter in the mock, plus
 -- 4 each side; 40 at least), no buttons; all five on one line at 300
@@ -1324,6 +1330,17 @@ local cut; for _, t in ipairs(c[1].kids) do if type(t.content) == "string" and t
 assert(c[1].width == 140 and c[2].width == 40 and cut, "140 px at most, the long name cut; the short one its own: " .. c[1].width)
 end
 PluginShutdown()
+-- ...and full cards: the name plus the buttons (36), up to 220; the short one at its 110 least
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards" }
+dofile("main.lua")
+layerSub({ component = comp() })
+c = cells()
+assert(c[1].width == 220 and c[2].width == 110 and c[2].y > c[1].y, "cards: 220 at most, 110 at least: " .. c[1].width)
+-- narrowed to 180 (164 inside): the 220 card shrinks to fit, its name cut shorter
+PANEL:SetSize(180, PANEL.opts.height); logic()
+c = cells()
+assert(c[1].width == 164 and c[2].width == 110 and c[1].x == 4, "a card no wider than the overlay: " .. c[1].width)
+PluginShutdown()
 print("OK: overlay layouts")
 
 -- list, wide: only as many columns as the timers need, stretched to fill
@@ -1388,8 +1405,8 @@ local function autoFit(n, layout, columns, name)
   return saved.width, saved.x, out
 end
 local fw, fx, fc = autoFit(5, "cards")
-assert(fw == 5 * 140 - 4 + 16 and fc[5].y == fc[1].y, "row: five cards on one line: " .. fw)
-assert(fx == 1600 - fw, "moved left to stay on screen: " .. fx)
+assert(fw == 5 * 114 - 4 + 16 and fc[5].y == fc[1].y, "cards: five on one line: " .. fw)
+assert(fx == 1000, "fits where it is: not moved: " .. fx)
 fw, fx, fc = autoFit(5, "cardsCompact")
 assert(fw == 5 * 44 - 4 + 16 and fc[5].y == fc[1].y and fx == 1000, "compact: pills at their 40 px least, one line: " .. fw)
 -- 40 pills don't fit the 1600 screen on one line: the narrowest width for two, 20 each
@@ -1400,8 +1417,9 @@ assert(fw == 20 * 44 - 4 + 16 and fc[20].y == fc[1].y and fc[21].y > fc[1].y and
 fw, _, fc = autoFit(5, "list", 4)
 assert(fw == 4 * 172 - 4 + 16 and fc[1].width == 168 and fc[2].y > fc[1].y and fc[3].y == fc[1].y
   and fc[5].x == 4 + 3 * 172, "list: four columns of 168: " .. fw)
-fw, _, fc = autoFit(15, "cards")
-assert(fw == 8 * 140 - 4 + 16 and fc[8].y == fc[1].y and fc[9].y > fc[1].y, "15 cards: 8 and 7: " .. fw)
+fw, fx, fc = autoFit(15, "cards")
+assert(fw == 8 * 114 - 4 + 16 and fc[8].y == fc[1].y and fc[9].y > fc[1].y, "15 cards: 8 and 7: " .. fw)
+assert(fx == 1600 - fw, "moved left to stay on screen: " .. fx)
 local longName = "A rather long timer name"
 fw, _, fc = autoFit(2, "list", nil, longName)
 local shown; for _, k in ipairs(fc[1].kids) do if k.content == longName then shown = k end end
@@ -1413,14 +1431,14 @@ do
 local full; for _, k in ipairs(fc[1].kids) do if k.content == longName then full = k end end
 assert(fw == 6 + 168 + 6 + 64 + 6 + 16 and full, "compact list: the name in full beside the countdown: " .. fw)
 end
--- lines that scroll: the scrollbar counts when choosing the lines. On a 1560-wide
--- screen eleven cards fit one line (1552), but not with the scrollbar (1570): two
+-- lines that scroll: the scrollbar counts when choosing the lines. On a 1270-wide
+-- screen eleven 110-wide cards fit one line (1266), but not with the scrollbar (1284): two
 -- lines, 6 and 5
 local layerW, layerH = LAYER.width, LAYER.height
-LAYER.width, LAYER.height = 1560, 60
+LAYER.width, LAYER.height = 1270, 60
 fw, _, fc = autoFit(11, "cards")
 LAYER.width, LAYER.height = layerW, layerH
-assert(fw == 6 * 140 - 4 + 16 + 18 and fc[6].y == fc[1].y and fc[7].y > fc[1].y, "scrollbar included: 6 and 5: " .. fw)
+assert(fw == 6 * 114 - 4 + 16 + 18 and fc[6].y == fc[1].y and fc[7].y > fc[1].y, "scrollbar included: 6 and 5: " .. fw)
 -- greyed out while the overlay is hidden (it measures the overlay as built)
 db["persistent-timers"] = { { name = "h", length = 3600, remaining = 600 } }
 db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = false, layout = "cards" }
@@ -1444,24 +1462,24 @@ PluginShutdown()
 local many = {}
 for i = 1, 9 do many[i] = { name = "t" .. i, length = 3600, remaining = 600 * i } end
 db["persistent-timers"] = many
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 245, visible = true, layout = "list" }
 LAYER.height = 250
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.scrollable and PANEL.opts.height == 250, "9 rows in the column list: it scrolls: " .. PANEL.opts.height)
 c = cells()
-assert(c[1].width == 300 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].width)
+assert(c[1].width == 245 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].width)
 -- scrolled down, the layout menu still drops from the icon where it now is
 PANEL.dock.scroll.scrollY = 30
 btn("LIST_LAYOUT").action(); logic()
 assert(MENU.opts.y == 120 + 4 + 2 + 20 + 2, "the header doesn't scroll, nor its menu: " .. MENU.opts.y)
 MENU:find("Cards").fn(); logic()
--- cards at 300: two cards would fit, but the scrollbar leaves room for one
+-- cards at 245: two 110-wide cards would fit (229), but the scrollbar leaves room for one (211)
 assert(PANEL.opts.scrollable, "cards: scroll too")
 c = cells()
 assert(c[2].x == 4 and c[2].y == 26 + 48, "one card per line beside the scrollbar: " .. c[2].x)
 local settled = PANEL
-PANEL:SetSize(300, PANEL.opts.height); ticks(27)
+PANEL:SetSize(245, PANEL.opts.height); ticks(27)
 assert(PANEL == settled, "a resize to the same width doesn't rebuild")
 c = cells()
 assert(c[2].x == 4, "and still one per line")
@@ -1710,6 +1728,12 @@ assert(d.width == LAYER.width, "still held a moment later")
 ticks(10)
 assert(d.width == 300 - 12 - 4 - 2 and d.height == 13 and d.x == PANEL.root.x + 4, "no holds: the drag ended, layer back on the bar")
 assert(db["persistent-timers-overlay"].x == PANEL.root.x, "and where it got to is saved")
+-- PrettyUI hiding the panel (1.4.0, on the world map): the drag layer and the bar's
+-- X, which aren't PrettyUI's, hide with it, and come back with it
+PANEL.root.hidden = true; logic()
+assert(d.hidden and barClose().hidden, "hidden with the panel")
+PANEL.root.hidden = false; logic()
+assert(not d.hidden and not barClose().hidden, "shown again with it")
 PluginShutdown()
 print("OK: interface lock and dragging")
 
@@ -1742,6 +1766,46 @@ db["persistent-timers-overlay"].opacity = 140
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.backgroundAlpha == 1, "out of range held to 100%: " .. PANEL.opts.backgroundAlpha)
+PluginShutdown()
+-- the border: shown by default; hidden (the interface locked), it shows again, with
+-- the background at least 50%, while Alt is held or the interface is unlocked
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, opacity = 20 }
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(not PANEL.dock.top.hidden and PANEL.dock.background.alpha == 0.2, "the border shows by default")
+for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.border ~= nil then a:click("border") end end
+logic()
+assert(db["persistent-timers-overlay"].showBorder == false and PANEL.dock.top.hidden and PANEL.dock.bottomRight.hidden
+  and PANEL.dock.background.alpha == 0.2, "unticked: the frame hidden, the background as set")
+ALT = true; logic()
+assert(PANEL.dock.top.hidden and PANEL.dock.background.alpha == 0.2, "Alt alone (a game shortcut): still hidden")
+PANEL.dockDragLayer.hooks[ui.Hook.ONMOUSEOVER](); logic()
+assert(not PANEL.dock.top.hidden and PANEL.dock.top.alpha == 0.35 and PANEL.dock.background.alpha == 0.5,
+  "Alt over the overlay: the frame faint, the background at 50%")
+ALT = false; logic()
+assert(PANEL.dock.left.hidden and PANEL.dock.background.alpha == 0.2, "let go: hidden again")
+-- Alt again: the layer's hover isn't reported again, so the mouse's position (at
+-- the scale that hover gave) decides
+PANEL.root.xyGlobal = { x = PANEL.root.x, y = PANEL.root.y }
+MOUSE.x, MOUSE.y = PANEL.root.x + 10, PANEL.root.y + 10
+ALT = true; logic()
+assert(not PANEL.dock.left.hidden, "Alt again with the mouse still over it: shown")
+ALT = false; logic()
+MOUSE.x = PANEL.root.x + PANEL.root.width + 50
+ALT = true; logic()
+assert(PANEL.dock.left.hidden, "Alt again with the mouse elsewhere: hidden")
+ALT = false
+PANEL.dragState = {}; logic()
+assert(not PANEL.dock.top.hidden, "an Alt-drag going on: shown")
+PANEL.dragState = nil; logic()
+var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil; ticks(26) -- unlocked: rebuilt
+assert(not PANEL.dock.top.hidden and PANEL.dock.top.alpha == 0.35 and PANEL.dock.background.alpha == 0.5,
+  "unlocked: the frame shows, faint")
+for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.border ~= nil then a:click("border") end end
+logic()
+assert(not PANEL.dock.top.hidden and PANEL.dock.top.alpha == 1 and PANEL.dock.background.alpha == 0.2,
+  "border on again: the full frame, the background as set")
 PluginShutdown()
 print("OK: overlay opacity")
 

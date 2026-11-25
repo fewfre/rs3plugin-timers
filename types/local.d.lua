@@ -43,6 +43,7 @@ function audio.SoundPlaybackParams.new() end
 ---@field dock? prettyui.PanelSurface Internal (1.3.0 source): the docked surface.
 ---@field dockBounds? { Clamp: fun(self) } Internal (1.3.0 src/core/drag_bounds.lua): keeps the panel on screen; Clamp() after moving root.
 ---@field dragState? table Internal (1.3.0 source): set while an Alt-drag is moving the panel.
+---@field dockDragLayer? ui.Layer Internal (1.3.0 source): over the panel, taking the mouse only while Alt is held (its Alt-drag).
 ---@field backgroundAlpha? number Internal (1.3.0 source): the background alpha asked for, 0 to 1.
 ---@field transparencyScale? number Internal (1.3.0 source): 1 unless it follows the game's transparency.
 ---@field dockResize? prettyui.ResizeController Internal (1.3.0 source): present when `resizable`.

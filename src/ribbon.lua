@@ -27,6 +27,7 @@ function M.create(app)
 	local overlayToggle ---@type prettyui.CheckboxButton?
 	local headerToggle ---@type prettyui.CheckboxButton?
 	local heightToggle ---@type prettyui.CheckboxButton?
+	local borderToggle ---@type prettyui.CheckboxButton?
 	local layoutRadio ---@type prettyui.RadioButton?
 	local compactToggle ---@type prettyui.CheckboxButton?
 	local alarmToggle ---@type prettyui.CheckboxButton?
@@ -134,7 +135,7 @@ function M.create(app)
 	local function forget()
 		dropTips()
 		view, summary, overlayToggle, layoutRadio, compactToggle, alarmToggle = nil, nil, nil, nil, nil, nil
-		headerToggle, heightToggle = nil, nil
+		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID = nil, nil, nil
 	end
@@ -203,9 +204,16 @@ function M.create(app)
 			actions.setOverlayVisible)
 		headerToggle = toggle("Show overlay header", "header", app.overlaySettings.showHeader ~= false,
 			actions.setOverlayHeader,
-			"The TIMERS title with the add, layout and hide buttons. Without it, use this"
+			"The TIMERS title with the add, layout, and hide buttons. Without it, use this"
 				.. " window for those; while the game's interface is unlocked, a thin bar along"
-				.. " the overlay's top drags it, and its X hides it.")
+				.. " the overlay's top drags it, and its X hides it.<br><br>Alt-drag moves the"
+				.. " overlay even while the game's interface is locked, so you can place it again"
+				.. " after its height changes.")
+		borderToggle = toggle("Show overlay border", "border", app.overlaySettings.showBorder ~= false,
+			actions.setOverlayBorder,
+			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
+				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
+				.. " 50% opaque, so you can see its edges to move or resize it.")
 		heightToggle = toggle("Manual overlay height", "height", app.overlaySettings.manualHeight == true,
 			actions.setOverlayManualHeight,
 			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
@@ -363,6 +371,10 @@ function M.create(app)
 		local header = app.overlaySettings.showHeader ~= false
 		if headerToggle and headerToggle:IsSelected("header") ~= header then
 			headerToggle:SetSelected("header", header, false)
+		end
+		local border = app.overlaySettings.showBorder ~= false
+		if borderToggle and borderToggle:IsSelected("border") ~= border then
+			borderToggle:SetSelected("border", border, false)
 		end
 		local manual = app.overlaySettings.manualHeight == true
 		if heightToggle and heightToggle:IsSelected("height") ~= manual then

@@ -52,7 +52,8 @@ function M.create(app)
 	-- Pause the countdown while the pointer is over `component`. Returns true so
 	-- PrettyUI's own listeners (tooltips, dragging) still run.
 	local function watchHover(component)
-		if not component then
+		-- `titleDrag` is a PrettyUI internal: skip it if it's gone or no longer a component.
+		if not (component and component.Subscribe) then
 			return
 		end
 		component:Subscribe(ui.Hook.ONMOUSEOVER, HOOK_ID, function()

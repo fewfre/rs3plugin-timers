@@ -19,7 +19,8 @@
 --            down the first column, then the next.
 --            Compact: shorter rows without the buttons, the countdown on the right:
 --              [fill....] Name ...                     12:34
---   cards    side by side, wrapping onto new lines:
+--   cards    side by side, each as wide as its name needs (110 to 220 px),
+--            wrapping onto new lines:
 --              [Name ...        (||)]  [Name ...        (||)]
 --              [12:34            (:)]  [PAUSED           (:)]
 --            Compact: small pills, just the name over the fill, each as wide as
@@ -104,13 +105,14 @@ local WARN_TEXT = "Game clock hidden: timers will wait at login"
 local WARN_TIP = "The game only updates its clock while the clock is shown. If it's still"
 	.. " hidden at your next login, running timers wait until you show it (Settings >"
 	.. " Interfaces > Game Clock) to count the time you were away."
--- Cells per layout and size (layoutOf): a fixed width `w`, or `minW` (stretched to
--- fill: as many per line as fit). `down`: fill each column before the next.
+-- Cells per layout and size (layoutOf): stretched to fill (a list's columns, at
+-- least `minW`), or `fitsNames`. `down`: fill each column before the next.
 -- `columns`: split into the plugin window's number of columns, as many as fit at
 -- `minW` each. `buttons`: pause and menu buttons (else the cell takes the click
 -- and has a tooltip). `time`: the countdown beside the name, centred ("centre") or
 -- at the right ("right"), its text `textY` down; on a line of its own ("below");
--- or not shown. `fitsNames`: each as wide as its name needs (packPills).
+-- or not shown. `fitsNames`: each as wide as its name needs (`nameExtra` more for
+-- its insets and buttons), `minW` to `maxW`, packed onto lines (packCards).
 local CELL_GAP = 4
 -- The narrowest a list column gets, kept low so the columns asked for show as
 -- soon as they can still be read: the name (38 px or more), the centred countdown
@@ -118,38 +120,46 @@ local CELL_GAP = 4
 -- buttons and with the countdown at the right, the name 34 px or more.
 local LIST_MIN_W = 160
 local LIST_COMPACT_MIN_W = 110
+local PILL_PAD = 4 -- a compact card's name, in from each side
 local LAYOUTS = {
 	list = { base = "list", minW = LIST_MIN_W, h = ROW_H, down = true, columns = true, buttons = true,
 		time = "centre", textY = 4 },
 	listCompact = { base = "list", compact = true, minW = LIST_COMPACT_MIN_W, h = 22, down = true, columns = true,
 		time = "right", textY = 1 },
-	cards = { base = "cards", w = 136, h = 44, buttons = true, time = "below" }, -- two per line at the default width
-	cardsCompact = { base = "cards", compact = true, fitsNames = true, h = 22 },
+	-- The name 6 in, then the buttons on the right (BTN and 4 either side); at least
+	-- wide enough for any countdown on the line below.
+	cards = { base = "cards", fitsNames = true, nameExtra = 12 + BTN + 4, minW = 110, maxW = 220, h = 44,
+		buttons = true, time = "below" },
+	-- The name PILL_PAD in from each side.
+	cardsCompact = { base = "cards", compact = true, fitsNames = true, nameExtra = 2 * PILL_PAD, minW = 40,
+		maxW = 140, h = 22 },
 }
--- Compact cards: each as wide as its name needs (the name sits PILL_PAD in from
--- each side), PILL_MIN_W to PILL_MAX_W; longer names are cut to fit. Measured from
--- the timers at each build (a renamed timer rebuilds) into `pillWidths`, in the
--- timers' order.
-local PILL_PAD = 4
-local PILL_MIN_W = 40
-local PILL_MAX_W = 140
-local pillWidths = {} ---@type integer[]
-local function measurePills(timers, Timers)
+-- Cards: each as wide as its name needs, within its layout's `minW` to `maxW`;
+-- longer names are cut to fit. Measured from the timers at each build (a renamed
+-- timer rebuilds) into `cardWidths`, in the timers' order.
+local cardWidths = {} ---@type integer[]
+local function measureCards(spec, timers, Timers)
 	local widths = {}
 	for i, t in ipairs(timers) do
 		local display = Timers.displayName(t)
 		local w = textfit.width(display) or #display * 8
-		widths[i] = math.max(PILL_MIN_W, math.min(PILL_MAX_W, math.ceil(w) + 2 * PILL_PAD))
+		widths[i] = math.max(spec.minW, math.min(spec.maxW, math.ceil(w) + spec.nameExtra))
 	end
 	return widths
 end
--- The first `count` compact cards on lines of `inner` width, in order: each goes on
--- the current line if it fits, else starts the next. Each card's x and line (from
--- 0), and the number of lines.
-local function packPills(inner, count)
+-- A card's width in lines of `inner` width: as measured, but no wider than a line
+-- (its name is cut to fit). `fallbackW`: for a timer added since the build, until
+-- the rebuild.
+local function cardWidth(i, inner, fallbackW)
+	return math.max(1, math.min(cardWidths[i] or fallbackW, inner))
+end
+-- The first `count` cards on lines of `inner` width, in order: each goes on the
+-- current line if it fits, else starts the next. Each card's x and line (from 0),
+-- and the number of lines.
+local function packCards(inner, count, fallbackW)
 	local xs, lineOf, x, line = {}, {}, 0, 0
 	for i = 1, count do
-		local w = pillWidths[i] or PILL_MIN_W -- a timer added since the build: until the rebuild
+		local w = cardWidth(i, inner, fallbackW)
 		if x > 0 and x + w > inner then
 			x, line = 0, line + 1
 		end
@@ -169,10 +179,14 @@ M.LAYOUT_CHOICES = {
 }
 M.LAYOUT_TIP = "- List: one line per timer, in side-by-side columns as the overlay widens,"
 	.. " up to the plugin window's Max columns"
-	.. "<br>- Cards: side by side, wrapping onto new lines"
+	.. "<br>- Cards: side by side, each as wide as its name needs, wrapping onto new lines"
 M.COMPACT_TIP = "Smaller timers without buttons: click one for its actions, hover it for"
-	.. " the details. Compact cards show just the name, each as wide as it needs."
+	.. " the details. Compact cards show just the name."
 local LAYOUT_MENU_W = 150
+-- The panel's frame sprites (PrettyUI 1.3.0's createSurface), hidden with the border.
+local FRAME_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight" }
+local BORDER_REVEAL_ALPHA = 0.5
+local BORDER_REVEAL_FRAME = 0.35 -- the frame, when it shows only while customising
 local SCROLLBAR = 18 -- PrettyUI's scrollbar (16) and its gap (2), taken from the content width
 local PANEL_BORDER = 4 -- PrettyUI Panel frame; content starts inside it
 -- The thin bar shown along the top of the overlay, inside its frame, while the
@@ -264,12 +278,14 @@ end
 -- arms of each corner) whatever the min/max sizes, so the top, bottom and corners
 -- showed resize cursors that couldn't do anything. PrettyUI's handle geometry is
 -- kept (it re-places handles every tick); only what each handle does changes:
---   * top/bottom edges and their corner arms ("n", "s", "*_h"): clickthrough, so
---     they show no cursor and can't be grabbed;
+--   * top/bottom edges and their corner arms ("n", "s", "*_h"): hidden and
+--     clickthrough, so they show no cursor and can't be grabbed (clickthrough alone
+--     still showed the vertical cursor in the client). PrettyUI shows an enabled
+--     handle again on every refresh, so they're hidden again after each;
 --   * the corner arms on the left/right edges ("*_v"): the horizontal cursor. With
 --     the height fixed, dragging one only changes the width, like the side edges.
 -- PrettyUI resets a handle's clickthrough and cursor only when it enables or
--- disables it, so this re-applies just then, not every tick. Relies on PrettyUI
+-- disables it, so those are re-applied just then, not every tick. Relies on PrettyUI
 -- 1.3.0 internals (panel.dockResize and its handles); skipped if they aren't there.
 local function setCursor(component, cursor)
 	local cursorID = type(cursor) == "number" and cursor or cursor and cursor.id
@@ -295,6 +311,10 @@ local function horizontalResizeOnly(p)
 		base(self, raise)
 		for key, handle in pairs(self.handles or {}) do
 			local enabled = handle.enabled == true
+			local vertical = key ~= "e" and key ~= "w" and key:sub(-2) ~= "_v"
+			if vertical and not handle.hidden then
+				handle.hidden = true
+			end
 			if adjustedFor[key] ~= enabled then
 				adjustedFor[key] = enabled
 				if enabled and key ~= "e" and key ~= "w" then
@@ -382,7 +402,7 @@ end
 -- them as fit at the layout's `minW`.
 local function perLine(name, inner, columns)
 	local spec = LAYOUTS[name]
-	local most = math.max(1, (inner + CELL_GAP) // ((spec.w or spec.minW) + CELL_GAP))
+	local most = math.max(1, (inner + CELL_GAP) // (spec.minW + CELL_GAP))
 	if spec.columns then
 		return math.max(1, math.min(most, columns or 1))
 	end
@@ -413,9 +433,9 @@ local function downPlace(i, count, per, lines)
 	return full + k // (lines - 1), k % (lines - 1)
 end
 
--- A cell's width: fixed, or the line's width shared out (list).
-local function cellWidth(name, inner, per)
-	return LAYOUTS[name].w or (inner - (per - 1) * CELL_GAP) // per
+-- A list cell's width: the line's width shared out.
+local function cellWidth(inner, per)
+	return (inner - (per - 1) * CELL_GAP) // per
 end
 
 -- Height of `lines` lines of cells, with gaps between (not after).
@@ -431,12 +451,12 @@ end
 -- layout and the resize check all use this, so they agree. PrettyUI's
 -- panel.contentWidth doesn't take the scrollbar off, so it isn't used for this.
 -- `columns`: the list's columns.
--- Compact cards have no set number per line: their lines stand in for it (what a
--- resize compares to decide on a rebuild).
+-- Cards have no set number per line: their lines stand in for it (what a resize
+-- compares to decide on a rebuild).
 local function fit(name, width, count, room, extra, columns)
 	local function arrange(inner)
 		if LAYOUTS[name].fitsNames then
-			local _, _, lines = packPills(inner, count)
+			local _, _, lines = packCards(inner, count, LAYOUTS[name].minW)
 			return lines, lines
 		end
 		local per = perLineFor(name, inner, count, columns)
@@ -500,11 +520,81 @@ function M.create(app)
 	local drag ---@type { rawX: number, rawY: number, scale: number, x: number, y: number, expanded: boolean?, moved: boolean?, heldAt: integer }?
 	local builtLocked = false -- the interface lock the panel was built for
 	local panelBusy = false -- PrettyUI was moving (Alt) or resizing the panel last tick
+	local partsHidden = false -- our parts on the plugin layer hidden with the panel (followPanelHidden)
 	local restY, restBottom -- the panel's top and bottom while PrettyUI last wasn't moving or resizing it
 	local builtInterfaceID -- the plugin layer's interface, read at build while it was loaded
 	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
 	local function backgroundAlpha()
 		return (tonumber(app.overlaySettings.opacity) or 60) / 100
+	end
+	-- With the border hidden (overlaySettings.showBorder off), the frame shows only
+	-- while the overlay can be moved or resized: the interface unlocked, Alt held
+	-- with the pointer over the overlay, or an Alt-drag going on. Then it's faint
+	-- (BORDER_REVEAL_FRAME), and the background at least BORDER_REVEAL_ALPHA, so its
+	-- edges can be seen. Alt alone doesn't: the game has many Alt shortcuts.
+	-- PrettyUI 1.3.0 internals: the panel's frame sprites (`panel.dock`), which
+	-- PrettyUI doesn't change after building them, and its Alt-drag layer
+	-- (`panel.dockDragLayer`), which takes the mouse over the panel only while Alt is
+	-- held: the pointer entering it is Alt and hover. The client reports that entry
+	-- once until the pointer leaves (seen in the client: Alt pressed again over the
+	-- overlay showed nothing until the pointer went out and back), so it also gives
+	-- the mouse's scale (pointerScale), and after that Alt checks where the mouse is.
+	local frameShown -- whether the frame shows now (nil: not applied yet)
+	local altHover = false -- the pointer entered PrettyUI's Alt-drag layer since Alt went down
+	local pointerScale -- raw mouse pixels per interface unit, from the Alt-drag layer's hover
+	-- Whether the mouse is over the panel, once pointerScale is known.
+	local function pointerOver()
+		local root = panel and panel.root
+		local origin = root and root.xyGlobal
+		local scale = pointerScale
+		if not (root and origin and scale) then
+			return false
+		end
+		local ok, raw = pcall(Mouse.GetPosition)
+		if not (ok and raw) then
+			return false
+		end
+		local x, y = raw.x / scale, raw.y / scale
+		return x >= origin.x and x < origin.x + (root.width or 0) and y >= origin.y and y < origin.y + (root.height or 0)
+	end
+	local function altDown()
+		local ok, down = pcall(function()
+			return Keyboard.IsAvailable() and Keyboard.IsAltDown()
+		end)
+		return ok and down == true
+	end
+	local function applyFrame(force)
+		local p = panel
+		local dock = p and p.dock
+		if not (p and dock and interfaceLoaded(builtInterfaceID)) then
+			return
+		end
+		local hideable = app.overlaySettings.showBorder == false
+		local alt = altDown()
+		if not alt then
+			-- Let go, the layer stops taking the mouse and may never see it leave.
+			altHover = false
+		end
+		local show = not hideable or not builtLocked or (alt and (altHover or pointerOver())) or p.dragState ~= nil
+		if show == frameShown and not force then
+			return
+		end
+		frameShown = show
+		for _, key in ipairs(FRAME_PARTS) do
+			if dock[key] then
+				dock[key].hidden = not show
+				dock[key].alpha = hideable and BORDER_REVEAL_FRAME or 1
+			end
+		end
+		local alpha = backgroundAlpha()
+		if hideable and show then
+			alpha = math.max(alpha, BORDER_REVEAL_ALPHA)
+		end
+		-- As PrettyUI 1.3.0 applies it (Panel:_SetBackgroundTransparency).
+		p.backgroundAlpha = alpha
+		if dock.background then
+			dock.background.alpha = alpha * (p.transparencyScale or 1)
+		end
 	end
 	-- How far the cells are scrolled: menus dropped from them move up by this much.
 	local function scrollOffset()
@@ -625,6 +715,7 @@ function M.create(app)
 		local parts = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer,
 			container = container, barClose = titleBar and titleBar.close, interfaceID = builtInterfaceID }
 		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
+		partsHidden = false
 		dragLayer, container, titleBar, drag = nil, nil, nil, nil
 		return parts
 	end
@@ -715,11 +806,11 @@ function M.create(app)
 		end
 
 		-- Cells in lines, as many per line as fit; a column list fills each column
-		-- top to bottom before the next; compact cards are packed at their own widths.
+		-- top to bottom before the next; cards are packed at their own widths.
 		local spec = LAYOUTS[layoutName]
 		local per, lines, pillX, pillLine
 		if spec.fitsNames then
-			pillX, pillLine, lines = packPills(innerWidth, #app.timers)
+			pillX, pillLine, lines = packCards(innerWidth, #app.timers, spec.minW)
 		else
 			per = perLineFor(layoutName, innerWidth, #app.timers, builtColumns)
 			lines = math.max(1, math.ceil(#app.timers / per))
@@ -730,13 +821,13 @@ function M.create(app)
 			header.warning:SetSize(innerWidth, WARN_H)
 			header.warning.content = textfit.fit(header.warningText or WARN_TEXT, innerWidth)
 		end
-		local cellW, h = per and cellWidth(layoutName, innerWidth, per), spec.h
+		local cellW, h = per and cellWidth(innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
 			local r = rows[t]
 			if r then
 				local w, x, line
 				if pillX then
-					w, x, line = pillWidths[i] or PILL_MIN_W, PAD + pillX[i], pillLine[i]
+					w, x, line = cardWidth(i, innerWidth, spec.minW), PAD + pillX[i], pillLine[i]
 				else
 					local col
 					col, line = (i - 1) % per, (i - 1) // per
@@ -874,6 +965,33 @@ function M.create(app)
 			app.defer(actions.saveOverlay)()
 		end
 		return false
+	end
+
+	-- Our own parts on the plugin layer (the drag layer, the bar's X) aren't PrettyUI
+	-- components, so they hide with the panel here. PrettyUI 1.4.0 hides its components
+	-- while the world map is open (its changelog); left showing, the drag layer would
+	-- take clicks over the map and the X float on it.
+	-- ponytail: how 1.4.0 hides them (the panel root's hidden, or its parent's) is a
+	-- guess until it's out; either is followed.
+	local function followPanelHidden()
+		local root = panel and panel.root
+		if not root then
+			return
+		end
+		local hidden = root.hidden == true or root.visibleGlobal == false
+		if hidden == partsHidden then
+			return
+		end
+		partsHidden = hidden
+		if hidden and drag then
+			stopDrag()
+		end
+		if dragLayer then
+			dragLayer.hidden = hidden
+		end
+		if titleBar then
+			titleBar.close.hidden = hidden
+		end
 	end
 
 	-- The drag layer: on the plugin layer (not in the panel), so that once a drag
@@ -1154,7 +1272,9 @@ function M.create(app)
 
 		layoutName = layoutOf(settings)
 		builtColumns = columnsOf(settings)
-		pillWidths = measurePills(app.timers, Timers)
+		if LAYOUTS[layoutName].fitsNames then
+			cardWidths = measureCards(LAYOUTS[layoutName], app.timers, Timers)
+		end
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
 		-- a resize by hand (applyResize) changes it.
@@ -1228,6 +1348,21 @@ function M.create(app)
 			end,
 		})
 		panel = p
+		altHover = false
+		local altLayer = p.dockDragLayer
+		if altLayer and altLayer.Subscribe then
+			altLayer:Subscribe(ui.Hook.ONMOUSEOVER, HOOK_ID, function(component, x, y)
+				altHover = true
+				local ok, raw = pcall(Mouse.GetPosition)
+				local at = type(x) == "number" and type(y) == "number"
+				pointerScale = screenScale(component or altLayer, at and x or 0, at and y or 0, at and ok and raw or nil)
+				return true
+			end)
+			altLayer:Subscribe(ui.Hook.ONMOUSELEAVE, HOOK_ID, function()
+				altHover = false
+				return true
+			end)
+		end
 		if not builtManual then
 			horizontalResizeOnly(p)
 		end
@@ -1309,6 +1444,8 @@ function M.create(app)
 		-- contentHeight is set through the options: Panel itself has no SetContentHeight
 		-- (only its inner content owners do).
 		refresh()
+		frameShown = nil
+		applyFrame(true)
 		dropOld() -- now that the new panel holds PrettyUI's subscriptions
 	end
 
@@ -1331,8 +1468,10 @@ function M.create(app)
 		local count = #app.timers
 		local columns = columnsOf(settings)
 		local frame = 2 * PANEL_BORDER + 2 * PAD
-		pillWidths = measurePills(app.timers, Timers)
-		local cellW, per = spec.w, count
+		if spec.fitsNames then
+			cardWidths = measureCards(spec, app.timers, Timers)
+		end
+		local cellW, per = nil, count
 		if spec.columns then
 			-- Each timer's name in full and the widest countdown it shows.
 			-- Centred, the countdown leaves each half the name (or the buttons) and
@@ -1351,18 +1490,18 @@ function M.create(app)
 			-- As many columns as it will show: no more than the timers.
 			per = math.min(columns, math.max(1, count))
 		end
-		-- The width that puts the timers on `lines` lines: fixed cells split as evenly
-		-- as possible; compact cards, the narrowest width they pack into that many.
+		-- The width that puts the timers on `lines` lines: cards, the narrowest width
+		-- they pack into that many; a list, its columns (its lines follow from them).
 		local function widthFor(lines)
 			if spec.fitsNames then
 				local lo, hi = 0, 0
 				for i = 1, count do
-					lo = math.max(lo, pillWidths[i])
-					hi = hi + pillWidths[i] + (i > 1 and CELL_GAP or 0)
+					lo = math.max(lo, cardWidths[i])
+					hi = hi + cardWidths[i] + (i > 1 and CELL_GAP or 0)
 				end
 				while lo < hi do
 					local mid = (lo + hi) // 2
-					if select(3, packPills(mid, count)) <= lines then
+					if select(3, packCards(mid, count, spec.minW)) <= lines then
 						hi = mid
 					else
 						lo = mid + 1
@@ -1370,8 +1509,7 @@ function M.create(app)
 				end
 				return lo + frame
 			end
-			local n = spec.columns and per or math.ceil(count / lines)
-			return math.max(1, n) * (cellW + CELL_GAP) - CELL_GAP + frame
+			return per * (cellW + CELL_GAP) - CELL_GAP + frame
 		end
 		-- Plus the scrollbar (it comes off the cells' width) when the lines don't fit
 		-- the overlay's height.
@@ -1601,6 +1739,7 @@ function M.create(app)
 				closeMenu()
 				dropParts(takeParts())
 			end
+			followPanelHidden()
 			if drag and tickCount - drag.heldAt > RELEASE_TICKS then
 				-- ONHOLD repeats while the button is held: none for a while means the
 				-- release never reached us (say, let go outside the game window). End
@@ -1649,6 +1788,9 @@ function M.create(app)
 					restY, restBottom = panel.root.y, panel.root.y + (panel.height or 0)
 				end
 			end
+			if panel and app.overlaySettings.showBorder == false then
+				applyFrame() -- Alt pressed or let go
+			end
 			if dirty then
 				build()
 				if reopenMenuFor then
@@ -1677,16 +1819,15 @@ function M.create(app)
 				return
 			end
 			local p = panel
-			local background = p and p.dock and p.dock.background
-			if not (p and background) then
-				if p then
-					dirty = true -- no PrettyUI internals: rebuild to apply it
-				end
+			if p and not (p.dock and p.dock.background) then
+				dirty = true -- no PrettyUI internals: rebuild to apply it
 				return
 			end
-			-- As PrettyUI 1.3.0 applies it (Panel:_SetBackgroundTransparency).
-			p.backgroundAlpha = backgroundAlpha()
-			background.alpha = p.backgroundAlpha * (p.transparencyScale or 1)
+			applyFrame(true)
+		end,
+		-- Apply overlaySettings.showBorder, without a rebuild.
+		applyBorder = function()
+			applyFrame(true)
 		end,
 	}
 end

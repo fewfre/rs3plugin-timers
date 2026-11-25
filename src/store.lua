@@ -23,6 +23,7 @@ M.OVERLAY_DEFAULTS = {
 	width = 300,
 	visible = true,
 	showHeader = true,
+	showBorder = true, -- the overlay's frame (off: faint, only while it can be moved or resized)
 	layout = "list", -- or "cards"
 	compact = false, -- the smaller version of the layout
 	columns = 10, -- the list's most columns: more show as the overlay widens, up to it
@@ -105,7 +106,7 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, compact, columns, opacity, manualHeight, height?,
+-- { x, y, width, visible, showHeader, showBorder, layout, compact, columns, opacity, manualHeight, height?,
 -- popupX?, popupY?, popupSeconds, masterAlarms }: the overlay panel (columns: the
 -- list's columns; opacity: its background, in
 -- percent; height: as last set by hand, nil = fit the timers), the finish popup's spot
@@ -121,6 +122,7 @@ function M.loadOverlay()
 			width = d.width,
 			visible = d.visible,
 			showHeader = d.showHeader,
+			showBorder = d.showBorder,
 			layout = d.layout,
 			compact = d.compact,
 			columns = d.columns,
@@ -136,6 +138,7 @@ function M.loadOverlay()
 		width = tonumber(stored.width) or d.width,
 		visible = stored.visible ~= false,
 		showHeader = stored.showHeader ~= false,
+		showBorder = stored.showBorder ~= false,
 		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
 		compact = stored.compact == true,
 		columns = M.columns(stored.columns) or d.columns,
@@ -156,6 +159,7 @@ function M.saveOverlay(settings)
 		width = settings.width,
 		visible = settings.visible,
 		showHeader = settings.showHeader ~= false,
+		showBorder = settings.showBorder ~= false,
 		layout = settings.layout,
 		compact = settings.compact == true,
 		columns = settings.columns,
