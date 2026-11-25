@@ -23,36 +23,27 @@ M.OVERLAY_DEFAULTS = {
 	width = 300,
 	visible = true,
 	showHeader = true,
-	layout = "list",
-	columnWidth = 0, -- the column list's column width (columns near it); 0 = one column
+	layout = "list", -- or "cards"
+	compact = false, -- the smaller version of the layout
+	columns = 10, -- the list's most columns: more show as the overlay widens, up to it
 	popupSeconds = 5,
 	masterAlarms = false,
 	opacity = 60, -- the overlay's background, in percent
 	manualHeight = false, -- the overlay's height set by hand (else it fits its timers)
 }
-local LAYOUT_NAMES = { list = true, row = true, compact = true } -- src/overlay.lua's layouts
+local LAYOUT_NAMES = { list = true, cards = true } -- src/overlay.lua's layouts
 
--- The plugin window's column width slider: COLUMN_MIN to COLUMN_MAX in
--- COLUMN_STEP steps, and one step more for one column (stored as 0). COLUMN_MIN is
--- src/overlay.lua's COLUMN_MIN_W, the narrowest a column gets.
-M.COLUMN_MIN = 200
-M.COLUMN_MAX = 800
-M.COLUMN_STEP = 20
-M.COLUMN_ONE_STOP = M.COLUMN_MAX + M.COLUMN_STEP -- the slider's last stop: one column
+-- The plugin window's max columns slider: 1 to COLUMNS_MAX.
+M.COLUMNS_MAX = 10
 
--- A valid column width: 0 (one column) for 0 or less, or anything past
--- COLUMN_MAX; else COLUMN_MIN to COLUMN_MAX in COLUMN_STEP steps. nil if `value`
--- isn't a number.
-function M.columnWidth(value)
+-- A valid number of columns: a whole number, 1 to COLUMNS_MAX (rounded and held
+-- in range), or nil if `value` isn't a number.
+function M.columns(value)
 	local n = tonumber(value)
 	if not n or n ~= n then
 		return nil
 	end
-	if n <= 0 or n > M.COLUMN_MAX then
-		return 0
-	end
-	n = math.max(M.COLUMN_MIN, n)
-	return M.COLUMN_MIN + math.floor((n - M.COLUMN_MIN) / M.COLUMN_STEP + 0.5) * M.COLUMN_STEP
+	return math.tointeger(math.max(1, math.min(M.COLUMNS_MAX, math.floor(n + 0.5))))
 end
 
 -- The plugin window's opacity slider moves in these steps.
@@ -114,9 +105,9 @@ function M.markDevChatGrantDone()
 	end
 end
 
--- { x, y, width, visible, showHeader, layout, columnWidth, opacity, manualHeight, height?,
--- popupX?, popupY?, popupSeconds, masterAlarms }: the overlay panel (columnWidth: the
--- column list's column width, 0 = one column; opacity: its background, in
+-- { x, y, width, visible, showHeader, layout, compact, columns, opacity, manualHeight, height?,
+-- popupX?, popupY?, popupSeconds, masterAlarms }: the overlay panel (columns: the
+-- list's columns; opacity: its background, in
 -- percent; height: as last set by hand, nil = fit the timers), the finish popup's spot
 -- (nil = default, top centre) and how long it stays (0 = until closed), and whether
 -- alarms play at master volume. Missing or invalid fields take the defaults.
@@ -131,7 +122,8 @@ function M.loadOverlay()
 			visible = d.visible,
 			showHeader = d.showHeader,
 			layout = d.layout,
-			columnWidth = d.columnWidth,
+			compact = d.compact,
+			columns = d.columns,
 			opacity = d.opacity,
 			manualHeight = d.manualHeight,
 			popupSeconds = d.popupSeconds,
@@ -145,7 +137,8 @@ function M.loadOverlay()
 		visible = stored.visible ~= false,
 		showHeader = stored.showHeader ~= false,
 		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
-		columnWidth = M.columnWidth(stored.columnWidth) or d.columnWidth,
+		compact = stored.compact == true,
+		columns = M.columns(stored.columns) or d.columns,
 		opacity = M.opacity(stored.opacity) or d.opacity,
 		manualHeight = stored.manualHeight == true,
 		height = tonumber(stored.height),
@@ -164,7 +157,8 @@ function M.saveOverlay(settings)
 		visible = settings.visible,
 		showHeader = settings.showHeader ~= false,
 		layout = settings.layout,
-		columnWidth = settings.columnWidth,
+		compact = settings.compact == true,
+		columns = settings.columns,
 		opacity = settings.opacity,
 		manualHeight = settings.manualHeight == true,
 		height = settings.height,
@@ -173,6 +167,12 @@ function M.saveOverlay(settings)
 		popupSeconds = settings.popupSeconds,
 		masterAlarms = settings.masterAlarms == true,
 	})
+end
+
+-- Forget the saved settings (overlay, popups, alarms): loadOverlay() gives the
+-- defaults again, as for a fresh install. Timers are kept.
+function M.resetOverlay()
+	PersistentDB:Delete(OVERLAY_KEY)
 end
 
 return M

@@ -296,13 +296,13 @@ function actions.setOverlayOpacity(percent)
 	sliderSaveIn = 25
 end
 
--- The column list's column width (the plugin window's slider; 0 = one column).
-function actions.setOverlayColumnWidth(width)
-	local w = store.columnWidth(width)
-	if not w or w == app.overlaySettings.columnWidth then
+-- The list's columns (the plugin window's slider).
+function actions.setOverlayColumns(columns)
+	local n = store.columns(columns)
+	if not n or n == app.overlaySettings.columns then
 		return
 	end
-	app.overlaySettings.columnWidth = w
+	app.overlaySettings.columns = n
 	if app.overlaySettings.layout == "list" then
 		overlay.invalidate() -- rebuilt for the new number of columns
 	end
@@ -338,7 +338,7 @@ function actions.setOverlayHeader(show)
 	ribbon.refresh()
 end
 
--- "list", "row" or "compact" (src/overlay.lua).
+-- "list" or "cards" (src/overlay.lua).
 function actions.setOverlayLayout(layout)
 	if app.overlaySettings.layout == layout then
 		return
@@ -346,7 +346,19 @@ function actions.setOverlayLayout(layout)
 	app.overlaySettings.layout = layout
 	actions.saveOverlay()
 	overlay.invalidate() -- rebuilt with the new layout (its header icon and menu too)
-	ribbon.refresh() -- the plugin window's dropdown, when picked from the overlay
+	ribbon.refresh() -- the plugin window's choice, when picked from the overlay
+end
+
+-- The smaller version of the layout, without buttons (src/overlay.lua).
+function actions.setOverlayCompact(on)
+	on = on == true
+	if app.overlaySettings.compact == on then
+		return
+	end
+	app.overlaySettings.compact = on
+	actions.saveOverlay()
+	overlay.invalidate()
+	ribbon.refresh() -- the plugin window's checkbox, when set from the overlay
 end
 
 -- Size the overlay's width to its timers (the plugin window's "Auto-fit width"),
@@ -365,6 +377,28 @@ function actions.fitOverlayWidth()
 	end
 	actions.saveOverlay()
 	overlay.invalidate()
+end
+
+-- The plugin window's dev-only "Reset all settings": every setting back to its
+-- default, as a fresh install has them (nothing saved until the next change), to
+-- test the defaults. Timers are kept. The settings table is refilled in place, so
+-- the overlay and popups keep reading the same one.
+function actions.resetSettings()
+	-- Saves still pending (a slider's, or the overlay's after a resize) would write
+	-- the settings back before anything has changed.
+	sliderSaveIn = 0
+	overlay.dropPendingSave()
+	store.resetOverlay()
+	local settings = app.overlaySettings
+	for key in pairs(settings) do
+		settings[key] = nil
+	end
+	for key, value in pairs(store.loadOverlay()) do
+		settings[key] = value
+	end
+	overlay.invalidate()
+	popup.rebuild() -- a popup that's up moves back to the default spot
+	ribbon.remount() -- every control shows its default
 end
 
 function actions.resetOverlayPosition()

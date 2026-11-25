@@ -32,17 +32,20 @@ it first.
   plugin window, drag its top or bottom edge to set the height. Position, width
   and that height are saved. **+** adds a timer; the eye button hides the overlay; the layout button
   (a list or grid icon, its tooltip describing each layout) opens a menu of the
-  layouts. The header (title and those buttons) can be hidden from the plugin
-  window. The overlay is at least 220 px wide, and up to the width of the screen.
-- **Overlay layouts** (plugin window, or the header's layout button): **Column list**
-  (the rows above; with a column width set in the plugin window, the overlay
-  splits them into as many side-by-side columns as keep each closest to it,
-  none under 200 px, sharing the width evenly, filled down each column and only
-  as many as the timers need; "Full", the default, keeps one column; the width is a target, so columns come out near it rather than exactly at it), **Row** (cards side by side, name over countdown, with the
+  layouts and the Compact checkbox. The header (title and those buttons) can be hidden from the plugin
+  window. The overlay is at least 180 px wide, and up to the width of the screen.
+- **Overlay layouts** (plugin window, or the header's layout button): **List**
+  (the rows above, in up to 10 side-by-side columns (Max columns, in the plugin window; 10 by default, so more show as the overlay widens),
+  sharing the width evenly and filled down each column (the first ones may be a
+  timer longer: 4 timers in 3 columns are 2, 1 and 1), never more columns than
+  timers; fewer show while the overlay is too narrow for them, as a column
+  is never under 160 px, or 110 px compact) and **Cards** (side by side, name over countdown, with the
   pause / restart button beside the name and the menu button below it; they wrap onto new lines,
-  so the overlay's width sets how many fit per line), and **Row (compact)** (small
-  pills with just the name over the progress fill; hover one for the time left,
-  click it for the action menu, which then also has Pause / Resume).
+  so the overlay's width sets how many fit per line). **Compact** makes either
+  smaller, without buttons: shorter list rows (name, countdown at the right), or
+  small card pills with just the name over the progress fill, each as wide as
+  its name needs (up to 140 px; longer names are cut), as many per line as fit. Hover one for the details,
+  click it for the action menu, which then also has Pause / Resume.
 - **Add / edit window.** Name (optional; a blank name shows the duration, like
   "1h 30m"), hours and minutes (a blank field is 0; the 0 shows as a placeholder), "Popup when
   finished", "Pulse when finished", and an alarm sound
@@ -60,10 +63,11 @@ it first.
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
 - **Ribbon icon.** Opens the plugin window: add a timer, show/hide the overlay
-  or its header, set its height by hand, pick its layout and the column list's column width, set its background
+  or its header, set its height by hand, pick its layout (and Compact) and the list's max columns, set its background
   opacity (60% by default), fit its width to the timers ("Auto-fit width": every card
-  or column on one line, split evenly over the fewest lines that fit the screen if
-  not; as one column, the longest name in full; with the overlay shown), reset its position and size, and under "Popup alerts" set how
+  on one line, or over the fewest lines that fit the screen; a list, one column per
+  timer up to Max columns, each wide enough for the longest name in full; with the
+  overlay shown), reset its position and size, and under "Popup alerts" set how
   long popups stay, show a test popup, or reset the popup's position.
 - **Saving.** Timers are saved on every change, when one finishes, and on
   shutdown (logging out included): a running timer by the time it ends, a paused
@@ -188,9 +192,9 @@ lua spec/ui_smoke.lua
   the timers that finished.
 - **Changed:** Alt1 reordered timers by dragging; here, use the arrows in a
   timer's action menu.
-- **Changed:** Alt1's grid/list toggle became three overlay layouts: column list
-  (rows, adding columns as the overlay widens), row (cards that wrap, like a grid)
-  and row (compact) (pills).
+- **Changed:** Alt1's grid/list toggle became two overlay layouts: list (rows,
+  in up to ten columns) and cards (wrapping, like a grid), each
+  with a compact version without buttons.
 - **Audio:** Alt1's preset sounds (Reception Bell, Notification 1-3, ...) are
   not included: the alarms are the game's own sounds and voice lines, played by
   name (below), so the plugin bundles no sound files. Jagex's plugin guidelines
@@ -246,7 +250,7 @@ said).
 
 ## Known unverified seams (needs the client to confirm)
 Seen working in the beta client: the overlay (rows, buttons, action menu, Alt-drag,
-resizing, tooltips), the three layouts, the add/edit window, the game-sound alarms
+resizing, tooltips), the list and cards layouts and their compact versions, the add/edit window, the game-sound alarms
 (looked up by name) and the missing-sound fallback, finish popups, catch-up
 for time logged out from the game clock (with the clock shown) and from chat
 timestamps (also with chat timestamps hidden). Not yet confirmed:

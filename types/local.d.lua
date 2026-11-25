@@ -121,6 +121,15 @@ local CheckboxButton = {}
 ---@param notify? boolean
 function CheckboxButton:SetSelected(value, selected, notify) end
 
+---@class prettyui.RadioButton
+local RadioButton = {}
+
+--- Selects a choice (nil clears it). `notify = false` skips onChange (1.3.0 source).
+---@param value any
+---@param notify? boolean
+---@return boolean
+function RadioButton:SetSelectedValue(value, notify) end
+
 --- Constructs a native component with PrettyUI's inherited ID policy and fresh
 --- ID checks. Prefer this over raw `ui.X.new` beneath PrettyUI hosts.
 ---@generic T

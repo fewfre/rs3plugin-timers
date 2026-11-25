@@ -111,7 +111,9 @@
   in the client, Nov 2026). So no volume slider of our own for game sounds; the plugin
   window's "Use master volume" (master bus on/off) is the only level control.
   A dev plugin lists "Test: missing sound (dev only)", a name the game doesn't have: pick it
-  and save to see the missing-alarm handling (editor note, fallback sound). For
+  and save to see the missing-alarm handling (editor note, fallback sound). Its plugin window
+  also has "Reset all settings" (Dev section, at the bottom): it deletes the saved settings
+  so every one is back at its default, as after a fresh install; timers are kept. For
   plugin resources, should they come back: `audio.Play(Plugin.resources.<name>, params)` loads
   the resource itself; `PluginResource:Load()` returns a status enum, not the resource.
 - `ui.InputField:Setup(visibility, filter, maxLength)`: the first argument is

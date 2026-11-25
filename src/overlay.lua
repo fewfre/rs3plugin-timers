@@ -9,24 +9,28 @@
 -- bottom edges set the height instead. Position, width and that height are saved.
 -- The header (which the plugin window can hide) holds the title and Add / Hide
 -- buttons and stays put while the timers below it scroll; one cell per timer,
--- laid out as the plugin window chooses (overlaySettings.layout):
+-- laid out as the plugin window chooses (overlaySettings.layout, and .compact for
+-- the smaller version of either):
 --
 --   list     one row each, countdown centred as in Alt1:
 --              [fill....] Name ...        12:34              (||) (:)
---            split into side-by-side columns as close to
---            overlaySettings.columnWidth wide as the width allows (0: one
---            column), sharing it evenly; filled down the first column, then the next
---   row      cards side by side, wrapping onto new lines:
+--            split into overlaySettings.columns side-by-side columns sharing the
+--            width evenly (fewer while the overlay is too narrow for them); filled
+--            down the first column, then the next.
+--            Compact: shorter rows without the buttons, the countdown on the right:
+--              [fill....] Name ...                     12:34
+--   cards    side by side, wrapping onto new lines:
 --              [Name ...        (||)]  [Name ...        (||)]
 --              [12:34            (:)]  [PAUSED           (:)]
---   compact  small pills, just the name over the fill; details in a tooltip:
+--            Compact: small pills, just the name over the fill, each as wide as
+--            its name needs (up to 140 px), as many per line as fit:
 --              [Herb r...] [Farm run] [Bird h...]
 --
--- In list and row, the first button pauses / resumes (restarts once done) and the
--- second opens a small action menu under it: Restart, Edit, Delete, and Up / Down
--- to reorder (with more than one timer). A pill has no buttons: clicking it opens
--- the menu, which then also has Pause / Resume. A click anywhere else on the
--- overlay closes the menu.
+-- With buttons, the first pauses / resumes (restarts once done) and the second
+-- opens a small action menu under it: Restart, Edit, Delete, and Up / Down to
+-- reorder (with more than one timer). Compact cells have no buttons: clicking one
+-- opens the menu, which then also has Pause / Resume, and its tooltip has the
+-- details. A click anywhere else on the overlay closes the menu.
 --
 -- Rows are hand-built from native components (like Chore Tracker's rows),
 -- because PrettyUI has no progress bar and its flow rows can't layer a fill
@@ -51,7 +55,7 @@ local M = {}
 
 -- Layout, in interface units.
 local DEFAULT_WIDTH = store.OVERLAY_DEFAULTS.width
-local MIN_WIDTH = 220
+local MIN_WIDTH = 180 -- the header's title and buttons; a list row's name still gets about 40 px
 local PAD = 4 -- inset of rows inside the panel content (sides, bottom, top without header)
 local HEADER_TOP = 2 -- header title and buttons, from the top
 local HEADER_H = 26
@@ -100,30 +104,74 @@ local WARN_TEXT = "Game clock hidden: timers will wait at login"
 local WARN_TIP = "The game only updates its clock while the clock is shown. If it's still"
 	.. " hidden at your next login, running timers wait until you show it (Settings >"
 	.. " Interfaces > Game Clock) to count the time you were away."
--- Cells per layout: a fixed width `w`, or `minW` (stretched to fill: as many per
--- line as fit). `down`: fill each column before the next. `columns`: split into
--- columns near the plugin window's column width (none set: one column).
+-- Cells per layout and size (layoutOf): a fixed width `w`, or `minW` (stretched to
+-- fill: as many per line as fit). `down`: fill each column before the next.
+-- `columns`: split into the plugin window's number of columns, as many as fit at
+-- `minW` each. `buttons`: pause and menu buttons (else the cell takes the click
+-- and has a tooltip). `time`: the countdown beside the name, centred ("centre") or
+-- at the right ("right"), its text `textY` down; on a line of its own ("below");
+-- or not shown. `fitsNames`: each as wide as its name needs (packPills).
 local CELL_GAP = 4
--- The narrowest a split column gets: about a lone column in the narrowest overlay
--- (MIN_WIDTH less frame and padding); the column width slider's low end.
-local COLUMN_MIN_W = store.COLUMN_MIN
+-- The narrowest a list column gets, kept low so the columns asked for show as
+-- soon as they can still be read: the name (38 px or more), the centred countdown
+-- and the buttons, about a lone column in the narrowest overlay; compact, without
+-- buttons and with the countdown at the right, the name 34 px or more.
+local LIST_MIN_W = 160
+local LIST_COMPACT_MIN_W = 110
 local LAYOUTS = {
-	list = { minW = COLUMN_MIN_W, h = ROW_H, down = true, columns = true },
-	row = { w = 136, h = 44 }, -- two per line at the default width
-	compact = { w = 88, h = 22 }, -- three per line at the default width
+	list = { base = "list", minW = LIST_MIN_W, h = ROW_H, down = true, columns = true, buttons = true,
+		time = "centre", textY = 4 },
+	listCompact = { base = "list", compact = true, minW = LIST_COMPACT_MIN_W, h = 22, down = true, columns = true,
+		time = "right", textY = 1 },
+	cards = { base = "cards", w = 136, h = 44, buttons = true, time = "below" }, -- two per line at the default width
+	cardsCompact = { base = "cards", compact = true, fitsNames = true, h = 22 },
 }
+-- Compact cards: each as wide as its name needs (the name sits PILL_PAD in from
+-- each side), PILL_MIN_W to PILL_MAX_W; longer names are cut to fit. Measured from
+-- the timers at each build (a renamed timer rebuilds) into `pillWidths`, in the
+-- timers' order.
+local PILL_PAD = 4
+local PILL_MIN_W = 40
+local PILL_MAX_W = 140
+local pillWidths = {} ---@type integer[]
+local function measurePills(timers, Timers)
+	local widths = {}
+	for i, t in ipairs(timers) do
+		local display = Timers.displayName(t)
+		local w = textfit.width(display) or #display * 8
+		widths[i] = math.max(PILL_MIN_W, math.min(PILL_MAX_W, math.ceil(w) + 2 * PILL_PAD))
+	end
+	return widths
+end
+-- The first `count` compact cards on lines of `inner` width, in order: each goes on
+-- the current line if it fits, else starts the next. Each card's x and line (from
+-- 0), and the number of lines.
+local function packPills(inner, count)
+	local xs, lineOf, x, line = {}, {}, 0, 0
+	for i = 1, count do
+		local w = pillWidths[i] or PILL_MIN_W -- a timer added since the build: until the rebuild
+		if x > 0 and x + w > inner then
+			x, line = 0, line + 1
+		end
+		xs[i], lineOf[i] = x, line
+		x = x + w + CELL_GAP
+	end
+	return xs, lineOf, line + 1
+end
+-- Compact list rows: the countdown's text ends this far in from the right.
+local TIME_RIGHT_PAD = 6
 -- The layout choices, in the order offered (plugin window and the header's menu),
--- and the tooltip that explains them (<br> breaks lines in game text, as in
--- PrettyUI's own tooltips).
+-- and the tooltips that explain them and Compact (<br> breaks lines in game text,
+-- as in PrettyUI's own tooltips).
 M.LAYOUT_CHOICES = {
-	{ key = "list", label = "Column list" },
-	{ key = "row", label = "Row" },
-	{ key = "compact", label = "Row (compact)" },
+	{ key = "list", label = "List" },
+	{ key = "cards", label = "Cards" },
 }
-M.LAYOUT_TIP = "- Column list: one line per timer, in side-by-side columns as the overlay"
-	.. " widens (Column width, in the plugin window)"
-	.. "<br>- Row: cards side by side, wrapping onto new lines"
-	.. "<br>- Row (compact): small pills with just the name; hover for the time, click for actions"
+M.LAYOUT_TIP = "- List: one line per timer, in side-by-side columns as the overlay widens,"
+	.. " up to the plugin window's Max columns"
+	.. "<br>- Cards: side by side, wrapping onto new lines"
+M.COMPACT_TIP = "Smaller timers without buttons: click one for its actions, hover it for"
+	.. " the details. Compact cards show just the name, each as wide as it needs."
 local LAYOUT_MENU_W = 150
 local SCROLLBAR = 18 -- PrettyUI's scrollbar (16) and its gap (2), taken from the content width
 local PANEL_BORDER = 4 -- PrettyUI Panel frame; content starts inside it
@@ -309,8 +357,8 @@ local function screenScale(component, x, y, raw)
 	return percent > 0 and percent / 100 or 1
 end
 
--- No maximum of our own: as wide as the screen (the layer) allows. A column list
--- adds columns as it widens, row and compact fit more cards per line.
+-- No maximum of our own: as wide as the screen (the layer) allows. A list's
+-- columns widen with it (and fit more, up to its columns), cards fit more per line.
 local function clampWidth(w, screenWidth)
 	local width = math.max(MIN_WIDTH, math.floor(tonumber(w) or DEFAULT_WIDTH))
 	if type(screenWidth) == "number" and screenWidth >= MIN_WIDTH then
@@ -319,48 +367,55 @@ local function clampWidth(w, screenWidth)
 	return width
 end
 
+-- The LAYOUTS key for the settings: the layout (list unless cards), compact or not.
 local function layoutOf(settings)
-	return LAYOUTS[settings.layout] and settings.layout or "list"
+	local base = settings.layout == "cards" and "cards" or "list"
+	return settings.compact == true and base .. "Compact" or base
 end
 
--- The column list's column width, or nil for one column.
-local function columnEvery(settings)
-	local w = tonumber(settings.columnWidth)
-	return w and w > 0 and math.max(COLUMN_MIN_W, w) or nil
+-- The list's columns, as the plugin window set them.
+local function columnsOf(settings)
+	return store.columns(settings.columns) or store.OVERLAY_DEFAULTS.columns
 end
 
--- Cells that fit on one line of `inner` width. A column list: the number of
--- columns that comes closest to `columnW` each (nil: one column), so a column
--- swings as far above it as below (the next one is added halfway); none narrower
--- than COLUMN_MIN_W.
-local function perLine(name, inner, columnW)
+-- Cells that fit on one line of `inner` width. A list: `columns`, or as many of
+-- them as fit at the layout's `minW`.
+local function perLine(name, inner, columns)
 	local spec = LAYOUTS[name]
 	local most = math.max(1, (inner + CELL_GAP) // ((spec.w or spec.minW) + CELL_GAP))
 	if spec.columns then
-		if not columnW then
-			return 1
-		end
-		local nearest = math.floor((inner + CELL_GAP) / (columnW + CELL_GAP) + 0.5)
-		return math.max(1, math.min(most, nearest))
+		return math.max(1, math.min(most, columns or 1))
 	end
 	return most
 end
 
--- Cells per line for `count` timers. A column list fills each column top to
--- bottom, so it uses only as many columns as that takes (3 timers never get 4
--- columns, nor 5 timers 4 with one empty); stretched (cellWidth), they fill the width.
-local function perLineFor(name, inner, count, columnW)
-	local per = perLine(name, inner, columnW)
+-- Cells per line for `count` timers. A list never has more columns than timers
+-- (3 timers never get 4); stretched (cellWidth), they fill the width.
+local function perLineFor(name, inner, count, columns)
+	local per = perLine(name, inner, columns)
 	if LAYOUTS[name].down and count > 0 then
-		per = math.ceil(count / math.ceil(count / per))
+		per = math.min(per, count)
 	end
 	return per
 end
 
--- A cell's width: fixed, or the line's width shared out (column list).
+-- Where the `i`th of `count` timers goes in a list of `per` columns and `lines`
+-- lines, filled down each column. The first columns are full and the rest one
+-- shorter, so every column asked for is used (4 timers in 3: 1-2, 3, 4) rather than
+-- fewer, fuller ones (1-2, 3-4). Its column and line, from 0.
+local function downPlace(i, count, per, lines)
+	local k = i - 1
+	local full = count - per * (lines - 1) -- columns with all `lines` lines
+	if k < full * lines then
+		return k // lines, k % lines
+	end
+	k = k - full * lines
+	return full + k // (lines - 1), k % (lines - 1)
+end
+
+-- A cell's width: fixed, or the line's width shared out (list).
 local function cellWidth(name, inner, per)
-	local spec = LAYOUTS[name]
-	return spec.w or (inner - (per - 1) * CELL_GAP) // per
+	return LAYOUTS[name].w or (inner - (per - 1) * CELL_GAP) // per
 end
 
 -- Height of `lines` lines of cells, with gaps between (not after).
@@ -375,22 +430,30 @@ end
 -- them) are taller than `room`, the scrolling area's height (nil: never). Build,
 -- layout and the resize check all use this, so they agree. PrettyUI's
 -- panel.contentWidth doesn't take the scrollbar off, so it isn't used for this.
--- `columnW`: the column list's column width (nil: one column).
-local function fit(name, width, count, room, extra, columnW)
+-- `columns`: the list's columns.
+-- Compact cards have no set number per line: their lines stand in for it (what a
+-- resize compares to decide on a rebuild).
+local function fit(name, width, count, room, extra, columns)
+	local function arrange(inner)
+		if LAYOUTS[name].fitsNames then
+			local _, _, lines = packPills(inner, count)
+			return lines, lines
+		end
+		local per = perLineFor(name, inner, count, columns)
+		return per, math.max(1, math.ceil(count / per))
+	end
 	local inner = width - 2 * PANEL_BORDER - 2 * PAD
-	local per = perLineFor(name, inner, count, columnW)
-	local lines = math.max(1, math.ceil(count / per))
+	local per, lines = arrange(inner)
 	local scrolls = room ~= nil and (extra or 0) + linesHeight(name, lines) > room
 	if scrolls then
 		inner = inner - SCROLLBAR
-		per = perLineFor(name, inner, count, columnW)
-		lines = math.max(1, math.ceil(count / per))
+		per, lines = arrange(inner)
 	end
 	return inner, per, lines, scrolls
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columnWidth,
+--   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columns,
 --     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   timeStatus: nil (the time is known), "checking" or "unknown": a notice instead
@@ -411,7 +474,7 @@ function M.create(app)
 	-- nameW, shown* }
 	local rows = {}
 	local layoutName = "list" -- the layout the panel was built with
-	local builtColumnW -- the column list's column width it was built with (nil: one column)
+	local builtColumns = 1 -- the list's columns it was built with
 	local builtPerLine = 1 -- cells per line it was built for
 	local builtScrolls = false -- whether it was built with a scrollbar
 	local builtManual = false -- built with overlaySettings.manualHeight (height resizable)
@@ -458,9 +521,9 @@ function M.create(app)
 	end
 	-- fit() for the panel at `width` by `height` (frame included), as built.
 	local function measure(width, height)
-		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra, builtColumnW)
+		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra, builtColumns)
 	end
-	-- Wheel turns over something that takes the mouse (a cell's buttons, a pill, the
+	-- Wheel turns over something that takes the mouse (a cell's buttons, a compact cell, the
 	-- click catcher) stop there: pass them on to the scrolling area, as PrettyUI's
 	-- own parts do (1.3.0 internals: the scroll controller's handler; without it,
 	-- return true, passing the turn on).
@@ -589,15 +652,17 @@ function M.create(app)
 		end
 	end
 
-	-- Column list rows: centre the countdown at its text's width and return the
-	-- name's width, the room left of it.
+	-- List rows: place the countdown at its text's width, centred or (compact) at
+	-- the right, and return the name's width, the room left of it.
 	local function placeTime(r, status)
 		local tw = timeWidth(status)
-		local centre = r.w // 2
-		r.time:SetPos(centre - tw // 2, 4)
+		local x = r.timeRight and r.w - TIME_RIGHT_PAD - tw or r.w // 2 - tw // 2
+		r.time:SetPos(x, r.textY)
 		r.time:SetSize(tw, 20)
 		r.timeW = tw
-		return math.max(20, centre - tw // 2 - 10)
+		-- Centred, its text is in the middle of the box; at the right, its end, so
+		-- the box's spare width is the gap to the name.
+		return math.max(20, x - (r.timeRight and 6 or 10))
 	end
 
 	-- Size the title bar to the frame, and put the drag layer over the bar or the
@@ -650,25 +715,36 @@ function M.create(app)
 		end
 
 		-- Cells in lines, as many per line as fit; a column list fills each column
-		-- top to bottom before the next.
+		-- top to bottom before the next; compact cards are packed at their own widths.
 		local spec = LAYOUTS[layoutName]
-		local per = perLineFor(layoutName, innerWidth, #app.timers, builtColumnW)
-		local lines = math.max(1, math.ceil(#app.timers / per))
+		local per, lines, pillX, pillLine
+		if spec.fitsNames then
+			pillX, pillLine, lines = packPills(innerWidth, #app.timers)
+		else
+			per = perLineFor(layoutName, innerWidth, #app.timers, builtColumns)
+			lines = math.max(1, math.ceil(#app.timers / per))
+		end
 		if header.warning then
 			-- Under the last line: a width drag can change the number of lines.
 			header.warning:SetPos(PAD, listTop + linesHeight(layoutName, lines) + ROW_GAP)
 			header.warning:SetSize(innerWidth, WARN_H)
 			header.warning.content = textfit.fit(header.warningText or WARN_TEXT, innerWidth)
 		end
-		local w, h = cellWidth(layoutName, innerWidth, per), spec.h
+		local cellW, h = per and cellWidth(layoutName, innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
 			local r = rows[t]
 			if r then
-				local col, line = (i - 1) % per, (i - 1) // per
-				if spec.down then
-					col, line = (i - 1) // lines, (i - 1) % lines
+				local w, x, line
+				if pillX then
+					w, x, line = pillWidths[i] or PILL_MIN_W, PAD + pillX[i], pillLine[i]
+				else
+					local col
+					col, line = (i - 1) % per, (i - 1) // per
+					if spec.down then
+						col, line = downPlace(i, #app.timers, per, lines)
+					end
+					w, x = cellW, PAD + col * (cellW + CELL_GAP)
 				end
-				local x = PAD + col * (w + CELL_GAP)
 				local y = listTop + line * (h + CELL_GAP)
 				r.w, r.h = w, h
 				r.layer:SetPos(x, y)
@@ -676,18 +752,18 @@ function M.create(app)
 				r.track:SetSize(w, h)
 				r.border:SetSize(w, h)
 				local nameW
-				if layoutName == "list" then
+				if r.timeW then
 					nameW = placeTime(r, statusOf(t))
-				elseif layoutName == "row" then
+				elseif spec.time == "below" then
 					-- Two lines, each with one button on the right: the name beside the
 					-- pause / restart button, the countdown beside the menu button.
 					nameW = w - 12 - BTN - 4
 					r.time:SetSize(w - 12 - BTN - 4, 20)
 				else
-					nameW = w - 8
+					nameW = w - 2 * PILL_PAD
 				end
 				r.name:SetSize(nameW, 20)
-				if r.mainBtn and layoutName == "row" then
+				if r.mainBtn and spec.time == "below" then
 					-- Stacked on the right: pause / restart by the name, the menu below.
 					local btnX = x + w - BTN - 4
 					r.mainBtn.root:SetPos(btnX, y + 2)
@@ -712,7 +788,7 @@ function M.create(app)
 
 	-- The header, in the frame container (`content` here) above the scrolling cells.
 	local function buildHeader(content)
-		local title = text(content, PAD, HEADER_TOP, 100, 20, TITLE) -- clear of the header buttons
+		local title = text(content, PAD, HEADER_TOP, 90, 20, TITLE) -- clear of the header buttons at MIN_WIDTH
 		title.content = "TIMERS"
 		title.enabled = true -- receive hover, for the tooltip (as prettyui.Text does)
 		closesMenu(title) -- the tooltip makes it take clicks
@@ -729,8 +805,8 @@ function M.create(app)
 			actions.openEditor(nil)
 		end)
 		-- The layout choice, as in the plugin window: a menu of them under the icon.
-		header.layoutBtn = button(content, layoutName == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
-			"Layout<br>" .. M.LAYOUT_TIP, function()
+		header.layoutBtn = button(content, LAYOUTS[layoutName].base == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
+			"Layout<br>" .. M.LAYOUT_TIP .. "<br>- Compact: " .. M.COMPACT_TIP, function()
 				toggleLayoutMenu()
 			end, true)
 	end
@@ -882,11 +958,27 @@ function M.create(app)
 		border.fill = false -- outline, drawn inward
 		border.outlineThickness = 1
 
-		local r = { layer = cell, track = track, fill = fill, border = border }
-		if layoutName == "compact" then
-			r.name = text(cell, 4, 1, 20, 20, TEXT)
-			r.name.clickthrough = true
-			-- No buttons: the pill takes the click (opens the menu) and shows the
+		local spec = LAYOUTS[layoutName]
+		local r = { layer = cell, track = track, fill = fill, border = border, textY = spec.textY }
+		if spec.time == "centre" or spec.time == "right" then
+			r.timeRight = spec.time == "right"
+			r.timeW = TIME_W_FALLBACK -- placed and sized by layout()
+			r.name = text(cell, 6, spec.textY, 20, 20, TEXT)
+			r.time = text(cell, 0, spec.textY, TIME_W_FALLBACK, 20, TEXT,
+				r.timeRight and ui.AlignMode.BOTTOMRIGHT or ui.AlignMode.CENTRE)
+		elseif spec.time == "below" then -- the name over the countdown
+			r.name = text(cell, 6, 2, 20, 20, TEXT)
+			r.time = text(cell, 6, 22, 20, 20, TEXT)
+		else -- a pill: just the name
+			r.name = text(cell, PILL_PAD, 1, 20, 20, TEXT)
+		end
+		-- Let clicks on the labels through to the cell or the catcher behind.
+		r.name.clickthrough = true
+		if r.time then
+			r.time.clickthrough = true
+		end
+		if not spec.buttons then
+			-- No buttons: the cell takes the click (opens the menu) and shows the
 			-- details in a tooltip, which refresh() keeps up to date.
 			cell.clickthrough = false
 			local openMenu = app.defer(function()
@@ -900,16 +992,6 @@ function M.create(app)
 			r.tip = prettyui.Tooltip.attach(cell, content, { text = Timers.displayName(t), placement = "above" })
 			tooltips[#tooltips + 1] = r.tip
 		else
-			if layoutName == "list" then
-				r.name = text(cell, 6, 4, 20, 20, TEXT)
-				r.time = text(cell, 0, 4, TIME_W_FALLBACK, 20, TEXT, ui.AlignMode.CENTRE) -- sized by layout()
-			else -- row: name over the countdown
-				r.name = text(cell, 6, 2, 20, 20, TEXT)
-				r.time = text(cell, 6, 22, 20, 20, TEXT)
-			end
-			-- Let clicks on the labels through to the catcher (closes the action menu).
-			r.name.clickthrough = true
-			r.time.clickthrough = true
 			-- Buttons go on the panel content, not the cell (see button()).
 			-- Pause / resume, or restart once done (refresh() keeps the icon in step).
 			r.mainBtn = button(content, "PAUSE", "Pause", function()
@@ -928,7 +1010,7 @@ function M.create(app)
 		rows[t] = r
 	end
 
-	-- Open the action menu under a cell's menu button (or under the pill), or close
+	-- Open the action menu under a cell's menu button (or under a compact cell), or close
 	-- it if it is open for that timer.
 	toggleMenu = function(t)
 		local wasFor = menu and menu.timer
@@ -947,10 +1029,10 @@ function M.create(app)
 			end
 		end
 		local reorder = count > 1
-		-- Pills have no pause button, so their menu has Pause / Resume (not once done:
-		-- Restart covers that).
+		-- Compact cells have no pause button, so their menu has Pause / Resume (not
+		-- once done: Restart covers that).
 		-- Not while the timer waits for the time: what's left isn't known, so it can't pause.
-		local pauseItem = layoutName == "compact" and t.remaining > 0 and not Timers.isWaiting(t)
+		local pauseItem = not LAYOUTS[layoutName].buttons and t.remaining > 0 and not Timers.isWaiting(t)
 		local lines = 3 + (reorder and 1 or 0) + (pauseItem and 1 or 0)
 		local m = prettyui.Panel.new(layer, {
 			categoryID = "auto",
@@ -1000,8 +1082,9 @@ function M.create(app)
 		end
 	end
 
-	-- The header's layout menu: the three layouts under the icon, the current one
-	-- greyed out; closed again by the icon, a choice, or a click elsewhere.
+	-- The header's layout menu under the icon: the layouts, the current one greyed
+	-- out, and the Compact checkbox; closed again by the icon, a choice, or a click
+	-- elsewhere.
 	toggleLayoutMenu = function()
 		local wasOpen = menu and menu.layout
 		closeMenu()
@@ -1017,7 +1100,7 @@ function M.create(app)
 			x = x,
 			y = y,
 			width = LAYOUT_MENU_W,
-			height = menuHeight(#M.LAYOUT_CHOICES),
+			height = menuHeight(#M.LAYOUT_CHOICES + 1), -- the checkbox row is a little shorter
 			backgroundAlpha = 0.95,
 			scrollable = false,
 			respectInterfaceLock = false,
@@ -1025,6 +1108,7 @@ function M.create(app)
 		})
 		menu = { panel = m, layout = true }
 		local itemW = LAYOUT_MENU_W - 2 * PANEL_BORDER - 2 * MENU_PAD
+		local spec = LAYOUTS[layoutName]
 		for _, choice in ipairs(M.LAYOUT_CHOICES) do
 			local key = choice.key
 			-- Runs as PrettyUI: defer, then close the menu (it holds this button).
@@ -1032,8 +1116,14 @@ function M.create(app)
 				closeMenu()
 				actions.setOverlayLayout(key)
 			end), { width = itemW })
-			b:SetDisabled(key == layoutName)
+			b:SetDisabled(key == spec.base)
 		end
+		m:AddCheckboxButton({ { text = "Compact", value = "compact", selected = spec.compact == true } }, {
+			onChange = app.defer(function(_, _, _, selected)
+				closeMenu()
+				actions.setOverlayCompact(selected)
+			end),
+		})
 	end
 
 	local function build()
@@ -1063,7 +1153,8 @@ function M.create(app)
 		builtInterfaceID = layer.interfaceID
 
 		layoutName = layoutOf(settings)
-		builtColumnW = columnEvery(settings)
+		builtColumns = columnsOf(settings)
+		pillWidths = measurePills(app.timers, Timers)
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
 		-- a resize by hand (applyResize) changes it.
@@ -1084,7 +1175,7 @@ function M.create(app)
 		builtManual = settings.manualHeight == true
 		builtLayerH = layer.height
 		local chrome = band + 2 * PANEL_BORDER
-		local _, _, allLines = fit(layoutName, width, #app.timers, nil, nil, builtColumnW)
+		local _, _, allLines = fit(layoutName, width, #app.timers, nil, nil, builtColumns)
 		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
 		local maxH = math.max(minH, math.floor(layer.height))
 		local height = chrome + builtExtra + linesHeight(layoutName, allLines)
@@ -1222,9 +1313,9 @@ function M.create(app)
 	end
 
 	-- The width that shows the timers without wrapping, for the plugin window's
-	-- "Auto-fit width": row and compact, every card on one line; a column list with a
-	-- column width, one column per timer at that width; with one column, the longest
-	-- name in full beside its countdown (centred) and the buttons. Too wide for the
+	-- "Auto-fit width": cards, every card on one line; a list, its columns as wide
+	-- as the longest name in full beside its countdown and the buttons (if any)
+	-- need, and no narrower than a column gets. Too wide for the
 	-- game window (the layer): the fewest lines that fit, split as evenly as possible.
 	-- Frame included, and the scrollbar if the lines are taller than the overlay can
 	-- be. Measured against the overlay as built (its header, the warning line): nil
@@ -1238,43 +1329,67 @@ function M.create(app)
 		local name = layoutOf(settings)
 		local spec = LAYOUTS[name]
 		local count = #app.timers
-		local columnW = columnEvery(settings)
+		local columns = columnsOf(settings)
 		local frame = 2 * PANEL_BORDER + 2 * PAD
-		local cellW, per = spec.w or columnW, count
-		if not cellW then
-			-- One column: the countdown sits in the middle, so each half needs the
-			-- name (or the buttons) and half the widest countdown the timer shows.
-			local buttons = 2 * BTN + BTN_GAP + 4 + 6
-			local half = buttons
+		pillWidths = measurePills(app.timers, Timers)
+		local cellW, per = spec.w, count
+		if spec.columns then
+			-- Each timer's name in full and the widest countdown it shows.
+			-- Centred, the countdown leaves each half the name (or the buttons) and
+			-- half of it; at the right (compact), the name, a gap and the countdown.
+			local buttons = spec.buttons and 2 * BTN + BTN_GAP + 4 + 6 or 0
+			local half, row = buttons, 0
 			for _, t in ipairs(app.timers) do
 				local display = Timers.displayName(t)
 				local nameW = textfit.width(display) or #display * 8
 				local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"),
 					timeWidth(Timers.countdownLabel(t.length or 0)), timeWidth(Timers.countdownLabel(t.remaining or 0)))
 				half = math.max(half, math.max(nameW + 10, buttons) + timeW / 2)
+				row = math.max(row, 6 + nameW + 6 + timeW + TIME_RIGHT_PAD)
 			end
-			cellW, per = 2 * math.ceil(half), 1
+			cellW = math.max(spec.minW, spec.time == "right" and math.ceil(row) or 2 * math.ceil(half))
+			-- As many columns as it will show: no more than the timers.
+			per = math.min(columns, math.max(1, count))
 		end
-		local function widthFor(n)
+		-- The width that puts the timers on `lines` lines: fixed cells split as evenly
+		-- as possible; compact cards, the narrowest width they pack into that many.
+		local function widthFor(lines)
+			if spec.fitsNames then
+				local lo, hi = 0, 0
+				for i = 1, count do
+					lo = math.max(lo, pillWidths[i])
+					hi = hi + pillWidths[i] + (i > 1 and CELL_GAP or 0)
+				end
+				while lo < hi do
+					local mid = (lo + hi) // 2
+					if select(3, packPills(mid, count)) <= lines then
+						hi = mid
+					else
+						lo = mid + 1
+					end
+				end
+				return lo + frame
+			end
+			local n = spec.columns and per or math.ceil(count / lines)
 			return math.max(1, n) * (cellW + CELL_GAP) - CELL_GAP + frame
 		end
-		-- With `n` cells per line: plus the scrollbar (it comes off the cells' width)
-		-- when the lines don't fit the overlay's height.
+		-- Plus the scrollbar (it comes off the cells' width) when the lines don't fit
+		-- the overlay's height.
 		local tallest = builtManual and panel and panel.height or layer.height
-		local function fittedWidth(n)
-			local width = widthFor(n)
-			local _, _, allLines = fit(name, width, count, nil, nil, columnW)
+		local function fittedWidth(lines)
+			local width = widthFor(lines)
+			local _, _, allLines = fit(name, width, count, nil, nil, columns)
 			if builtExtra + linesHeight(name, allLines) > tallest - band - 2 * PANEL_BORDER then
 				width = width + SCROLLBAR
 			end
 			return width
 		end
 		-- The fewest lines that fit the screen, scrollbar included.
-		local lines, width = 1, fittedWidth(per)
-		while per > 1 and width > layer.width do
+		local most = spec.columns and 1 or math.max(1, count) -- a list's lines follow its columns
+		local lines, width = 1, fittedWidth(1)
+		while lines < most and width > layer.width do
 			lines = lines + 1
-			per = math.ceil(count / lines)
-			width = fittedWidth(per)
+			width = fittedWidth(lines)
 		end
 		return clampWidth(width, layer.width)
 	end
@@ -1292,7 +1407,7 @@ function M.create(app)
 			return
 		end
 		local layer = app.layer()
-		local _, per, lines = fit(layoutName, panel.width, #app.timers, nil, nil, builtColumnW)
+		local _, per, lines = fit(layoutName, panel.width, #app.timers, nil, nil, builtColumns)
 		local chrome = band + 2 * PANEL_BORDER
 		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
 		local wanted = chrome + builtExtra + linesHeight(layoutName, lines)
@@ -1389,7 +1504,7 @@ function M.create(app)
 	end
 
 	-- Update every cell in place: name, countdown, progress fill, colours, the
-	-- pause/play button, and a pill's tooltip.
+	-- pause/play button, and a compact cell's tooltip.
 	refresh = function()
 		if not panel or not interfaceLoaded(builtInterfaceID) then
 			return
@@ -1462,6 +1577,10 @@ function M.create(app)
 		-- Ask for a rebuild on the next tick, outside any click dispatch.
 		invalidate = function()
 			dirty = true
+		end,
+		-- Forget a resized width still waiting to be saved (main.lua's settings reset).
+		dropPendingSave = function()
+			saveIn = 0
 		end,
 		refresh = refresh,
 		-- Per logic tick: rebuild if asked, else apply a resize, else refresh when due.

@@ -129,6 +129,9 @@ local realToStored = TimersModule.toStored
 ---@diagnostic disable-next-line: duplicate-set-field
 TimersModule.toStored = function(list, now) LIVE["persistent-timers"] = list; return realToStored(list, now) end
 PersistentDB = { GetStructuredData=function(_,k) return db[k] end,
+  Delete=function(_,k)
+    if inPrettyUI then error("Unable to delete persistent DB value - missing local plugin information") end
+    db[k] = nil; LIVE[k] = nil; return true end,
   SetStructuredData=function(_,k,v)
     if inPrettyUI then error("Unable to set persistent DB value - missing local plugin information") end
     writes=writes+1 db[k]=float32(v); LIVE[k]=v end }
@@ -217,6 +220,17 @@ local function host(root)
     function g:SetSelected(v, s) self.sel[v] = s end
     function g:click(v) self.sel[v] = not self.sel[v]; if self.onChange then self.onChange(self, {}, v, self.sel[v]) end end
     self.added[#self.added+1]=g; return g end
+  -- like PrettyUI's RadioButton: SetSelectedValue(v, false) skips onChange
+  function h:AddRadioButton(choices, o) local g = { o = o or {}, choices = choices, value = (o or {}).selectedValue }
+    g.onChange = asPrettyUI(g.o.onChange)
+    function g:GetSelectedValue() return self.value end
+    function g:SetSelectedValue(v, notify)
+      if self.value == v then return true end
+      self.value = v
+      if notify ~= false and self.onChange then self.onChange(self, v) end
+      return true
+    end
+    self.added[#self.added+1]=g; return g end
   function h:AddComboBox(o) local c = { id = o.selectedID, o = o, entries = o.entries }
     function c:GetSelectedID() return self.id end
     local onChange = asPrettyUI(o.onChange)
@@ -281,7 +295,7 @@ prettyui = {
     assert(parent ~= LAYER or (o and o.categoryID == "auto"), "a root on the plugin layer without categoryID = \"auto\"")
     return kind.new(parent)
   end,
-  Text = { new = function(p, o) local t = comp(p); t.content = o.text; return t end },
+  Text = { new = function(p, o) local t = comp(p); t.content = o.text; t.o = o; return t end },
   Tooltip = { attach = function(target, parent, v) local t = track({ text = v, target = target, parent = parent }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
     -- tooltip contexts by collection (PrettyUI registers one for each panel's content)
     registerContext = function(c, parent, position) CONTEXTS[c] = { parent = parent, position = position } end,
@@ -655,7 +669,7 @@ assert(toggle:IsSelected("overlay") == false)
 toggle:click("overlay"); logic()
 assert(rowsShown() == 1, "shown again from ribbon")
 -- resize the overlay from its edge: rows lay out again, the time stays centred
-assert(PANEL.opts.resizable and PANEL.opts.minHeight == PANEL.opts.maxHeight, "resizable, width only")
+assert(PANEL.opts.resizable and PANEL.opts.minHeight == PANEL.opts.maxHeight and PANEL.opts.minWidth == 180, "resizable, width only, 180 at least")
 PANEL:SetSize(400, PANEL.opts.height); logic()
 local menuBtn = btn("MENU")
 local inner = 400 - 8 - 8
@@ -685,11 +699,14 @@ assert(header.choices[1].tooltip == nil and iconAfter(header) and iconAfter(head
 local heightBoxTip; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.height ~= nil then heightBoxTip = a end end
 assert(heightBoxTip.choices[1].tooltip == nil and iconAfter(heightBoxTip).o.tooltip:find("^On: Drag"), "height: tooltip on its info icon")
 local showOnly; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showOnly = a end end
--- the layouts explained on an info icon after the "Layout:" label, not on the dropdown
-local layoutLabel, layoutDrop; for _, a in ipairs(VIEW.added) do
-  if a.content == "Layout:" then layoutLabel = a elseif a.GetSelectedID and not layoutDrop then layoutDrop = a end end
-assert(iconAfter(layoutLabel) and iconAfter(layoutLabel).o.tooltip:find("Column list") and iconAfter(layoutLabel).o.offsetY == (24 - 17) // 2
-  and layoutDrop.o.tooltip == nil, "layout: tooltip on the label's info icon, not the dropdown")
+-- the layouts explained on an info icon after the "Layout:" label, not on the choices;
+-- Compact on its own info icon
+local layoutLabel, layoutChoice, compactBoxTip; for _, a in ipairs(VIEW.added) do
+  if a.content == "Layout:" then layoutLabel = a elseif a.GetSelectedValue then layoutChoice = a
+  elseif a.IsSelected and a.sel.compact ~= nil then compactBoxTip = a end end
+assert(iconAfter(layoutLabel) and iconAfter(layoutLabel).o.tooltip:find("^%- List") and iconAfter(layoutLabel).o.offsetY == (24 - 17) // 2
+  and layoutChoice.o.tooltip == nil and layoutLabel.o.columnGap == 4, "layout: tooltip on the label's info icon (close after it), not the choices")
+assert(compactBoxTip.choices[1].tooltip == nil and iconAfter(compactBoxTip).o.tooltip:find("^Smaller timers"), "compact: tooltip on its info icon")
 assert(not iconAfter(showOnly), "no icon after Show timers overlay")
 assert(header:IsSelected("header") == true, "header shown by default")
 header:click("header"); logic()
@@ -1100,7 +1117,7 @@ assert(summary() == "1 timer: 1 running, 0 finished.", "running once settled: " 
 PluginShutdown()
 print("OK: a reading in the save's own minute waits")
 
--- overlay layouts: row (cards side by side) and compact (pills), picked in the plugin window
+-- overlay layouts: list and cards, each normal or compact, picked in the plugin window
 db["persistent-timers"] = {
   { name = "one", length = 3600, remaining = 600 },
   { name = "two", length = 3600, remaining = 1200, paused = true },
@@ -1112,17 +1129,17 @@ db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true
 db["persistent-timers-clock"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
-local layoutCombo; for _, a in ipairs(VIEW.added) do if a.GetSelectedID then layoutCombo = a end end
-assert(layoutCombo and layoutCombo:GetSelectedID() == 1, "layout choice in the plugin window: the old 'multi' falls back to Column list")
--- the dropdown keeps its order (PrettyUI's ordered combo box)
-assert(#layoutCombo.entries == 3 and layoutCombo.entries[1].label == "Column list" and layoutCombo.entries[2].label == "Row"
-  and layoutCombo.entries[1].order == 1 and layoutCombo.entries[3].order == 3, "ordered entries")
--- the column width slider: 200 up, its last stop one column (the default), live for the column list
-local columnSlider; for _, a in ipairs(VIEW.added) do if a.o and a.o.min == 200 then columnSlider = a end end
-local columnLabel; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("^Column width") then columnLabel = a end end
-assert(columnSlider and columnSlider:GetValue() == 820 and columnSlider.o.max == 820 and columnSlider.o.step == 20,
-  "column width slider, at one column")
-assert(columnLabel.content == "Column width: Full" and columnSlider.disabled == false, "labelled; enabled for the column list")
+local layoutRadio; for _, a in ipairs(VIEW.added) do if a.GetSelectedValue then layoutRadio = a end end
+local compactBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.compact ~= nil then compactBox = a end end
+assert(layoutRadio and layoutRadio:GetSelectedValue() == "list", "layout choice in the plugin window: the old 'multi' falls back to List")
+assert(layoutRadio.o.inline and #layoutRadio.choices == 2 and layoutRadio.choices[1].text == "List"
+  and layoutRadio.choices[2].text == "Cards", "two radio buttons side by side")
+assert(compactBox and compactBox:IsSelected("compact") == false and db["persistent-timers-overlay"].compact ~= true, "not compact by default")
+-- the max columns slider: 1 to 10 (the default), live for the list
+local columnSlider; for _, a in ipairs(VIEW.added) do if a.o and a.o.min == 1 and a.o.max == 10 then columnSlider = a end end
+local columnLabel; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("^Max columns:") then columnLabel = a end end
+assert(columnSlider and columnSlider:GetValue() == 10 and columnSlider.o.step == 1, "max columns slider, at 10")
+assert(columnLabel.content == "Max columns: 10" and columnSlider.disabled == false, "labelled; enabled for the list")
 -- the descriptions under the controls in a muted colour; labels and values in the default
 local hints = 0
 for _, a in ipairs(VIEW.added) do
@@ -1139,28 +1156,29 @@ assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")
 local infoIcon; for _, k in ipairs(VIEW.content.kids) do if k.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 then infoIcon = infoIcon or k end end -- the first: column width's
 assert(infoIcon and infoIcon.width == 17, "info icon, a little smaller than 21 px")
 local function tipOn(target) for _, t in ipairs(TIPS) do if t.target == target and objs[t] then return t end end end
-assert(tipOn(infoIcon) and tipOn(infoIcon).text:find("Column list only"), "its tooltip")
+assert(tipOn(infoIcon) and tipOn(infoIcon).text:find("^List only"), "its tooltip")
 assert(tipOn(infoIcon).parent == VIEW.content and not tipOn(columnLabel), "on the icon only, not the label")
 local iconX = infoIcon.x
 assert(iconX and iconX > (columnLabel.x or 0), "after the label's text")
 assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
--- the header's layout icon: a menu of the three layouts, the current one greyed out
+-- the header's layout icon: a menu of the two layouts, the current one greyed out, and Compact
 local layoutIcon = btn("LIST_LAYOUT")
-assert(layoutIcon and layoutIcon.tooltip.text:find("Column list"), "layout icon with the layouts in its tooltip")
+assert(layoutIcon and layoutIcon.tooltip.text:find("%- List") and layoutIcon.tooltip.text:find("Compact: Smaller"),
+  "layout icon with the layouts and Compact in its tooltip")
 layoutIcon.action(); logic()
-assert(objs[MENU] and #MENU.added == 3 and MENU.added[1].label == "Column list" and MENU.added[1].disabled
-  and not MENU.added[2].disabled, "layout menu: three choices, current greyed")
+assert(objs[MENU] and #MENU.added == 3 and MENU.added[1].label == "List" and MENU.added[1].disabled
+  and not MENU.added[2].disabled and MENU.added[3].sel.compact == false, "layout menu: two choices, current greyed, Compact off")
 assert(MENU.opts.x == 40 + 4 + layoutIcon.root.x + 20 - 150 and MENU.opts.y == 120 + 4 + 2 + 20 + 2, "under the icon")
 layoutIcon.action(); logic()
 assert(not objs[MENU], "the icon closes it again")
 btn("LIST_LAYOUT").action(); logic()
-MENU:find("Row").fn(); logic()
-assert(db["persistent-timers-overlay"].layout == "row" and btn("GRID_LAYOUT") and not btn("LIST_LAYOUT"),
+MENU:find("Cards").fn(); logic()
+assert(db["persistent-timers-overlay"].layout == "cards" and btn("GRID_LAYOUT") and not btn("LIST_LAYOUT"),
   "chosen from the header; the icon shows the grid")
-assert(layoutCombo:GetSelectedID() == 2, "the plugin window's dropdown follows: " .. tostring(layoutCombo:GetSelectedID()))
-assert(columnSlider.disabled == true, "the column width slider greys out for other layouts")
+assert(layoutRadio:GetSelectedValue() == "cards", "the plugin window's choice follows: " .. tostring(layoutRadio:GetSelectedValue()))
+assert(columnSlider.disabled == true, "the columns slider greys out for other layouts")
 btn("GRID_LAYOUT").action(); logic()
-MENU:find("Column list").fn(); logic()
+MENU:find("List").fn(); logic()
 assert(db["persistent-timers-overlay"].layout == "list" and columnSlider.disabled == false, "and back")
 -- the cells, with y measured in the frame (the scroll area starts under the header)
 local function cells()
@@ -1169,18 +1187,18 @@ local function cells()
     out[#out + 1] = setmetatable({ y = k.y + PANEL.dock.scroll.root.y }, { __index = k }) end end
   return out
 end
--- column list with columns about 240: one column at 300 wide (two of 140 are further
--- from 240); widened to 500, two 240-wide columns, filled downwards
+-- two columns: at 300 wide there's room for one (two of 140 are under 160);
+-- widened to 500, two 240-wide columns, filled downwards
 local c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[1].width == 284, "one full-width column")
-columnSlider:SetValue(240); logic()
-assert(columnLabel.content == "Column width: 240 px", "label follows: " .. columnLabel.content)
-assert(infoIcon.x > iconX, "the icon follows the shorter text")
+columnSlider:SetValue(2); logic()
+assert(columnLabel.content == "Max columns: 2", "label follows: " .. columnLabel.content)
+assert(infoIcon.x < iconX, "the icon follows the shorter text")
 c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[5].y == 26 + 4 * 32, "one column while narrow")
-assert(db["persistent-timers-overlay"].columnWidth == 0, "not saved mid-slide")
+assert(db["persistent-timers-overlay"].columns ~= 2, "not saved mid-slide")
 ticks(25)
-assert(db["persistent-timers-overlay"].columnWidth == 240, "saved once the slider is still")
+assert(db["persistent-timers-overlay"].columns == 2, "saved once the slider is still")
 local beforeMulti = PANEL
 -- dragged wider: the height follows the fewer lines at once, mid-drag, and no
 -- rebuild is needed once it settles
@@ -1206,16 +1224,16 @@ PANEL:SetSize(500, PANEL.height); logic()
 assert(PANEL.root.y == 120, "shorter again: back down where it was put: " .. PANEL.root.y)
 PANEL.dockResize.dragState = nil; ticks(27)
 assert(PANEL == beforeMulti and PANEL.height == fitted, "and back")
-columnSlider:SetValue(820); logic()
+columnSlider:SetValue(1); logic()
 c = cells()
-assert(c[5].x == 4 and c[1].width == 484 and columnLabel.content == "Column width: Full", "one column again")
+assert(c[5].x == 4 and c[1].width == 484 and columnLabel.content == "Max columns: 1", "one column again")
 ticks(25)
-assert(db["persistent-timers-overlay"].columnWidth == 0, "one column saved as 0")
+assert(db["persistent-timers-overlay"].columns == 1, "one column saved")
 PANEL:SetSize(300, PANEL.opts.height); ticks(27) -- back to 300 for the rest
 
--- row: 136-wide cards, two per line in 284 (300 less frame and padding)
-layoutCombo:pick(2); logic()
-assert(db["persistent-timers-overlay"].layout == "row", "layout saved")
+-- cards: 136 wide, two per line in 284 (300 less frame and padding)
+layoutRadio:SetSelectedValue("cards"); logic()
+assert(db["persistent-timers-overlay"].layout == "cards", "layout saved")
 c = cells()
 assert(#c == 5, "five cards: " .. #c)
 assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 140 and c[2].y == 26 and c[3].x == 4 and c[3].y == 26 + 48,
@@ -1234,12 +1252,19 @@ for _, t in ipairs(c[1].kids) do
 end
 assert(cardTime and cardTime.width == 136 - 12 - 20 - 4 and cardName.width == 136 - 12 - 20 - 4,
   "name and countdown both stop at the buttons: " .. tostring(cardTime and cardTime.width))
--- compact: 88-wide pills, three per line, no buttons
-layoutCombo:pick(3); logic()
+-- compact cards: pills each as wide as its name (7 px a letter in the mock, plus
+-- 4 each side; 40 at least), no buttons; all five on one line at 300
+compactBox:click("compact"); logic()
+assert(db["persistent-timers-overlay"].compact == true and db["persistent-timers-overlay"].layout == "cards", "compact saved")
 c = cells()
 assert(#c == 5 and rowsShown() == 0 and not btn("PAUSE"), "pills, no buttons")
-assert(c[3].x == 4 + 2 * 92 and c[4].y == 26 + 26, "three pills per line: " .. c[3].x .. "," .. c[4].y)
-assert(PANEL.opts.height == 26 + (2 * 22 + 4) + 4 + 8, "height fits two lines: " .. PANEL.opts.height)
+assert(c[1].width == 40 and c[3].width == 5 * 7 + 8 and c[4].x == 4 + 40 + 4 + 40 + 4 + 43 + 4 and c[5].x == c[4].x + 44
+  and c[5].y == 26, "pills fit their own names: " .. c[3].width .. " " .. c[4].x)
+assert(PANEL.opts.height == 26 + 22 + 4 + 8, "height fits one line: " .. PANEL.opts.height)
+do
+local pillName; for _, t in ipairs(c[3].kids) do if t.content == "three" then pillName = t end end
+assert(pillName and pillName.width == 43 - 8, "the longest name shown in full")
+end
 ticks(25)
 local tipOne; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^one: ") then tipOne = t end end
 assert(tipOne and tipOne.text:find("left"), "pill tooltip: name and time left: " .. tostring(tipOne and tipOne.text))
@@ -1248,71 +1273,112 @@ assert(tipTwo and tipTwo.text:find("paused"), "paused pill says so")
 -- clicking a pill opens its menu, with Pause (or Resume) first
 c[1].hooks[ui.Hook.ONCLICK](); logic()
 assert(MENU and objs[MENU] and MENU.added[1].label == "Pause", "pill menu has Pause first")
-assert(MENU.opts.x == 40 + 4 + (4 + 88) - 110 and MENU.opts.y == 120 + 4 + 26 + 22 + 2, "menu under the pill")
+assert(MENU.opts.x == 40 + 4 + (4 + 40) - 110 and MENU.opts.y == 120 + 4 + 26 + 22 + 2, "menu under the pill")
 MENU:find("Pause").fn(); logic()
 assert(LIVE["persistent-timers"][1].paused == true, "paused from the pill menu")
 c = cells(); c[2].hooks[ui.Hook.ONCLICK](); logic()
 assert(MENU.added[1].label == "Resume", "a paused pill offers Resume")
 c[2].hooks[ui.Hook.ONCLICK](); logic()
 assert(not objs[MENU], "clicking the same pill closes it")
--- widening: four pills fit per line (still two lines for five): the cells follow
--- height follow mid-drag, with no rebuild
+-- narrowed to 220: four pills per line, the fifth wraps, and the height follows
+-- mid-drag, with no rebuild
 local before = PANEL
-local tallH = PANEL.height
-PANEL:SetSize(400, PANEL.opts.height); logic()
-assert(PANEL == before and PANEL.height == tallH, "same lines, same height: " .. tostring(PANEL.height))
+PANEL:SetSize(220, PANEL.opts.height); logic()
+assert(PANEL == before and PANEL.height == 26 + (2 * 22 + 4) + 4 + 8, "two lines, taller: " .. tostring(PANEL.height))
 ticks(26)
 assert(PANEL == before, "no rebuild once settled")
 c = cells()
-assert(c[4].x == 4 + 3 * 92 and c[4].y == 26 and c[5].y == 26 + 26, "four per line now: " .. c[4].x)
+assert(c[4].x == 4 + 135 and c[4].y == 26 and c[5].x == 4 and c[5].y == 26 + 26, "the fifth wraps: " .. c[4].x)
+-- compact list: 22-high rows in one column, the countdown at the right, no buttons
+layoutRadio:SetSelectedValue("list"); logic()
+c = cells()
+assert(#c == 5 and rowsShown() == 0 and not btn("PAUSE") and c[1].height == 22 and c[1].width == 220 - 16
+  and c[2].y == 26 + 26 and c[5].x == 4, "compact rows, one column: " .. c[2].y)
+assert(PANEL.opts.height == 26 + (5 * 22 + 4 * 4) + 4 + 8, "height fits five short rows: " .. PANEL.opts.height)
+local rowTime, rowName
+for _, t in ipairs(c[3].kids) do
+  if tostring(t.content):find("%d:%d") then rowTime = t elseif t.content == "three" then rowName = t end
+end
+assert(rowTime and rowName and rowTime.y == 1 and rowTime.o.alignHorizontal == ui.AlignMode.BOTTOMRIGHT
+  and rowTime.x + rowTime.width == c[3].width - 6 and rowName.width == rowTime.x - 6,
+  "name, then the countdown right-aligned 6 px in, the name up to it")
+c[3].hooks[ui.Hook.ONCLICK](); logic()
+assert(MENU and objs[MENU] and MENU.added[1].label == "Pause", "clicking a compact row opens its menu, with Pause")
+c[3].hooks[ui.Hook.ONCLICK](); logic()
+-- Compact off from the header's menu: full rows with buttons again
+btn("LIST_LAYOUT").action(); logic()
+assert(MENU.added[3].sel.compact == true, "the menu's Compact is ticked")
+MENU.added[3]:click("compact"); logic()
+assert(db["persistent-timers-overlay"].compact == false and compactBox:IsSelected("compact") == false and rowsShown() == 5,
+  "unticked from the overlay: saved, the plugin window follows, buttons back")
+PluginShutdown()
+-- a long name: pills stop at 140 px, the name cut to fit
+db["persistent-timers"] = { { name = "a very long timer name indeed", length = 3600, remaining = 600 },
+  { name = "x", length = 3600, remaining = 600 } }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards", compact = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+c = cells()
+do
+local cut; for _, t in ipairs(c[1].kids) do if type(t.content) == "string" and t.content:find("%.%.%.$") then cut = t end end
+assert(c[1].width == 140 and c[2].width == 40 and cut, "140 px at most, the long name cut; the short one its own: " .. c[1].width)
+end
 PluginShutdown()
 print("OK: overlay layouts")
 
--- column list, wide: only as many columns as the timers need, stretched to fill
-local function multiCells(n, width, every)
+-- list, wide: only as many columns as the timers need, stretched to fill
+local function multiCells(n, width, columns, compact)
   local list = {}
   for i = 1, n do list[i] = { name = "m" .. i, length = 3600, remaining = 600 } end
   db["persistent-timers"] = list
   db["persistent-timers-overlay"] = { x = 40, y = 120, width = width, visible = true, layout = "list",
-    columnWidth = every or 220 }
+    columns = columns or 4, compact = compact }
   dofile("main.lua")
   layerSub({ component = comp() })
   local out = cells()
   PluginShutdown()
   return out
 end
-local wide = multiCells(3, 1024) -- room for 4 columns at 220
+local wide = multiCells(3, 1024) -- 4 columns
 assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[3].x == 4 + 2 * (wide[1].width + 4), "3 timers: 3 wide columns: " .. wide[1].width)
-wide = multiCells(5, 1024) -- 4 would fit, but filled downwards 5 need 2 lines, so 3 columns
-assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[5].x == 4 + 2 * (wide[1].width + 4) and wide[5].y == 26,
-  "5 timers: 3 columns, none empty: " .. wide[1].width .. " " .. wide[5].x)
--- no max width of our own beyond the screen: 1400 is kept (more columns), 2000 cut to the 1600 layer
-wide = multiCells(6, 1400)
-assert(wide[1].width == (1384 - 5 * 4) // 6 and wide[6].y == 26, "1400 wide: six columns: " .. wide[1].width)
+wide = multiCells(5, 1024) -- all 4 columns, filled downwards: 1-2, 3, 4, 5
+assert(wide[1].width == (1008 - 3 * 4) // 4 and wide[2].x == 4 and wide[2].y == 26 + 32 and wide[3].y == 26
+  and wide[5].x == 4 + 3 * (wide[1].width + 4) and wide[5].y == 26,
+  "5 timers: 4 columns, the first one longer: " .. wide[1].width .. " " .. wide[5].x)
+wide = multiCells(4, 1024, 3) -- 3 columns asked for: 1-2, 3, 4 (not 1-2, 3-4)
+assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[2].x == 4 and wide[3].x == 4 + wide[1].width + 4 and wide[3].y == 26
+  and wide[4].x == 4 + 2 * (wide[1].width + 4) and wide[4].y == 26, "4 timers in 3 columns: all three used: " .. wide[4].x)
+wide = multiCells(7, 1024, 3) -- 1-3, 4-5, 6-7
+assert(wide[3].x == 4 and wide[3].y == 26 + 2 * 32 and wide[4].y == 26 and wide[6].x == 4 + 2 * (wide[1].width + 4)
+  and wide[7].y == 26 + 32, "7 timers in 3 columns: 3, 2, 2")
+-- no max width of our own beyond the screen: 1400 is kept, 2000 cut to the 1600 layer
+wide = multiCells(8, 1400)
+assert(wide[1].width == (1384 - 3 * 4) // 4 and wide[8].y == 26 + 32, "1400 wide: four columns, no more: " .. wide[1].width)
 multiCells(1, 2000)
 assert(PANEL.opts.width == 1600, "wider than the screen: cut to it: " .. PANEL.opts.width)
 assert(db["persistent-timers-overlay"].width == 2000, "but the saved width is kept: " .. tostring(db["persistent-timers-overlay"].width))
--- a column width of N: the number of columns closest to N each, sharing the width
-wide = multiCells(3, 1024, 800)
-assert(wide[1].width == 1008 and wide[3].x == 4, "about 800 at 1024: one column (two of 502 are further): " .. wide[1].width)
-wide = multiCells(3, 1024, 600)
-assert(wide[1].width == (1008 - 4) // 2 and wide[3].x == 4 + wide[1].width + 4, "about 600 at 1024: two columns: " .. wide[1].width)
-wide = multiCells(3, 1024, 400)
-assert(wide[1].width == (1008 - 2 * 4) // 3, "about 400 at 1024: three columns: " .. wide[1].width)
--- ...but none under 200
-wide = multiCells(3, 400, 200)
-assert(wide[1].width == 384 and wide[3].x == 4, "two of 190 would be too narrow: one column: " .. wide[1].width)
-wide = multiCells(3, 420, 200)
-assert(wide[1].width == 200 and wide[3].x == 4 + 204, "two of 200 fit: " .. wide[1].width)
+-- the columns chosen, sharing the width
+wide = multiCells(3, 1024, 1)
+assert(wide[1].width == 1008 and wide[3].x == 4, "one column: " .. wide[1].width)
+wide = multiCells(3, 1024, 2)
+assert(wide[1].width == (1008 - 4) // 2 and wide[3].x == 4 + wide[1].width + 4, "two columns: " .. wide[1].width)
+-- ...but none under 200: fewer while the overlay is too narrow
+wide = multiCells(3, 330, 4)
+assert(wide[1].width == 314 and wide[3].x == 4, "two of 155 would be too narrow: one column: " .. wide[1].width)
+wide = multiCells(3, 340, 4)
+assert(wide[1].width == 160 and wide[3].x == 4 + 164, "two of 160 fit: " .. wide[1].width)
+-- compact rows go down to 110: three columns at 400
+wide = multiCells(3, 400, 4, true)
+assert(wide[1].width == (384 - 8) // 3 and wide[3].x == 4 + 2 * (wide[1].width + 4), "compact: three of 125: " .. wide[1].width)
 
 -- Auto-fit width (plugin window): every timer on one line, or as evenly as possible
 -- over the fewest lines that fit the 1600-wide screen
-local function autoFit(n, layout, every, name)
+local function autoFit(n, layout, columns, name)
   local list = {}
   for i = 1, n do list[i] = { name = name or ("m" .. i), length = 3600, remaining = 600 } end
   db["persistent-timers"] = list
-  db["persistent-timers-overlay"] = { x = 1000, y = 120, width = 300, visible = true, layout = layout,
-    columnWidth = every or 0 }
+  db["persistent-timers-overlay"] = { x = 1000, y = 120, width = 300, visible = true,
+    layout = (layout:gsub("Compact$", "")), compact = layout:find("Compact$") ~= nil, columns = columns or 1 }
   dofile("main.lua")
   layerSub({ component = comp() })
   VIEW:find("Auto-fit width").fn(); logic()
@@ -1321,34 +1387,43 @@ local function autoFit(n, layout, every, name)
   PluginShutdown()
   return saved.width, saved.x, out
 end
-local fw, fx, fc = autoFit(5, "row")
+local fw, fx, fc = autoFit(5, "cards")
 assert(fw == 5 * 140 - 4 + 16 and fc[5].y == fc[1].y, "row: five cards on one line: " .. fw)
 assert(fx == 1600 - fw, "moved left to stay on screen: " .. fx)
-fw, fx, fc = autoFit(5, "compact")
-assert(fw == 5 * 92 - 4 + 16 and fc[5].y == fc[1].y and fx == 1000, "compact: one line: " .. fw)
-fw, _, fc = autoFit(5, "list", 240)
-assert(fw == 5 * 244 - 4 + 16 and fc[1].width == 240 and fc[5].y == fc[1].y, "column list: a 240 column each: " .. fw)
-fw, fx, fc = autoFit(5, "list", 400)
--- filled downwards: 1-2, 3-4, 5
-assert(fw == 3 * 404 - 4 + 16 and fc[1].width == 400 and fc[2].y > fc[1].y and fc[3].y == fc[1].y
-  and fc[5].x == 4 + 2 * 404 and fx == 1600 - fw, "too wide for one line: three columns of 400 over two lines: " .. fw)
-fw, _, fc = autoFit(15, "row")
+fw, fx, fc = autoFit(5, "cardsCompact")
+assert(fw == 5 * 44 - 4 + 16 and fc[5].y == fc[1].y and fx == 1000, "compact: pills at their 40 px least, one line: " .. fw)
+-- 40 pills don't fit the 1600 screen on one line: the narrowest width for two, 20 each
+fw, _, fc = autoFit(40, "cardsCompact")
+assert(fw == 20 * 44 - 4 + 16 and fc[20].y == fc[1].y and fc[21].y > fc[1].y and fc[21].x == 4, "compact: two even lines: " .. fw)
+-- a list of four columns: short names (168 with the countdown and buttons), and
+-- five timers fill all four downwards (1-2, 3, 4, 5)
+fw, _, fc = autoFit(5, "list", 4)
+assert(fw == 4 * 172 - 4 + 16 and fc[1].width == 168 and fc[2].y > fc[1].y and fc[3].y == fc[1].y
+  and fc[5].x == 4 + 3 * 172, "list: four columns of 168: " .. fw)
+fw, _, fc = autoFit(15, "cards")
 assert(fw == 8 * 140 - 4 + 16 and fc[8].y == fc[1].y and fc[9].y > fc[1].y, "15 cards: 8 and 7: " .. fw)
 local longName = "A rather long timer name"
 fw, _, fc = autoFit(2, "list", nil, longName)
 local shown; for _, k in ipairs(fc[1].kids) do if k.content == longName then shown = k end end
 assert(fw > 300 and fc[1].width == fw - 16 and shown, "one column: the longest name in full: " .. fw)
+-- compact list, one column: the name (168 px in the mock), gaps, and the widest
+-- countdown ("1h 00:00", 64) at the right: no room for buttons
+fw, _, fc = autoFit(2, "listCompact", nil, longName)
+do
+local full; for _, k in ipairs(fc[1].kids) do if k.content == longName then full = k end end
+assert(fw == 6 + 168 + 6 + 64 + 6 + 16 and full, "compact list: the name in full beside the countdown: " .. fw)
+end
 -- lines that scroll: the scrollbar counts when choosing the lines. On a 1560-wide
 -- screen eleven cards fit one line (1552), but not with the scrollbar (1570): two
 -- lines, 6 and 5
 local layerW, layerH = LAYER.width, LAYER.height
 LAYER.width, LAYER.height = 1560, 60
-fw, _, fc = autoFit(11, "row")
+fw, _, fc = autoFit(11, "cards")
 LAYER.width, LAYER.height = layerW, layerH
 assert(fw == 6 * 140 - 4 + 16 + 18 and fc[6].y == fc[1].y and fc[7].y > fc[1].y, "scrollbar included: 6 and 5: " .. fw)
 -- greyed out while the overlay is hidden (it measures the overlay as built)
 db["persistent-timers"] = { { name = "h", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = false, layout = "row" }
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = false, layout = "cards" }
 dofile("main.lua")
 layerSub({ component = comp() })
 local fitBtn = VIEW:find("Auto-fit width")
@@ -1380,9 +1455,9 @@ assert(c[1].width == 300 - 8 - 8 - 18, "rows clear of the scrollbar: " .. c[1].w
 PANEL.dock.scroll.scrollY = 30
 btn("LIST_LAYOUT").action(); logic()
 assert(MENU.opts.y == 120 + 4 + 2 + 20 + 2, "the header doesn't scroll, nor its menu: " .. MENU.opts.y)
-MENU:find("Row").fn(); logic()
--- row at 300: two cards would fit, but the scrollbar leaves room for one
-assert(PANEL.opts.scrollable, "row: scrolls too")
+MENU:find("Cards").fn(); logic()
+-- cards at 300: two cards would fit, but the scrollbar leaves room for one
+assert(PANEL.opts.scrollable, "cards: scroll too")
 c = cells()
 assert(c[2].x == 4 and c[2].y == 26 + 48, "one card per line beside the scrollbar: " .. c[2].x)
 local settled = PANEL
@@ -1675,7 +1750,7 @@ print("OK: overlay opacity")
 local four = {}
 for i = 1, 4 do four[i] = { name = "w" .. i, length = 3600, remaining = 600 } end
 db["persistent-timers"] = four
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "row",
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards",
   popupSeconds = 5.0, popupX = 5000, popupY = 5000 }
 LAYER.interfaceID = 88
 nextMinute() -- past the save's minute: the time is known, then the clock stops changing
@@ -1749,6 +1824,45 @@ assert(devLogged[#devLogged - 1]:find("shutdown: start, 1 timers %(1 running%)")
 Plugin.RemoteID = nil
 log = nil
 print("OK: review fixes")
+
+do
+-- dev plugins: "Reset all settings" puts every setting back to its default and
+-- forgets the saved ones; the timers stay. Published plugins have no such button.
+db["persistent-timers"] = { { name = "keep me", length = 600, remaining = 300 } }
+db["persistent-timers-overlay"] = { x = 500, y = 300, width = 450, visible = false, showHeader = false, layout = "cards",
+  compact = true, columns = 3, opacity = 20, manualHeight = true, height = 200, popupX = 10, popupY = 20,
+  popupSeconds = 0, masterAlarms = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+assert(not VIEW:find("Reset all settings"), "published: no reset button")
+PluginShutdown()
+Plugin.RemoteID = -6
+dofile("main.lua")
+local r = { parent = comp() } -- one local: the main chunk is near Lua's 200
+layerSub({ component = r.parent })
+r.oldView = VIEW
+assert(VIEW:find("Reset all settings"), "dev: the reset button")
+for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then a:click("overlay") end end
+logic(); logic() -- shown (it was saved hidden), then resized just before: its width save is pending
+PANEL:SetSize(400, PANEL.opts.height); logic()
+VIEW:find("Reset all settings").fn(); logic(); logic()
+ticks(30) -- past when that save would have run
+r.d = require("src/store").OVERLAY_DEFAULTS
+assert(db["persistent-timers-overlay"] == nil, "saved settings forgotten")
+assert(db["persistent-timers-saved"] and #LIVE["persistent-timers-saved"].timers == 1, "timers kept")
+assert(PANEL and objs[PANEL] and PANEL.opts.x == r.d.x and PANEL.opts.width == r.d.width, "the overlay at the default spot and width")
+assert(VIEW ~= r.oldView and not objs[r.oldView] and r.parent.kids[#r.parent.kids] == VIEW.root, "the plugin window built again in place")
+for _, a in ipairs(VIEW.added) do
+  if a.GetSelectedValue then r.layout = a:GetSelectedValue()
+  elseif a.IsSelected and a.sel.compact ~= nil then r.compact = a:IsSelected("compact")
+  elseif a.IsSelected and a.sel.master ~= nil then r.alarms = a:IsSelected("master")
+  elseif a.o and a.o.min == 1 and a.o.max == 10 then r.columns = a:GetValue() end
+end
+assert(r.layout == "list" and r.compact == false and r.alarms == false and r.columns == 10, "the controls show the defaults")
+PluginShutdown()
+Plugin.RemoteID = nil
+print("OK: dev reset all settings")
+end
 
 -- no timers: the overlay says how to add one
 db["persistent-timers"] = {}
