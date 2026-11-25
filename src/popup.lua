@@ -29,7 +29,7 @@ local TEXT_W = WIDTH - 2 * 8 - 2 * 14
 --   overlaySettings ({ popupX?, popupY?, popupSeconds }), layer() -> parent, defer(fn)
 --   actions: saveOverlay()
 function M.create(app)
-	local window ---@type prettyui.Window?
+	local window ---@type PrettyUI.Window?
 	local names = {} -- newest first
 	local remaining = 0 -- seconds until it closes
 	local hovered = false

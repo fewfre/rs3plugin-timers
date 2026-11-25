@@ -17,30 +17,32 @@ local M = {}
 -- app fields used:
 --   timers, Timers, overlaySettings
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
---            setMasterAlarms(bool), ...
+--            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }), ...
+--   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
 	local actions = app.actions
 
-	local view ---@type prettyui.SimpleView?
+	local view ---@type PrettyUI.SimpleView?
 	local summary ---@type ui.Text?
-	local overlayToggle ---@type prettyui.CheckboxButton?
-	local headerToggle ---@type prettyui.CheckboxButton?
-	local heightToggle ---@type prettyui.CheckboxButton?
-	local borderToggle ---@type prettyui.CheckboxButton?
-	local layoutRadio ---@type prettyui.RadioButton?
-	local compactToggle ---@type prettyui.CheckboxButton?
-	local alarmToggle ---@type prettyui.CheckboxButton?
+	local overlayToggle ---@type PrettyUI.CheckboxButton?
+	local headerToggle ---@type PrettyUI.CheckboxButton?
+	local heightToggle ---@type PrettyUI.CheckboxButton?
+	local borderToggle ---@type PrettyUI.CheckboxButton?
+	local layoutRadio ---@type PrettyUI.RadioButton?
+	local compactToggle ---@type PrettyUI.CheckboxButton?
+	local alarmToggle ---@type PrettyUI.CheckboxButton?
 	local opacityText ---@type ui.Text?
-	local opacitySlider ---@type prettyui.Slider?
+	local opacitySlider ---@type PrettyUI.Slider?
 	local columnText ---@type ui.Text?
-	local columnSlider ---@type prettyui.Slider?
+	local columnSlider ---@type PrettyUI.Slider?
 	local columnDisabled -- whether columnSlider was last disabled (it only applies to the list)
-	local fitButton ---@type prettyui.SimpleButton?
+	local fitButton ---@type PrettyUI.SimpleButton?
 	local fitDisabled -- whether fitButton was last disabled (it needs the overlay shown)
 	local columnIcon ---@type ui.Sprite? the info icon after columnText's text (goes with the view)
-	local columnTip ---@type prettyui.Tooltip? on columnIcon; destroyed with the window
-	local fitIcon ---@type prettyui.Sprite? the info icon after fitButton: what it does, or why it's greyed out
+	local columnTip ---@type PrettyUI.Tooltip? on columnIcon; destroyed with the window
+	local fitIcon ---@type PrettyUI.Sprite? the info icon after fitButton: what it does, or why it's greyed out
+	local colourPickers = {} ---@type PrettyUI.ColourPicker[] the default colours' pickers
 	local viewInterfaceID -- the plugin window's interface, read at mount while it was loaded
 	local viewParent ---@type ui.Component? the layer it was mounted on, to mount it again
 
@@ -64,9 +66,10 @@ function M.create(app)
 	end
 
 	-- Descriptions under the controls, read as secondary to the labels and values:
-	-- a muted tan (Menu Entry Swapper's hint colour) in Museo Sans 11, the size
-	-- Farming Timer and GE Price Library use for secondary text.
-	local HINT_COLOUR = 0x9C9078FF
+	-- the grey of the game's own secondary text (its news panel's category and date
+	-- lines, under F0BE79 titles and E3D7CF body text; sampled from a screenshot,
+	-- Nov 2026), a size smaller than the labels.
+	local HINT_COLOUR = 0x8E8E8EFF
 	local HINT_FONT = id.Font.MUSEO_SANS_11PT_REGULAR
 	local function addHint(v, text)
 		return v:AddText({ text = text, colour = HINT_COLOUR, font = HINT_FONT })
@@ -131,9 +134,16 @@ function M.create(app)
 			math.floor((columnText.y or 0) + ((columnText.height or 24) - ICON_SIZE) / 2))
 	end
 
-	-- Forget the window and its controls (and drop the tooltips we attached).
+	-- Forget the window and its controls (and drop the tooltips we attached). The
+	-- colour pickers' windows are on the plugin layer, not in this window: closed, as
+	-- a pick accepted there would update the picker's swatch in this window, which
+	-- may be gone.
 	local function forget()
 		dropTips()
+		for _, picker in ipairs(colourPickers) do
+			pcall(picker.Close, picker)
+		end
+		colourPickers = {}
 		view, summary, overlayToggle, layoutRadio, compactToggle, alarmToggle = nil, nil, nil, nil, nil, nil
 		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
@@ -340,13 +350,45 @@ function M.create(app)
 			actions.resetPopupPosition()
 		end))
 
+		-- The bar colours of timers without their own; a timer's edit window sets its
+		-- own. Applied when a pick is accepted. Each picker's window opens on the
+		-- plugin layer, like the edit window's, not inside this window. ponytail: not
+		-- yet seen in the client (the window's place, and closing with this one).
+		v:AddTitle("Default timer colours")
+		local LABEL_W = 64 -- as the edit window's
+		local function colourPicker(which, default, title, inline)
+			local picker = v:AddColourPicker({
+				inline = inline,
+				value = (tonumber(default, 16) or 0) << 8 | 0xFF,
+				buttonSize = 24,
+				windowTitle = title,
+				windowParent = app.layer(),
+				onChange = app.defer(function(_, value)
+					actions.setDefaultColours({ [which] = string.format("%06X", (math.tointeger(value) or 0) >> 8 & 0xFFFFFF) })
+				end),
+			})
+			colourPickers[#colourPickers + 1] = picker
+			return picker
+		end
+		local fillPicker = colourPicker("fillColour", Timers.fillOf(nil, app.overlaySettings), "Default running colour")
+		v:AddText({ text = "Running", inline = true, width = LABEL_W })
+		local donePicker = colourPicker("doneColour", Timers.doneOf(nil, app.overlaySettings), "Default finished colour", true)
+		v:AddText({ text = "Finished", inline = true, width = LABEL_W })
+		v:AddSimpleButton("Reset", app.defer(function()
+			actions.setDefaultColours({ fillColour = Timers.DEFAULT_FILL, doneColour = Timers.DEFAULT_DONE })
+			if loaded() then
+				fillPicker:SetValue((tonumber(Timers.DEFAULT_FILL, 16) or 0) << 8 | 0xFF, false)
+				donePicker:SetValue((tonumber(Timers.DEFAULT_DONE, 16) or 0) << 8 | 0xFF, false)
+			end
+		end))
+		addHint(v, "The bar colours timers use, unless overwritten in a timer's edit window. Reset puts back the blue and amber.")
+
 		if dev.isDevPlugin() then
 			v:AddTitle("Dev")
 			v:AddSimpleButton("Reset all settings", app.defer(function()
 				actions.resetSettings()
 			end))
-			addHint(v, "Dev plugins only. Every setting in this window back to its default, as"
-				.. " after a fresh install; timers are kept.")
+			addHint(v, "Dev plugins only. Every setting in this window back to its default, as after a fresh install; timers are kept.")
 		end
 	end
 
@@ -414,7 +456,26 @@ function M.create(app)
 		end
 	end
 
-	return { mount = mount, refresh = refresh, destroy = destroy, remount = remount }
+	-- Per Event.Logic tick, while a colour picker's window is open: once the client
+	-- has closed this window, forget it at once (refresh, twice a second, would too,
+	-- but later), so the picker windows close before an Accept there can set a swatch
+	-- in the closed window. Whether one is open: `pickerWindow`, a PrettyUI 1.3.x and
+	-- 1.4.0 internal (set while its window is up); without it, refresh's check only.
+	local function onTick()
+		if not view then
+			return
+		end
+		for _, picker in ipairs(colourPickers) do
+			if (picker --[[@as table]]).pickerWindow ~= nil then
+				if not loaded() then
+					forget()
+				end
+				return
+			end
+		end
+	end
+
+	return { mount = mount, refresh = refresh, destroy = destroy, remount = remount, onTick = onTick }
 end
 
 return M

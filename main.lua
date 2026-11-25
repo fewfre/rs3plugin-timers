@@ -41,6 +41,7 @@ local Overlay = require("src/overlay")
 local Editor = require("src/editor")
 local Ribbon = require("src/ribbon")
 local Popup = require("src/popup")
+local BuffBar = require("src/buff_bar")
 local ChatClock = require("src/chat_clock")
 local dev = require("src/dev")
 
@@ -71,6 +72,9 @@ local tickCount = 0 -- Event.Logic ticks since load
 ---@field notify boolean popup when finished
 ---@field pulse boolean pulse the row while finished
 ---@field sound string resource key, "" for none
+---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
+---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
+---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/buff_bar.lua)
 
 if not prettyui then
 	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
@@ -106,6 +110,11 @@ local app = {
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
 sound.masterBus = app.overlaySettings.masterAlarms
+
+-- Event.Logic ticks since load: what the finished-timer pulse follows (src/pulse.lua).
+function app.ticks()
+	return tickCount
+end
 
 -- The plugin build layer every plugin draws on; nil outside the game view.
 function app.layer()
@@ -144,7 +153,8 @@ end
 
 local ribbon = Ribbon.create(app)
 local popup = Popup.create(app)
-local confirmDialog ---@type prettyui.Dialog?
+local buffBar = BuffBar.create(app)
+local confirmDialog ---@type PrettyUI.Dialog?
 
 -- Save the timers: running ones by their end time, with the time of the save.
 local function persist()
@@ -175,6 +185,9 @@ function actions.saveTimer(timer, fields)
 		t.notify = fields.notify == true
 		t.pulse = fields.pulse == true
 		t.sound = fields.sound or Timers.DEFAULT_SOUND
+		t.fillColour = Timers.cleanColour(fields.fillColour)
+		t.doneColour = Timers.cleanColour(fields.doneColour)
+		t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
 		timers[#timers + 1] = t
 	end
 	persist()
@@ -279,6 +292,31 @@ function actions.setMasterAlarms(on)
 	app.overlaySettings.masterAlarms = on == true
 	sound.masterBus = on == true
 	actions.saveOverlay()
+end
+
+-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
+-- default), keyed "fillColour" (running) and "doneColour" (finished); a key left
+-- out is unchanged. One save and one rebuild for both.
+local DEFAULT_COLOURS = { fillColour = Timers.DEFAULT_FILL, doneColour = Timers.DEFAULT_DONE }
+function actions.setDefaultColours(colours)
+	local changed = false
+	for which, builtIn in pairs(DEFAULT_COLOURS) do
+		if colours[which] ~= nil then
+			local hex = Timers.cleanColour(colours[which])
+			if hex == builtIn then
+				hex = nil
+			end
+			if app.overlaySettings[which] ~= hex then
+				app.overlaySettings[which] = hex
+				changed = true
+			end
+		end
+	end
+	if changed then
+		actions.saveOverlay()
+		overlay.invalidate() -- the bars' colours (buff bar entries follow at the next sync)
+		ribbon.refresh()
+	end
 end
 
 -- The plugin window's sliders apply as they move, and are saved once the slider has
@@ -497,6 +535,7 @@ function PluginShutdown()
 	ribbon.destroy()
 	overlay.destroy()
 	popup.destroy()
+	buffBar.destroy()
 	dev.log("shutdown: done (timers and the time saved)")
 end
 
@@ -623,9 +662,12 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 		end
 	end
 	overlay.onTick(refreshDue)
+	ribbon.onTick()
 	popup.onTick(DT)
+	buffBar.onTick(tickCount)
 	if refreshDue then
 		ribbon.refresh()
+		buffBar.sync()
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.

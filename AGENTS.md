@@ -3,7 +3,7 @@
 ## Tooling
 - `lua` (5.4) is on PATH. Run the specs from the repo root:
   `lua spec/timers_spec.lua` and `lua spec/clock_spec.lua`. `lua spec/ui_smoke.lua` runs
-  main.lua headless against a mock of the client API and PrettyUI 1.3.0, which models
+  main.lua headless against a mock of the client API and PrettyUI 1.3.x, which models
   the client behaviour found the hard way (callbacks running as PrettyUI, content-container
   parents, PrettyUI's shared Logic subscriptions); extend it with each UI change.
 - `lua-language-server` (unsigned) only runs while Windows Smart App Control is off. It ships
@@ -44,15 +44,51 @@
   and back on in Windows Security > App & browser control; turn it off while testing.
 
 ## Types
-- `types/rs3/` and `types/prettyui/` are unmodified copies from Scyllasis/rs3-plugin-lua
-  (pinned in their READMEs). Never edit them; put missing API in `types/local.d.lua`.
+- `types/rs3/` is an unmodified copy from Scyllasis/rs3-plugin-lua, `types/prettyui/` of
+  PrettyUI's official LuaLS addon (1.4.0; classes `PrettyUI.X`); both pinned in their
+  READMEs. Never edit them; put missing API, fixes and the PrettyUI internals we use in
+  `types/local.d.lua`, where what was found in the source or the client wins over the
+  definitions.
 - Source of truth: the official docs (https://developer.runescape.com/rs/), then the
-  client-tested notes in UberMouse/rsplugins `docs/api-concepts.md`. For PrettyUI, the real
-  source wins: the client caches it as `C:\ProgramData\Jagex\RuneScape-BETA\plugins\6398181\6398181.zip`
-  (1.3.0 as of Nov 2026); unzip a copy outside the repo and read it. Its docs
-  (https://prettyui.j3.gg/) come next; the 1.2.0 stubs are older and wrong in places
-  (e.g. they give `Panel` a `SetContentHeight`; only its content owners have one, so pass
-  `contentHeight` in the options).
+  client-tested notes in UberMouse/rsplugins `docs/api-concepts.md`. For PrettyUI, the
+  real source wins, then its docs (`docs/content/` in its repo, also
+  https://prettyui.j3.gg/), then the definitions (generated, with gaps: `NewComponent`
+  and the other functions exported straight from a module come out as empty classes). A panel has no `SetContentHeight` (only its content owners
+  have one), so pass `contentHeight` in the options.
+- PrettyUI's source: https://github.com/PrettyRS/prettyui (BSD-3-Clause), tags and
+  release zips per version. The client runs what mod.io serves, cached as
+  `C:\ProgramData\Jagex\RuneScape-BETA\plugins\6398181\6398181.zip`: 1.3.3 as of Nov 2026,
+  which has no tag (between 1.3.0 and 1.4.0; its `plugin.json` says the version). 1.4.0 was
+  tagged on 24 Nov 2026 and submitted for review, not yet served. Unzip copies outside the
+  repo. Its releases also carry an official LuaLS addon (`PrettyUI-luals-addon-<tag>.zip`).
+- Other RS3 stubs (MIT), compared with `types/rs3` in Nov 2026: FriendlyDevelopment/runescape-api-stubs
+  and TMHSDigital/RS3-Developer-Tools (`packages/luals-stubs`, regenerated weekly from the
+  docs; its `api-changes.md` logs API doc changes). Both type-check this plugin as cleanly,
+  but neither has hover descriptions, so `types/rs3` stays. FriendlyDevelopment's
+  `consts/` lists every `id.*` and `var.*` name with its number (`Sound.lua`,
+  `Sprite.lua`, `Font.lua`, `Component.lua`, `VarPlayer.lua`, ...; 53 MB, last updated
+  21 Oct 2026): clone it outside the repo and grep it to check a name, rather than adding
+  it to `.luarc.json` (it slows LuaLS a lot). Names the game added since are only in the
+  client's cache (`tools/sound_names.py`, and the sprite and font entries below).
+
+## AI uploads (Jagex's rule)
+- Jagex's plugin guidelines ("AI restrictions",
+  https://developer.runescape.com/rs/submission/guidelines.html#ai-restrictions): never
+  give an AI model code or documentation you aren't licensed to, and reading it into
+  this conversation counts. Other developers' plugins and their docs need the author's
+  permission, which an open-source licence gives.
+- Allowed: Jagex's own docs and examples, and code under an open-source licence: MIT, BSD
+  or Apache (read and reuse, keeping the notice), GPL (read only; copying its code would
+  put ours under the GPL). This covers PrettyUI (BSD-3-Clause: its repo, release zips,
+  the client's cached copy of the same code, and its docs, which live in the repo),
+  `types/rs3` (Scyllasis/rs3-plugin-lua, MIT) and UberMouse/rsplugins (MIT). Check a repo's
+  licence file first (`curl` api.github.com/repos/<owner>/<repo>/license); "Other" or
+  none means not allowed.
+- Not allowed without the author's permission: any plugin without such a licence, or
+  only on mod.io (Menu Entry Swapper and Farming Timer, for example). Take colours and
+  styles from the game itself, or from allowed plugins.
+- AI-assisted code is otherwise fine with Jagex, provided the user has reviewed and
+  understands it and it stays readable and well commented.
 
 ## PrettyUI
 - Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181).
@@ -78,12 +114,34 @@
 - A SpriteButton (anything with a tooltip) needs a PrettyUI content container as its parent
   (`panel.content`, `window.content`), not a native layer made with `NewComponent`: its tooltip
   builds a container there and PrettyUI errors "this parent cannot host a content container".
+- A ColourPicker (`AddColourPicker`) opens its picker window on the outermost parent (the
+  plugin layer); destroying the host window destroys the picker and that window too (1.3.0
+  source: a Window destroys every control it added).
+- Never touch a component of an unloaded interface, not even to destroy it: that can crash
+  the client, past any pcall. Logging out unloads the game's interfaces before
+  `PluginShutdown`. PrettyUI's own Destroy methods check `GetInterface` first; BuffBar's
+  removeBuff/removeDebuff don't, so src/buff_bar.lua checks the bar's interface (by number,
+  `id.Component` value >> 16) before removing an entry, and otherwise just forgets it.
+- `prettyui.BuffBar` is one module shared by every plugin using PrettyUI: remove only your
+  own handles (src/buff_bar.lua); `BuffBar.Shutdown()` would remove every plugin's entries.
+  Sprite names for its icons (`id.Sprite`) are in the client's cache like the sound names:
+  `js5-67.jcache` entry 49 (font names, `id.Font`: entry 90), the same format (README
+  "Game sound IDs"). Its handles can change only an entry's label (text and colour),
+  icon, tooltip and visibility; the font, border and background are set when adding.
+  src/buff_bar.lua pulses the background through the internal entry lookup the handle
+  methods use, guarded: without it, no pulse there.
 
 ## API gotchas (confirmed)
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026). Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
   minutes). It only updates while the game clock is shown (Settings > Interfaces > Game
   Clock): hidden, it keeps an old minute across sessions; shown again, it's current at once,
   not only at the next minute change (seen in the client, Nov 2026).
+  No other variable tells the time: the cache's var name table (js5-67.jcache entry 61,
+  same format as the sound names; VarPlayer names) has `LOBBY_DATE_MINUTES`,
+  `LOBBYSCREEN_CURRENT_MINUTE`, `LOBBY_RUNEDAY` and `CLOCKCORRECT`, but in game all read 0
+  (the lobby ones are probably set only in the lobby, where plugins don't run), and
+  `LOGIN_LOGOUT_TIMER` stayed at 61 (checked with a dev probe, Nov 2026). There's no
+  RuneDate in the API either.
 - Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
   also for the plugin's own `Chat.AddMessage` lines, which come back one logic tick later
   as `chatType` 33 (PLUGIN). The timestamp is there even with chat timestamps hidden in the

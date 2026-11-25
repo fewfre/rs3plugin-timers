@@ -20,8 +20,8 @@ UI hooks (`ONHOLD`, `ONMOUSEOVER`, `ONTIMER`, …) and had a local patch that
 mis-modelled `PluginResource:Load()` (it returns a `PluginResourceLoadResult`
 enum, not the loaded resource).
 
-The extension also ships PrettyUI definitions (`deps/prettyui/prettyui.lua`);
-add them here if the plugin takes PrettyUI as a dependency.
+The extension also ships PrettyUI definitions (`deps/prettyui/prettyui.lua`, for
+1.2.0); `types/prettyui/` uses PrettyUI's official definitions instead.
 
 ## Re-syncing
 

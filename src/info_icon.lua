@@ -18,11 +18,11 @@ M.BUTTON_ROW = 24 -- a SimpleButton
 -- Add the icon to `host` after the control just added, centred on that control's
 -- row height (`rowHeight`), with `tip` as its tooltip (the returned Sprite's
 -- SetTooltip changes it). `options` may add flow options such as marginBottom.
----@param host prettyui.ContentHost
+---@param host PrettyUI.ContentHost
 ---@param tip string
 ---@param rowHeight number
 ---@param options table?
----@return prettyui.Sprite
+---@return PrettyUI.Sprite
 function M.add(host, tip, rowHeight, options)
 	local o = { inline = true, size = M.SIZE, offsetY = (rowHeight - M.SIZE) // 2, tooltip = tip }
 	for k, v in pairs(options or {}) do
@@ -41,12 +41,12 @@ end
 -- Rows stacked this way keep no gap between them, as one CheckboxButton group would;
 -- `last` leaves the usual gap below the final one. `options` go to the checkbox
 -- (onChange, ...). Returns the checkbox.
----@param host prettyui.ContentHost
+---@param host PrettyUI.ContentHost
 ---@param choice table { text, value, selected }
 ---@param tip string?
 ---@param last boolean?
 ---@param options table?
----@return prettyui.CheckboxButton
+---@return PrettyUI.CheckboxButton
 function M.checkbox(host, choice, tip, last, options)
 	local gap = not last and 0 or nil
 	local o = { marginBottom = gap }

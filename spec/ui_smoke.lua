@@ -31,7 +31,14 @@ end
 local LAYER = { kids = {}, width = 1600, height = 900 }
 LAYER_GONE = false -- true: no plugin layer (e.g. a loading screen)
 DEAD = {} -- interface ids the client has unloaded
-ui = { Interfaces = { GetComponent = function() if not LAYER_GONE then return LAYER end end,
+-- the game's buff bar: its first native slot is BUFF_SLOT wide (icons 2 less)
+BUFF_SLOT = 38 -- large
+-- the buff and debuff bars' render layers: interfaces 177 and 178 (id.Component: interface << 16 | component)
+BUFF_IDS = { 177 << 16 | 5, 178 << 16 | 5 }
+BUFF_LAYER = { IterateStaticComponents = function(_, f) f({ width = BUFF_SLOT }, true) end }
+ui = { Interfaces = { GetComponent = function(_, cid)
+      if cid == BUFF_IDS[1] or cid == BUFF_IDS[2] then return BUFF_LAYER end
+      if not LAYER_GONE then return LAYER end end,
     GetInterface = function(_, id) if not DEAD[id] then return {} end end },
   Layer={new=comp}, Rectangle={new=comp}, Text={new=comp}, Sprite={new=comp},
   AlignMode={BOTTOMRIGHT=2, CENTRE=1}, InputFieldFilterMode={NUMERIC=3},
@@ -49,11 +56,19 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   if REMOVED_SOUNDS[name] or name:find("^PERSISTENT_TIMERS_") then return nil end
   if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
   return soundNumbers[name] end })
-id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1}, Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3}, Sound=MOCK_SOUND,
+id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[1], DEBUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[2]},
+  Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3,
+    NOTOSANS_BOLD_12=12, NOTOSANS_BOLD_11=11, NOTOSANS_BOLD_10=10, NOTOSANS_10=100, NOTOSANS_9=9}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_INFO_21PX_2=503, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
-    RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445} }
-config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end } },
+    RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432} }
+config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end },
+    -- "DONE": 36, 32, 31, 31, 24 (as in the client)
+    NOTOSANS_BOLD_12 = { GetStringWidth = function(_, s) return #s * 9 end },
+    NOTOSANS_BOLD_11 = { GetStringWidth = function(_, s) return #s * 8 end },
+    NOTOSANS_BOLD_10 = { GetStringWidth = function(_, s) return #s * 7.75 end },
+    NOTOSANS_10 = { GetStringWidth = function(_, s) return #s * 7.75 end },
+    NOTOSANS_9 = { GetStringWidth = function(_, s) return #s * 6 end } },
   Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 }, TOPLEVEL_V2_MOVE = { id = 556 } } }
 INSTANCES = {}
 local function playingNames() local n = {} for _, i in ipairs(INSTANCES) do if i.playing then n[#n+1] = i.name end end return table.concat(n, ",") end
@@ -221,9 +236,11 @@ local function host(root)
     function g:click(v) self.sel[v] = not self.sel[v]; if self.onChange then self.onChange(self, {}, v, self.sel[v]) end end
     self.added[#self.added+1]=g; return g end
   -- like PrettyUI's RadioButton: SetSelectedValue(v, false) skips onChange
-  function h:AddRadioButton(choices, o) local g = { o = o or {}, choices = choices, value = (o or {}).selectedValue }
+  function h:AddRadioButton(choices, o) local g = { o = o or {}, choices = choices, value = (o or {}).selectedValue, root = comp(self.content) }
     g.onChange = asPrettyUI(g.o.onChange)
     function g:GetSelectedValue() return self.value end
+    g.disabled = g.o.disabled == true
+    function g:SetDisabled(d) self.disabled = d end
     function g:SetSelectedValue(v, notify)
       if self.value == v then return true end
       self.value = v
@@ -271,6 +288,17 @@ local function host(root)
     self.added[#self.added+1]=c; return c end
   function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
   h.AddSimpleButton = h.AddFancyButton
+  -- like PrettyUI's ColourPicker: its picker window (opened by `pick`) is its own,
+  -- on the plugin layer; SetValue(v, false) skips onChange
+  function h:AddColourPicker(o) local cp = track({ o = o, value = o.value, onChange = asPrettyUI(o.onChange) })
+    function cp:GetValue() return self.value end
+    function cp:SetValue(v, notify) local changed = v ~= self.value; self.value = v
+      if changed and notify ~= false and self.onChange then self.onChange(self, v) end end
+    -- `pickerWindow` (PrettyUI's own field) while its window is up; `window` stays for the tests
+    function cp:pick(v) self.window = self.window or comp(o.windowParent or LAYER); self.pickerWindow = self.window; self:SetValue(v) end
+    function cp:Close() if self.window then self.window:Destroy(); self.window, self.pickerWindow = nil, nil end end
+    local d = cp.Destroy; cp.Destroy = function(self) if self.window then self.window:Destroy(); self.window, self.pickerWindow = nil, nil end; d(self) end
+    self.added[#self.added+1]=cp; return cp end
   -- like PrettyUI's Slider: snaps to its step; SetValue(v, false) skips onChange
   function h:AddSlider(o) local sl = { o = o, value = o.value or o.min or 0, onChange = asPrettyUI(o.onChange) }
     function sl:GetValue() return self.value end
@@ -283,11 +311,41 @@ local function host(root)
     end
     self.added[#self.added+1]=sl; return sl end
   function h:SetContentHeight(v) self.contentHeight = v end
-  function h:Destroy() root:Destroy() end
+  -- like PrettyUI's Window and SimpleView (Layout.destroyManaged): destroying a host
+  -- destroys the colour pickers it added
+  function h:Destroy() for i = #self.added, 1, -1 do local a = self.added[i]
+    if type(a) == "table" and a.pick and a.GetValue then a:Destroy() end end root:Destroy() end
   function h:find(label) for _, a in ipairs(self.added) do if a.label == label then return a end end end
   return h
 end
+-- like PrettyUI's BuffBar: entries in the game's buff and debuff bars; nil while a
+-- bar isn't there (BUFFBAR_MISSING); a removed handle's methods return false
+BUFFS = {}
+BUFFBAR_MISSING = false
+do
+  local function adder(kind) return function(o)
+    if BUFFBAR_MISSING then return nil end
+    -- like PrettyUI 1.3.0's handles: its entry (with its background) by id, in its bar
+    local h = { kind = kind, o = o, live = true, _id = #BUFFS + 1000 * (MOCK_BUFF_IDS or 0),
+      _bar = { entriesByID = {} } }
+    MOCK_BUFF_IDS = (MOCK_BUFF_IDS or 0) + 1
+    h._bar.entriesByID[h._id] = { background = { rgba = o.backgroundRgba or 0 } }
+    function h:SetVisible() return self.live end
+    function h:SetLabel(text, rgba) if not self.live then return false end
+      self.o.label = text; self.o.labelRgba = rgba or self.o.labelRgba; return true end
+    BUFFS[#BUFFS + 1] = h
+    return h end end
+  local function remover(kind) return function(h)
+    if type(h) ~= "table" or h.kind ~= kind or not h.live then return false end
+    h.live = false
+    if h._bar then h._bar.entriesByID[h._id] = nil end
+    for i, b in ipairs(BUFFS) do if b == h then table.remove(BUFFS, i) break end end
+    return true end end
+  MOCK_BUFFBAR = { addBuff = adder("buff"), addDebuff = adder("debuff"), removeBuff = remover("buff"),
+    removeDebuff = remover("debuff") }
+end
 prettyui = {
+  BuffBar = MOCK_BUFFBAR,
   -- As PrettyUI 1.3.0: a component made straight on the plugin layer is a root, and
   -- without categoryID = "auto" it would take PrettyUI's legacy allocation (and its
   -- console notice), to be dropped in v2. AGENTS.md: give every root "auto".
@@ -474,7 +532,11 @@ assert(f[2].text == "" and f[3].text == "" and f[2].o.placeholder == "0" and f[3
 local popupTip; for _, a in ipairs(WINDOW.added) do if a.sprite and a.o.tooltip and a.o.tooltip:find("^Shows a popup") then popupTip = a.o.tooltip end end
 assert(popupTip and popupTip:find("Drag the popup by its title bar"), "the popup checkbox's info icon says the popup can be moved")
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
+for _, a in ipairs(WINDOW.added) do if a.GetSelectedValue then assert(a.root.hidden, "no Buff / Debuff while off") end end
 for _, a in ipairs(WINDOW.added) do if a.IsSelected then a:click(a.choices[1].value) end end
+-- the buff bar's Buff / Debuff choice: on its checkbox's row, shown only while it's ticked (just now)
+for _, a in ipairs(WINDOW.added) do if a.GetSelectedValue then
+  assert(a.o.inline and not a.root.hidden and a.value == "buff", "buff bar choice shown with its checkbox") end end
 -- each checkbox has no tooltip of its own: an info icon after it carries it
 local boxes, icons = {}, {}
 for i, a in ipairs(WINDOW.added) do
@@ -484,9 +546,10 @@ for i, a in ipairs(WINDOW.added) do
     if icon and icon.sprite and icon.o.inline and icon.o.tooltip then icons[#icons + 1] = icon end
   end
 end
-assert(#boxes == 2 and #icons == 2, "two checkboxes, each followed by an info icon")
+assert(#boxes == 3 and #icons == 3, "three checkboxes, each followed by an info icon")
 for _, b in ipairs(boxes) do assert(b.choices[1].tooltip == nil and b.o.tooltip == nil, "no tooltip on the checkbox") end
-assert(icons[1].o.tooltip:find("^Shows a popup") and icons[2].o.tooltip:find("brightens and dims"), "the icons say what each does")
+assert(icons[1].o.tooltip:find("^Shows a popup") and icons[2].o.tooltip:find("brightens and dims")
+  and icons[3].o.tooltip:find("buff bar or debuff bar"), "the icons say what each does")
 assert(icons[1].root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 and icons[1].o.size == 17, "the game's info icon, 17 px")
 local combo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then combo = a end end
 -- Alt1's order (Nuclear Meltdown, unused there, last), kept by `order`: the game's combo sorts by label
@@ -560,6 +623,9 @@ local before = #played
 ticks(60 * 50 + 30)
 assert(played[#played] == "#11" and #played == before + 1, "alarm on finish")
 assert(popupShows("Herb run") and objs[POPUP], "finish popup shows the name")
+-- added with "Show in buff bar when finished" (Buff): the game's timer icon, DONE, its name
+assert(#BUFFS == 1 and BUFFS[1].kind == "buff" and BUFFS[1].o.label == "DONE" and BUFFS[1].o.spriteID == 10432 and BUFFS[1].o.font == 11
+  and BUFFS[1].o.tooltip == "Timer finished: Herb run" and BUFFS[1].o.borderRgba == 0x7A5A14FF, "in the buff bar once finished, with the default amber border")
 assert(POPUP.opts.x == (1600 - 300) // 2 and POPUP.opts.y == 20, "default spot: top centre")
 assert(POPUP.opts.respectInterfaceLock == true and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt, unless locked")
 -- one name: exactly as tall as its line (title 32 + 12 + line 24 + 12 + border 8), not PrettyUI's 140 minimum
@@ -608,8 +674,11 @@ local restartBtn = btn("REFRESH")
 assert(restartBtn and restartBtn.tooltip == "Restart", "finished row shows restart")
 restartBtn.action(); logic()
 assert(db["persistent-timers"][2].remaining > 59.9 and not btn("REFRESH"), "restarted (then one tick ran); back to pause")
+ticks(25)
+assert(#BUFFS == 0, "restarted: out of the buff bar")
 ticks(60 * 50 + 30) -- let it finish again for the steps below
 assert(btn("REFRESH"), "done again")
+assert(#BUFFS == 1, "and back in the buff bar")
 
 -- pause the first timer: sprite flips to PLAY
 btn("PAUSE").action(); logic()
@@ -695,7 +764,7 @@ btn("MENU").action(); logic()
 PANEL.root.hooks[ui.Hook.ONCLICK](); logic()
 assert(not objs[MENU], "frame click closes the menu")
 VIEW:find("Reset position and size").fn(); logic()
-assert(PANEL.opts.x == 40 and PANEL.opts.width == 300, "position and width reset")
+assert(PANEL.opts.x == 60 and PANEL.opts.y == 60 and PANEL.opts.width == 300, "position and width reset")
 -- the plugin window can hide the overlay's header: rows move up, add/hide go
 local header; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.header ~= nil then header = a end end
 -- the header and height checkboxes: an info icon after each carries what it does
@@ -837,6 +906,7 @@ closedSeconds.text = "7"; closedSeconds.o.onChange(); logic()
 assert(db["persistent-timers-overlay"].popupSeconds ~= 7, "closed window's field not read")
 DEAD[77] = nil
 objs[VIEW] = nil -- the client unloaded it; the plugin forgot it rather than destroying it
+for _, a in ipairs(VIEW.added) do if a.pick and a.GetValue then objs[a] = nil end end -- its pickers with it
 layerSub({ component = comp() }) -- reopening the plugin window mounts a fresh view
 
 -- remounting the ribbon destroys the previous view
@@ -1150,7 +1220,7 @@ local hints = 0
 for _, a in ipairs(VIEW.added) do
   if type(a.content) == "string" and (a.content:find("^Unlock the game's interface") or a.content:find("^When enabled, alarms")
       or a.content:find("^Timers keep counting") or a.content:find("^Drag a popup")) then
-    assert(a.o and a.o.colour == 0x9C9078FF and a.o.font == id.Font.MUSEO_SANS_11PT_REGULAR, "muted, smaller: " .. a.content)
+    assert(a.o and a.o.colour == 0x8E8E8EFF and a.o.font == id.Font.MUSEO_SANS_11PT_REGULAR, "muted, smaller: " .. a.content)
     hints = hints + 1
   end
 end
@@ -1926,6 +1996,180 @@ assert(r.layout == "list" and r.compact == false and r.alarms == false and r.col
 PluginShutdown()
 Plugin.RemoteID = nil
 print("OK: dev reset all settings")
+end
+
+-- a timer's own bar colours and its buff bar entry
+do
+assert(#BUFFS == 0, "shutdown removed every buff bar entry")
+db["persistent-timers"] = { { name = "Tea", length = 60, remaining = 60, buffBar = "debuff", fillColour = "zz" } }
+db["persistent-timers-clock"] = {} -- saved without a time: it runs on from what's left
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+local r = {} -- one local: the main chunk is near Lua's 200
+r.fill = function() for _, k in ipairs(PANEL.content.kids) do if k.kids and k.kids[2] and k.kids[2].fill then return k.kids[2] end end end
+assert(r.fill().rgba == 0x2F5F7FCC, "a bad saved colour: the default")
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+for _, a in ipairs(WINDOW.added) do
+  if a.GetSelectedValue then r.radio = a elseif a.IsSelected and a.sel.buff ~= nil then r.box = a
+  elseif a.pick and a.GetValue then r.pickers = r.pickers or {}; r.pickers[#r.pickers + 1] = a
+  elseif a.label == "Default" then r.default = a end
+end
+assert(r.box:IsSelected("buff") and r.radio.value == "debuff" and not r.radio.root.hidden, "the saved choice")
+assert(#r.pickers == 2 and r.pickers[1].value == 0x2F5F7FFF and r.pickers[2].value == 0x7A5A14FF, "pickers at the defaults")
+r.pickers[1]:pick(0x112233FF); r.pickers[2]:pick(0xFFFF00FF)
+assert(r.pickers[1].window and not r.pickers[1].window.dead, "a picker's window, on the plugin layer")
+r.default.fn(); logic()
+assert(r.pickers[1].value == 0x2F5F7FFF and r.pickers[2].value == 0x7A5A14FF, "Default puts both back")
+r.pickers[1]:pick(0x112233FF); r.pickers[2]:pick(0xFFFF00FF)
+r.box:click("buff")
+assert(r.radio.root.hidden, "unticked: the choice hides")
+r.box:click("buff")
+r.radio:SetSelectedValue("buff")
+for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.sel.pulse ~= nil and not a:IsSelected("pulse") then a:click("pulse") end end
+r.window = r.pickers[1].window
+WINDOW.added[#WINDOW.added - 1].fn(); logic() -- Save
+assert(r.window.dead, "closing the editor closes an open picker window")
+r.saved = db["persistent-timers"][1]
+assert(r.saved.fillColour == "112233" and r.saved.doneColour == "FFFF00" and r.saved.buffBar == "buff", "saved per timer")
+assert(r.fill().rgba == 0x112233CC, "its own running colour")
+ticks(61 * 50)
+assert(#BUFFS == 1 and BUFFS[1].kind == "buff" and BUFFS[1].o.borderRgba == 0xFFFF00FF, "a buff's border: the finished colour")
+-- a bright finished colour pulses darker, never brighter
+r.seen = {}
+for _ = 1, 100 do logic(); r.seen[r.fill().rgba] = true end
+-- a yellow from FFFF00 down towards black, by at most 35%
+r.n, r.darkest = 0, 0xFF
+for c in pairs(r.seen) do
+  r.n = r.n + 1
+  assert(c >> 24 == (c >> 16) & 0xFF and c & 0xFFFF == 0x00CC, string.format("a darker yellow: %08X", c))
+  r.darkest = math.min(r.darkest, c >> 24)
+end
+assert(r.n > 10 and r.seen[0xFFFF00CC] and r.darkest == 0xA6, string.format("pulses darker: %d shades to %02X", r.n, r.darkest))
+-- the bar gone for a while: no entry, tried again later
+PluginShutdown()
+assert(#BUFFS == 0, "shutdown removes it")
+BUFFBAR_MISSING = true
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(50)
+assert(#BUFFS == 0, "no bar: nothing added")
+BUFFBAR_MISSING = false
+ticks(50)
+assert(#BUFFS == 0, "not retried at once")
+ticks(25 * 20)
+assert(#BUFFS == 1, "added once tried again")
+-- "Pulse when finished": the label stays white
+r.labels = {}
+for _ = 1, 100 do logic(); r.labels[BUFFS[1].o.labelRgba] = true end
+assert(next(r.labels) == 0xFFFFFFFF and next(r.labels, 0xFFFFFFFF) == nil, "the label stays white, as the game's")
+-- and a faint wash of the finished colour behind the icon (a PrettyUI internal: its entry's background)
+r.washes = {}
+for _ = 1, 100 do logic(); r.washes[BUFFS[1]._bar.entriesByID[BUFFS[1]._id].background.rgba] = true end
+assert(r.washes[0xFFFF0000] and r.washes[0xFFFF0040], "the background pulses, at most 0x40 opaque")
+for c in pairs(r.washes) do assert(c & 0xFFFFFF00 == 0xFFFF0000 and c & 0xFF <= 0x40, string.format("%08X", c)) end
+-- without that internal (a later PrettyUI): the label still pulses
+BUFFS[1]._bar = nil
+ticks(100)
+assert(BUFFS[1].live, "no internal: no pulse, nothing breaks")
+-- smaller icons (the game's buff bar settings): the label in a smaller font, added again
+BUFF_SLOT = 29; ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].o.font == 9, "small icons: the smallest font: " .. tostring(BUFFS[1].o.font))
+BUFF_SLOT = 34; ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].o.font == 10, "medium: bold 10: " .. tostring(BUFFS[1].o.font))
+BUFF_SLOT = 38; ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].o.font == 11, "large: bold 11")
+-- an entry PrettyUI removed by itself (its own shutdown) comes back
+BUFFS[1].live = false; table.remove(BUFFS, 1)
+ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].live, "added again")
+-- the buff bar's interface unloaded (logging out, before PluginShutdown): the entry is
+-- forgotten, not removed (PrettyUI's removal would touch its components: a crash)
+DEAD[177] = true; ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].live, "unloaded: not removed")
+DEAD[177] = nil; ticks(25)
+assert(#BUFFS == 2, "loaded again: added again (PrettyUI drops the old one itself)")
+table.remove(BUFFS, 1)
+DEAD[177] = true; PluginShutdown()
+assert(#BUFFS == 1 and BUFFS[1].live, "shutdown with the bar unloaded: nothing removed")
+DEAD[177] = nil; table.remove(BUFFS, 1)
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(#BUFFS == 1, "after a reload, still finished: back")
+-- deleted: out of the bar
+btn("MENU").action(); logic()
+MENU:find("Delete").fn(); logic()
+CONFIRM.o.onConfirm(); logic()
+ticks(25)
+assert(#db["persistent-timers"] == 0 and #BUFFS == 0, "deleted: removed")
+PluginShutdown()
+print("OK: timer colours and buff bar")
+end
+
+-- the plugin window's default timer colours: for timers without their own
+do
+local r
+db["persistent-timers"] = {
+  { name = "Run", length = 600, remaining = 600 },
+  { name = "Done", length = 60, remaining = 0, buffBar = "buff", pulse = true },
+  { name = "Own", length = 600, remaining = 600, fillColour = "445566" },
+}
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+r = { layer = comp() }; r.layer.interfaceID = 77 -- the plugin window's interface
+layerSub({ component = r.layer })
+ticks(25)
+r.fills = function() local out = {} for _, k in ipairs(PANEL.content.kids) do if k.kids and k.kids[2] and k.kids[2].fill then out[#out + 1] = k.kids[2].rgba end end return out end
+r.pickers = {}
+for _, a in ipairs(VIEW.added) do if a.pick and a.GetValue then r.pickers[#r.pickers + 1] = a elseif a.label == "Reset" then r.reset = a end end
+assert(#r.pickers == 2 and r.pickers[1].value == 0x2F5F7FFF and r.pickers[2].value == 0x7A5A14FF, "the built-in defaults")
+assert(r.pickers[1].o.windowParent == LAYER, "picker windows on the plugin layer, not in the plugin window")
+assert(#BUFFS == 1 and BUFFS[1].o.borderRgba == 0x7A5A14FF, "the built-in amber border")
+r.pickers[1]:pick(0x112233FF); logic(); logic()
+assert(db["persistent-timers-overlay"].fillColour == "112233", "saved")
+assert(r.fills()[1] == 0x112233CC and r.fills()[3] == 0x445566CC, "a timer without its own follows; its own stays")
+r.pickers[2]:pick(0xFF0000FF); logic(); ticks(25)
+assert(#BUFFS == 1 and BUFFS[1].o.borderRgba == 0xFF0000FF, "the buff entry follows: " .. string.format("%08X", BUFFS[1].o.borderRgba or 0))
+-- a new timer's edit window starts at the defaults, and keeps none of its own
+btn("PLUS").action(); logic()
+local wp = {}
+for _, a in ipairs(WINDOW.added) do if a.pick and a.GetValue then wp[#wp + 1] = a end end
+assert(wp[1].value == 0x112233FF and wp[2].value == 0xFF0000FF, "editor at the defaults")
+-- the default changed while the edit window is open: saved untouched, it still follows
+r.pickers[1]:pick(0x778899FF); logic(); logic()
+fieldsOf(WINDOW)[3].text = "5"
+WINDOW:find("Add timer").fn(); logic()
+local saved = db["persistent-timers"][4]
+assert(saved and saved.fillColour == nil and saved.doneColour == nil, "the defaults stored as none, even changed meanwhile")
+-- picking the built-in colour stores none
+r.pickers[1]:pick(0x2F5F7FFF); logic(); logic()
+assert(db["persistent-timers-overlay"].fillColour == nil and r.fills()[1] == 0x2F5F7FCC, "the built-in: none")
+-- Reset: both back, in one save
+r.pickers[1]:pick(0x111111FF); logic(); logic()
+r.pickers[1]:Close()
+r.n = writes
+r.reset.fn(); logic(); logic()
+assert(db["persistent-timers-overlay"].doneColour == nil and db["persistent-timers-overlay"].fillColour == nil
+  and r.pickers[2].value == 0x7A5A14FF, "Reset puts back the blue and amber")
+assert(writes - r.n == 1, "one save for both: " .. (writes - r.n))
+-- a picker window open when the client closes the plugin window: closed with it
+r.pickers[1]:pick(0x334455FF); logic()
+r.win = r.pickers[1].window
+assert(r.win and not r.win.dead, "picker window open")
+DEAD[77] = true; logic()
+assert(r.win.dead, "closed with the plugin window, on the next tick")
+DEAD[77] = nil
+-- loaded again: kept
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(r.fills()[1] == 0x334455CC, "kept across a reload")
+PluginShutdown()
+print("OK: default timer colours")
 end
 
 -- no timers: the overlay says how to add one

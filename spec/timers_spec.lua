@@ -202,5 +202,32 @@ ok_(T.isWaiting(w) and w.endsAt == NOW + 400 and w.length == 900, "edit while wa
 T.restart(w)
 ok_(not T.isWaiting(w) and w.remaining == 900, "restart: no longer waiting")
 
+-- bar colours and the buff bar: per timer, optional, cleaned
+ok_(T.cleanColour("2f5f7f") == "2F5F7F" and T.cleanColour("#2F5F7F") == nil and T.cleanColour(0x2F5F7F) == nil
+  and T.cleanColour("2F5F7") == nil and T.cleanColour(nil) == nil, "cleanColour: six hex digits, upper case")
+ok_(T.fillOf(nil, nil) == T.DEFAULT_FILL and T.doneOf({}, {}) == T.DEFAULT_DONE
+  and T.fillOf(nil, { fillColour = "112233" }) == "112233"
+  and T.doneOf({ doneColour = "AABBCC" }, { doneColour = "112233" }) == "AABBCC",
+  "fillOf / doneOf: the timer's own, else the settings', else the built-in")
+local c = T.new("c", 60)
+ok_(c.fillColour == nil and c.doneColour == nil and c.buffBar == nil, "new: default colours, no buff bar")
+T.applyEdit(c, { name = "c", length = 60, fillColour = "abcdef", doneColour = "bad", buffBar = "debuff" })
+ok_(c.fillColour == "ABCDEF" and c.doneColour == nil and c.buffBar == "debuff", "applyEdit: colours and buff bar")
+T.applyEdit(c, { name = "c", length = 60, buffBar = "sideways" })
+ok_(c.fillColour == nil and c.buffBar == nil, "applyEdit: nil and unknown values clear them")
+local n2 = T.normalise(T.toStored({ (function() local t = T.new("s", 60); t.fillColour, t.doneColour, t.buffBar = "112233", "FFFF00", "buff"; return t end)() }))
+ok_(n2[1].fillColour == "112233" and n2[1].doneColour == "FFFF00" and n2[1].buffBar == "buff", "stored and loaded")
+local n3 = T.normalise({ { length = 60, fillColour = 3, doneColour = "zzzzzz", buffBar = true } })
+ok_(n3[1].fillColour == nil and n3[1].doneColour == nil and n3[1].buffBar == nil, "normalise: bad values dropped")
+
+-- the pulse: every timer in step; a dark colour brightens, a bright one is dimmed
+-- at the same moments (src/pulse.lua)
+local Pulse = require("src/pulse")
+ok_(Pulse.amount(0) == 0 and math.abs(Pulse.amount(50) - 1) < 1e-9 and Pulse.amount(100) < 1e-9, "pulse: dim at 0 s, bright at 1 s")
+local dim, bright = Pulse.ends(0x2F5F7FCC)
+ok_(dim == 0x2F5F7FCC and bright > dim and bright & 0xFF == 0xCC, "pulse: a dark colour is its dim end")
+dim, bright = Pulse.ends(0xFFFF00CC)
+ok_(bright == 0xFFFF00CC and dim == 0xA6A600CC, "pulse: a bright colour is its bright end, dimmed 35%")
+
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

@@ -25,6 +25,15 @@ local BUTTON_GAP = 8
 local FLOW_GAP = 8 -- PrettyUI's gap between items on a flow row
 local LABEL_W = 64 -- "Hours" / "Minutes" labels
 local HOOK_ID = "persistenttimers-editor"
+local SWATCH = 24 -- colour picker button (PrettyUI's default size)
+
+-- "RRGGBB" as an opaque 0xRRGGBBAA for a colour picker, and back.
+local function pickerValue(hex)
+	return (tonumber(hex, 16) or 0) << 8 | 0xFF
+end
+local function pickerHex(value)
+	return string.format("%06X", (math.tointeger(value) or 0) >> 8 & 0xFFFFFF)
+end
 
 -- A FancyButton's width, as PrettyUI computes it (Cinzel text + 25 px segments +
 -- end caps); a rough estimate if getSize isn't there.
@@ -40,13 +49,14 @@ local function fancyWidth(label)
 end
 
 -- app fields used:
---   Timers, sound, layer() -> parent
---   actions: saveTimer(timer?, fields)  fields = { name, length, notify, pulse, sound? }
+--   Timers, sound, layer() -> parent, overlaySettings (the default colours)
+--   actions: saveTimer(timer?, fields)
+--     fields = { name, length, notify, pulse, buffBar?, fillColour?, doneColour?, sound? }
 function M.create(app)
 	local Timers = app.Timers
 	local sound = app.sound
 
-	local window ---@type prettyui.Window?
+	local window ---@type PrettyUI.Window?
 	local editing = nil -- the timer being edited, nil when adding
 
 	local function destroy()
@@ -146,8 +156,39 @@ function M.create(app)
 				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
 		local pulse = InfoIcon.checkbox(w,
 			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
-			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it.",
-			true)
+			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it;"
+				.. " a bright finished colour dims a little instead. Every pulsing timer keeps in step.")
+		-- The game's buff bar or debuff bar, chosen on the same row, after the info
+		-- icon, and only shown while it's ticked (on its own row it would leave a gap:
+		-- PrettyUI's flow can't take a row out).
+		local buffKind = timer and timer.buffBar
+		local buffRadio ---@type PrettyUI.RadioButton?
+		local buffBox ---@type PrettyUI.CheckboxButton?
+		buffBox = InfoIcon.checkbox(w,
+			{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
+			"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
+				.. " debuff bar until you restart it, with the timer's name in the icon's tooltip. A"
+				.. " buff's border is the timer's finished colour; a debuff's is always red. With"
+				.. " 'Pulse when finished', the icon's background pulses too.",
+			true,
+			{
+				-- Runs as PrettyUI: upvalues only.
+				onChange = function()
+					if buffRadio and buffRadio.root and buffBox then
+						buffRadio.root.hidden = not buffBox:IsSelected("buff")
+					end
+				end,
+			})
+		buffRadio = w:AddRadioButton({
+			{ text = "Buff", value = "buff" },
+			{ text = "Debuff", value = "debuff" },
+		}, {
+			inline = true, -- on the checkbox's row, and the two choices side by side
+			selectedValue = buffKind or "buff",
+		})
+		if buffRadio.root then
+			buffRadio.root.hidden = buffKind == nil
+		end
 
 		w:AddText({ text = "Alarm sound", marginTop = 8 })
 		local currentKey = timer and timer.sound or Timers.DEFAULT_SOUND
@@ -171,6 +212,41 @@ function M.create(app)
 				colour = WARN_COLOUR,
 			})
 		end
+		-- Bar colours, while running and once finished; Default puts both back to the
+		-- defaults (the plugin window's, else the built-in ones). Each
+		-- picker opens its own window on the plugin layer; destroying the editor's
+		-- window destroys the pickers, and their windows with them (PrettyUI 1.3.0).
+		-- What each picker started at, and the colour of the timer's own then (nil:
+		-- it follows the defaults). Saved untouched, a picker keeps that, so a default
+		-- changed while this window is open doesn't become the timer's own colour.
+		local colours = {
+			fill = { start = pickerValue(Timers.fillOf(timer, app.overlaySettings)), own = timer and timer.fillColour },
+			done = { start = pickerValue(Timers.doneOf(timer, app.overlaySettings)), own = timer and timer.doneColour },
+		}
+		w:AddText({ text = "Bar colours", marginTop = 8 })
+		local fillPicker = w:AddColourPicker({
+			value = colours.fill.start,
+			buttonSize = SWATCH,
+			windowTitle = "Running colour",
+		})
+		w:AddText({ text = "Running", inline = true, width = LABEL_W })
+		local donePicker = w:AddColourPicker({
+			inline = true,
+			value = colours.done.start,
+			buttonSize = SWATCH,
+			windowTitle = "Finished colour",
+		})
+		w:AddText({ text = "Finished", inline = true, width = LABEL_W })
+		w:AddSimpleButton("Default", app.defer(function()
+			if window == w then
+				-- Following the defaults again, whatever they are when it's saved.
+				colours.fill = { start = pickerValue(Timers.fillOf(nil, app.overlaySettings)) }
+				colours.done = { start = pickerValue(Timers.doneOf(nil, app.overlaySettings)) }
+				fillPicker:SetValue(colours.fill.start, false)
+				donePicker:SetValue(colours.done.start, false)
+			end
+		end), { inline = true })
+
 		-- Two changes to PrettyUI 1.3.0's ordered combo box, through its internals
 		-- (each skipped if they aren't there):
 		--   * keep the list open after a pick, so sounds can be previewed one after another;
@@ -274,6 +350,17 @@ function M.create(app)
 			return window == w
 		end
 
+		-- A picker's colour, or nil for the default: untouched, what the timer had;
+		-- picked, the colour, unless it's the default now.
+		local function ownColour(picker, started, default)
+			local value = picker:GetValue()
+			if value == started.start then
+				return started.own
+			end
+			local hex = pickerHex(value)
+			return hex ~= default and hex or nil
+		end
+
 		local function save()
 			if not current() then
 				return
@@ -288,6 +375,10 @@ function M.create(app)
 				length = length,
 				notify = notify:IsSelected("notify"),
 				pulse = pulse:IsSelected("pulse"),
+				buffBar = buffBox and buffBox:IsSelected("buff") and buffRadio and buffRadio:GetSelectedValue() or nil,
+				-- The defaults are stored as none, so they follow any change to them.
+				fillColour = ownColour(fillPicker, colours.fill, Timers.fillOf(nil, app.overlaySettings)),
+				doneColour = ownColour(donePicker, colours.done, Timers.doneOf(nil, app.overlaySettings)),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
 			})

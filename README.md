@@ -49,14 +49,23 @@ it first.
   click it for the action menu, which then also has Pause / Resume.
 - **Add / edit window.** Name (optional; a blank name shows the duration, like
   "1h 30m"), hours and minutes (a blank field is 0; the 0 shows as a placeholder), "Popup when
-  finished", "Pulse when finished", and an alarm sound
+  finished", "Pulse when finished", "Show in buff bar" (Buff or Debuff shows next
+  to it while ticked), an alarm sound
   (previewed when you pick it): the game's own sound effects and voice lines
-  (sound effects, then "Voice: ..." lines; type in the box to filter). Editing keeps the time already elapsed, and
+  (sound effects, then "Voice: ..." lines; type in the box to filter), and the
+  bar's colours while running and once finished (each a colour picker; Default
+  puts both back to the defaults, which follow the plugin window's). Editing keeps the time already elapsed, and
   restarts a timer that has finished or whose new length is already used up,
   as Alt1 did.
-- **Finishing.** The alarm plays, the row turns amber until restarted (with
-  "Pulse when finished", its bar slowly brightens and dims, once every 2
-  seconds), and with
+- **Finishing.** The alarm plays, the row turns amber (or the timer's own
+  finished colour, or the plugin window's default) until restarted (with "Pulse when finished", its bar slowly
+  brightens and dims, once every 2 seconds; a bright colour dims a little
+  instead; all pulsing timers keep in step), with "Show in buff bar" a timer
+  icon labelled DONE shows in the game's buff or debuff bar (its name in the
+  tooltip; a buff's border is the finished colour, a debuff's always red; the
+  label's font follows the buff icon size; with "Pulse when finished" a faint
+  wash of the finished colour behind the icon pulses with the bar) until
+  restarted, and with
   "Popup when finished" a popup shows the timer's name (names collect if
   several finish). It starts at the top centre of the game screen; drag its
   title bar to move it while the game's interface is unlocked (the spot is
@@ -70,7 +79,10 @@ it first.
   on one line, or over the fewest lines that fit the screen; a list, one column per
   timer up to Max columns, each wide enough for the longest name in full; with the
   overlay shown), reset its position and size, and under "Popup alerts" set how
-  long popups stay, show a test popup, or reset the popup's position.
+  long popups stay, show a test popup, or reset the popup's position. Under
+  "Default timer colours", set the running and finished colours of timers
+  without their own (applied as a pick is accepted; Reset puts back the blue
+  and amber).
 - **Saving.** Timers are saved on every change, when one finishes, and on
   shutdown (logging out included): a running timer by the time it ends, a paused
   one by what's left, with the time of the save, all in one write. Timers keep
@@ -117,6 +129,8 @@ persistent-timers/
     editor.lua         # PrettyUI add/edit Window
     ribbon.lua         # ribbon window (Event.ContentLayerReady -> SimpleView)
     popup.lua          # movable "timer finished" popup (PrettyUI Window)
+    pulse.lua          # the finished-timer pulse: timing and colours (pure)
+    buff_bar.lua       # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
     chat_clock.lua     # exact time at login from a chat line (chatAccess)
     dev.lua            # tells a dev plugin from a published one
     textfit.lua        # cut labels to a pixel width with "..."
@@ -176,13 +190,14 @@ lua spec/ui_smoke.lua
 
 ## Dev resources (autocomplete + docs)
 
-- **Type stubs:** `types/rs3/` (the RS3 API) and `types/prettyui/` (PrettyUI
-  1.2.0), both from [Scyllasis/rs3-plugin-lua](https://github.com/Scyllasis/rs3-plugin-lua)
-  (MIT), wired up by `.luarc.json` for the
-  [Lua Language Server](https://github.com/LuaLS/vscode-lua). Newer PrettyUI
-  APIs used here are declared in `types/local.d.lua`. That VS Code extension
-  also has a UI preview that can run PrettyUI from the client's download.
-- **PrettyUI docs:** <https://prettyui.j3.gg/>.
+- **Type stubs:** `types/rs3/` (the RS3 API, from
+  [Scyllasis/rs3-plugin-lua](https://github.com/Scyllasis/rs3-plugin-lua), MIT) and
+  `types/prettyui/` (PrettyUI's official LuaLS definitions, 1.4.0, BSD-3-Clause),
+  wired up by `.luarc.json` for the
+  [Lua Language Server](https://github.com/LuaLS/vscode-lua). What they lack, and
+  the PrettyUI internals used here, are declared in `types/local.d.lua`.
+- **PrettyUI:** source at [PrettyRS/prettyui](https://github.com/PrettyRS/prettyui)
+  (BSD-3-Clause), docs at <https://prettyui.j3.gg/>.
 - **Example plugins + docs:** [UberMouse/rsplugins](https://github.com/UberMouse/rsplugins)
   (Chore Tracker uses PrettyUI; `docs/api-concepts.md` has client-tested API notes).
 - **Offline test kit:** [NodexisLabs/rs3-plugin-testkit](https://github.com/NodexisLabs/rs3-plugin-testkit).
@@ -253,7 +268,12 @@ said).
 ## Known unverified seams (needs the client to confirm)
 Seen working in the beta client: the overlay (rows, buttons, action menu, Alt-drag,
 resizing, tooltips), the list and cards layouts and their compact versions, the add/edit window, the game-sound alarms
-(looked up by name) and the missing-sound fallback, finish popups, catch-up
+(looked up by name) and the missing-sound fallback, finish popups, timers' own
+bar colours and their in-step pulse (not yet the plugin window's default
+colours), buff bar entries (font per icon size,
+background pulse, removal on restart or delete, switching interface mode and
+hopping worlds with one showing, logging out with one showing:
+see src/buff_bar.lua on the crash that guards against), catch-up
 for time logged out from the game clock (with the clock shown) and from chat
 timestamps (also with chat timestamps hidden). Not yet confirmed:
 - **Loading screens.** Timers count down per `Event.Logic` tick. If ticks pause
@@ -262,19 +282,29 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   corrects it mid-session. Probably seconds at most.
 - **Latest layout tweaks**: the tighter row padding and the "game clock hidden"
   warning line.
-- **PrettyUI 1.4.0 on the world map**: it hides its components there. The overlay's
-  drag layer and the thin bar's X (ours, not PrettyUI's) hide when the panel's root
-  or its parent is hidden; how 1.4.0 hides them is unknown until it's out.
+- **PrettyUI 1.4.0** (tagged 24 Nov 2026, in review; the client has 1.3.3). From its
+  source: on the world map it hides every top-level component it built, the panel and
+  our drag layer and the thin bar's X included (all made through PrettyUI), and the
+  overlay also hides those two with the panel. Its titles and text now wrap, which
+  may change the plugin window's and the edit window's layout. Windows now snap to
+  screen edges and other windows when dragged (the editor and the finish popup).
+  None of it seen in the client yet.
+- **Classic UI mode**: PrettyUI 1.3.2+ ignores the game's interface lock there, and
+  1.4.0 locks its components there unless its own "Unlock PrettyUI in classic UI
+  mode" setting is on (Alt-drag and resizing included). The overlay's header drag,
+  thin bar and resize edges follow the game's lock in either mode. Not tested.
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.
-- Things inferred from PrettyUI 1.3.0's source rather than its docs (the
+- Things inferred from PrettyUI's source (1.3.x; each also found in 1.4.0) rather than its docs (the
   `dockResize` handles, `panel.dock.scroll` (with its `scrollbarVisible` and the
   `_onScrollWheel` handler wheel turns are forwarded to), `panel.dock.container` and
   the frame sprites (`panel.dock.top` ... `bottomRight`, hidden with the border),
   `panel.dockDragLayer` (Alt over the overlay shows the hidden border),
   `panel.dockBounds`, `Window.titleDrag`, the combo box's
   `dropdown._onEntryClick`, `_Filter`, `_Open`, `_Close` and
-  `dropdown._RebuildRows`); a PrettyUI
-  update could change them. They are declared, marked internal, in
-  `types/local.d.lua`.
+  `dropdown._RebuildRows`, and a BuffBar entry's background through
+  `handle._bar.entriesByID[handle._id]`, as PrettyUI's own handle methods find it);
+  a PrettyUI update could change them. They are declared, marked internal, in
+  `types/local.d.lua` (except the BuffBar entry, read through checks in
+  src/buff_bar.lua: without it the buff bar entry doesn't pulse).

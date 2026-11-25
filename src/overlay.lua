@@ -51,6 +51,8 @@
 
 local store = require("src/store") -- the default width and the narrowest column
 local textfit = require("src/textfit")
+local Pulse = require("src/pulse")
+local TimerColours = require("src/timers") -- fillOf / doneOf (app.Timers in create)
 
 local M = {}
 
@@ -183,7 +185,8 @@ M.LAYOUT_TIP = "- List: one line per timer, in side-by-side columns as the overl
 M.COMPACT_TIP = "Smaller timers without buttons: click one for its actions, hover it for"
 	.. " the details. Compact cards show just the name."
 local LAYOUT_MENU_W = 150
--- The panel's frame sprites (PrettyUI 1.3.0's createSurface), hidden with the border.
+-- The panel's frame sprites (PrettyUI's panel surface: src/panel.lua createSurface in
+-- 1.3.x, src/core/panel_surface.lua in 1.4.0), hidden with the border.
 local FRAME_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight" }
 local BORDER_REVEAL_ALPHA = 0.5
 local BORDER_REVEAL_FRAME = 0.35 -- the frame, when it shows only while customising
@@ -215,10 +218,7 @@ end
 local HOOK_ID = "persistenttimers"
 -- A drag by the header or bar with no ONHOLD for this many ticks has ended.
 local RELEASE_TICKS = 25
--- Finished-timer pulse: a smooth swing between two ambers, one cycle every
--- PULSE_SECONDS (0.5 Hz: noticeable, far below flashing rates), updated every
--- PULSE_EVERY ticks.
-local PULSE_SECONDS = 2
+-- Finished-timer pulse (src/pulse.lua), updated every PULSE_EVERY ticks.
 local PULSE_EVERY = 2
 
 -- Colours, 0xRRGGBBAA. TEXT is PrettyUI's default body colour.
@@ -227,10 +227,12 @@ local TEXT_PAUSED = 0x9A8F78FF
 local TEXT_DONE = 0xFFC04DFF
 local TITLE = 0xD2A84EFF
 local TRACK = 0x00000080
-local FILL_RUNNING = 0x2F5F7FCC
+-- Bar colours ("RRGGBB": a timer's own, else the plugin window's defaults, else
+-- Timers.DEFAULT_FILL / DEFAULT_DONE; Timers.fillOf / doneOf) at FILL_ALPHA;
+-- paused stays grey. The built-in finished amber pulses to FILL_DONE_BRIGHT.
+local FILL_ALPHA = 0xCC
 local FILL_PAUSED = 0x4A4A4ACC
-local FILL_DONE = 0x7A5A14CC
-local FILL_DONE_BRIGHT = 0xD9A030CC -- the pulse's bright end
+local FILL_DONE_BRIGHT = 0xD9A030CC -- the built-in amber's pulse: from it to this
 local ROW_BORDER = 0x8A7650C0 -- thin outline around each row
 
 -- A native component, through PrettyUI's NewComponent (its component-ID guards).
@@ -265,13 +267,25 @@ local function text(parent, x, y, w, h, colour, align)
 end
 
 -- Mix two 0xRRGGBBAA colours: f = 0 gives a, 1 gives b.
-local function mix(a, b, f)
-	local out = 0
-	for shift = 24, 0, -8 do
-		local ca, cb = (a >> shift) & 0xFF, (b >> shift) & 0xFF
-		out = out | (math.floor(ca + (cb - ca) * f + 0.5) << shift)
+local mix = Pulse.mix
+
+-- "RRGGBB" as 0xRRGGBBAA at FILL_ALPHA.
+local function fillRgba(hex)
+	return (tonumber(hex, 16) or 0) << 8 | FILL_ALPHA
+end
+
+local function runningFill(t, settings)
+	return fillRgba(TimerColours.fillOf(t, settings))
+end
+
+-- A finished timer's colour, and its pulse's dim and bright ends.
+local function doneColours(t, settings)
+	local hex = TimerColours.doneOf(t, settings)
+	local c = fillRgba(hex)
+	if hex == TimerColours.DEFAULT_DONE then
+		return c, c, FILL_DONE_BRIGHT
 	end
-	return out
+	return c, Pulse.ends(c)
 end
 
 -- Width-only resizing. PrettyUI places all twelve resize handles (edges and both
@@ -330,9 +344,13 @@ local function horizontalResizeOnly(p)
 	resize:Refresh()
 end
 
--- The game's "lock interface" setting, read as PrettyUI 1.3.0 reads it for its
--- own windows and panels (src/core/native_interface_settings.lua). If the client
+-- The game's "lock interface" setting, read as PrettyUI reads it for its own
+-- windows and panels (src/core/native_interface_settings.lua). If the client
 -- doesn't know the name, the overlay counts as unlocked (always movable).
+-- ponytail: PrettyUI 1.3.2+ ignores this lock in classic UI mode, and 1.4.0 locks
+-- its components there instead (unless its "Unlock PrettyUI in classic UI mode"
+-- setting is on), Alt-drag and resizing included; the overlay follows this lock in
+-- either mode. Classic UI mode isn't tested.
 local LOCK_VARBIT = "TOPLEVEL_V2_CUSTOMIZATION_LOCK"
 local function interfaceLocked()
 	local ok, value = pcall(function()
@@ -477,7 +495,7 @@ end
 --     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   timeStatus: nil (the time is known), "checking" or "unknown": a notice instead
---   defer(fn)
+--   defer(fn), ticks() -> Event.Logic ticks since load
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
 --            moveTimer(t, delta), setOverlayVisible(bool), setOverlayLayout(key),
 --            saveOverlay()
@@ -485,8 +503,9 @@ function M.create(app)
 	local Timers = app.Timers
 	local actions = app.actions
 
-	local panel ---@type prettyui.Panel?
-	local buttons = {} ---@type prettyui.SpriteButton[] destroyed with the panel
+	local panel ---@type PrettyUI.Panel?
+
+	local buttons = {} ---@type PrettyUI.SpriteButton[] destroyed with the panel
 	local tooltips = {} -- Tooltip.attach handles, destroyed with the panel
 	local header -- { catcher, title, hideBtn, plusBtn, empty? }
 	-- Per timer: { layer, track, fill, border, name, time?, mainBtn?, menuBtn?, tip?,
@@ -509,7 +528,7 @@ function M.create(app)
 	local saveIn = 0 -- ticks until the new width is saved (0 = nothing pending)
 	local tickCount = 0
 	local reopenMenuFor ---@type Timer? reopen the menu for this timer after a rebuild
-	local menu ---@type { panel: prettyui.Panel, timer: Timer?, layout: boolean? }? the open menu (a timer's actions, or layouts)
+	local menu ---@type { panel: PrettyUI.Panel, timer: Timer?, layout: boolean? }? the open menu (a timer's actions, or layouts)
 	local band = 0 -- height of the fixed top band (the header, or 0 for none)
 	local listTop = PAD -- the first line of cells, inside the scrolling content
 	local container ---@type ui.Layer? the panel's frame container: holds the band
@@ -967,12 +986,16 @@ function M.create(app)
 		return false
 	end
 
-	-- Our own parts on the plugin layer (the drag layer, the bar's X) aren't PrettyUI
-	-- components, so they hide with the panel here. PrettyUI 1.4.0 hides its components
-	-- while the world map is open (its changelog); left showing, the drag layer would
-	-- take clicks over the map and the X float on it.
-	-- ponytail: how 1.4.0 hides them (the panel root's hidden, or its parent's) is a
-	-- guess until it's out; either is followed.
+	-- Our own parts on the plugin layer (the drag layer, the bar's X) hide with the
+	-- panel here. PrettyUI 1.4.0 hides its components while the world map has focus
+	-- (src/core/world_map.lua): every top-level component made through
+	-- Components.new (prettyui.NewComponent), so the panel's root and these two
+	-- as well, by setting `hidden` and putting back what it was when the map closes
+	-- (a tick or more later). This follows the root's `hidden` too, so the parts
+	-- hide however PrettyUI hides the panel; left showing, the drag layer would take
+	-- clicks over the map. Our writes here only ever agree with PrettyUI's: true
+	-- while the panel is hidden, false once it's back.
+	-- ponytail: read from 1.4.0's source (Nov 2026), not yet seen in the client.
 	local function followPanelHidden()
 		local root = panel and panel.root
 		if not root then
@@ -1071,7 +1094,7 @@ function M.create(app)
 		cell.clickthrough = true
 
 		local track = rect(cell, TRACK)
-		local fill = rect(cell, FILL_RUNNING)
+		local fill = rect(cell, runningFill(t, app.overlaySettings))
 		local border = rect(cell, ROW_BORDER)
 		border.fill = false -- outline, drawn inward
 		border.outlineThickness = 1
@@ -1625,11 +1648,11 @@ function M.create(app)
 
 	-- The fill colour of a finished row: steady, or pulsing if the timer asks to.
 	local function doneFill(t)
+		local steady, dim, bright = doneColours(t, app.overlaySettings)
 		if not t.pulse then
-			return FILL_DONE
+			return steady
 		end
-		local phase = (tickCount * (1 / 50)) / PULSE_SECONDS * 2 * math.pi
-		return mix(FILL_DONE, FILL_DONE_BRIGHT, (1 - math.cos(phase)) / 2)
+		return mix(dim, bright, Pulse.amount(app.ticks()))
 	end
 
 	local function pulse()
@@ -1672,7 +1695,7 @@ function M.create(app)
 
 				local colour = done and TEXT_DONE or paused and TEXT_PAUSED or TEXT
 				row.name.rgba = colour
-				row.fill.rgba = done and doneFill(t) or paused and FILL_PAUSED or FILL_RUNNING
+				row.fill.rgba = done and doneFill(t) or paused and FILL_PAUSED or runningFill(t, app.overlaySettings)
 				row.fill:SetSize(math.floor((row.w or innerWidth) * Timers.progress(t) + 0.5), row.h or ROW_H)
 				if row.time then
 					row.time.content = status

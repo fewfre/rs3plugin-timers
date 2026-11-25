@@ -18,8 +18,8 @@ local DEV_GRANT_KEY = "persistent-timers-dev-chat-grant"
 -- Default overlay placement, in plugin-layer interface units (top-left area,
 -- clear of the minimap/ribbon on the right).
 M.OVERLAY_DEFAULTS = {
-	x = 40,
-	y = 120,
+	x = 60,
+	y = 60,
 	width = 300,
 	visible = true,
 	showHeader = true,
@@ -107,11 +107,12 @@ function M.markDevChatGrantDone()
 end
 
 -- { x, y, width, visible, showHeader, showBorder, layout, compact, columns, opacity, manualHeight, height?,
--- popupX?, popupY?, popupSeconds, masterAlarms }: the overlay panel (columns: the
+-- popupX?, popupY?, popupSeconds, masterAlarms, fillColour?, doneColour? }: the overlay panel (columns: the
 -- list's columns; opacity: its background, in
 -- percent; height: as last set by hand, nil = fit the timers), the finish popup's spot
 -- (nil = default, top centre) and how long it stays (0 = until closed), and whether
--- alarms play at master volume. Missing or invalid fields take the defaults.
+-- alarms play at master volume, and the bar colours of timers without their own
+-- ("RRGGBB", nil = Timers.DEFAULT_FILL / DEFAULT_DONE). Missing or invalid fields take the defaults.
 function M.loadOverlay()
 	local stored = PersistentDB:GetStructuredData(OVERLAY_KEY)
 	local d = M.OVERLAY_DEFAULTS
@@ -149,6 +150,8 @@ function M.loadOverlay()
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
 		masterAlarms = stored.masterAlarms == true,
+		fillColour = Timers.cleanColour(stored.fillColour),
+		doneColour = Timers.cleanColour(stored.doneColour),
 	}
 end
 
@@ -170,10 +173,12 @@ function M.saveOverlay(settings)
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,
 		masterAlarms = settings.masterAlarms == true,
+		fillColour = Timers.cleanColour(settings.fillColour),
+		doneColour = Timers.cleanColour(settings.doneColour),
 	})
 end
 
--- Forget the saved settings (overlay, popups, alarms): loadOverlay() gives the
+-- Forget the saved settings (overlay, popups, alarms, default colours): loadOverlay() gives the
 -- defaults again, as for a fresh install. Timers are kept.
 function M.resetOverlay()
 	PersistentDB:Delete(OVERLAY_KEY)

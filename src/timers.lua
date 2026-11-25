@@ -39,7 +39,39 @@ function Timers.new(name, length)
 		notify = false,
 		pulse = false,
 		sound = Timers.DEFAULT_SOUND, -- silent by default; single source of truth
+		-- Optional, nil for the defaults: bar colours ("RRGGBB", Timers.cleanColour)
+		-- while running and once finished, and the game bar to show it in once
+		-- finished (Timers.BUFF_BARS).
+		fillColour = nil,
+		doneColour = nil,
+		buffBar = nil,
 	}
+end
+
+-- The overlay's bar colours for a timer without its own (src/overlay.lua).
+Timers.DEFAULT_FILL = "2F5F7F"
+Timers.DEFAULT_DONE = "7A5A14"
+
+-- Where a finished timer can show in the game's own bars (src/buff_bar.lua).
+Timers.BUFF_BARS = { buff = true, debuff = true }
+
+-- A bar colour as stored: six hex digits, upper case ("2F5F7F"), or nil for none
+-- (anything else). Strings, as PersistentDB keeps numbers as 32-bit floats.
+function Timers.cleanColour(value)
+	if type(value) ~= "string" or not value:match("^%x%x%x%x%x%x$") then
+		return nil
+	end
+	return value:upper()
+end
+
+-- A timer's bar colours ("RRGGBB"): its own, else the plugin window's defaults
+-- (`settings.fillColour` / `doneColour`, nil for none), else DEFAULT_FILL / DEFAULT_DONE.
+-- `t` may be nil (a new timer).
+function Timers.fillOf(t, settings)
+	return t and t.fillColour or settings and settings.fillColour or Timers.DEFAULT_FILL
+end
+function Timers.doneOf(t, settings)
+	return t and t.doneColour or settings and settings.doneColour or Timers.DEFAULT_DONE
 end
 
 -- 0..1 fraction of the timer that has elapsed.
@@ -117,7 +149,8 @@ function Timers.restart(t)
 	t.endsAt = nil
 end
 
--- Apply an editor save to a timer. fields = { name, length, notify, sound? }
+-- Apply an editor save to a timer. fields = { name, length, notify, pulse,
+-- fillColour?, doneColour?, buffBar?, sound? }
 -- (sound nil keeps the current one). Like Alt1, which kept the start time:
 -- elapsed time is kept when the length changes, and a timer whose new length
 -- is already used up (or that had finished) starts again. Pause state is kept.
@@ -125,6 +158,9 @@ function Timers.applyEdit(t, fields)
 	t.name = fields.name or ""
 	t.notify = fields.notify == true
 	t.pulse = fields.pulse == true
+	t.fillColour = Timers.cleanColour(fields.fillColour)
+	t.doneColour = Timers.cleanColour(fields.doneColour)
+	t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
 	if fields.sound ~= nil then
 		t.sound = fields.sound
 	end
@@ -305,6 +341,9 @@ function Timers.normalise(list)
 				notify = t.notify == true,
 				pulse = t.pulse == true,
 				sound = type(t.sound) == "string" and t.sound or Timers.DEFAULT_SOUND,
+				fillColour = Timers.cleanColour(t.fillColour),
+				doneColour = Timers.cleanColour(t.doneColour),
+				buffBar = Timers.BUFF_BARS[t.buffBar] and t.buffBar or nil,
 			}
 		end
 	end
@@ -325,6 +364,9 @@ function Timers.toStored(list, now)
 			notify = t.notify == true,
 			pulse = t.pulse == true,
 			sound = t.sound,
+			fillColour = t.fillColour,
+			doneColour = t.doneColour,
+			buffBar = t.buffBar,
 		}
 		local endsAt = t.endsAt or (now and Timers.isRunning(t) and now + t.remaining) or nil
 		if endsAt then
