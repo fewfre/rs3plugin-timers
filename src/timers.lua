@@ -45,6 +45,11 @@ function Timers.new(name, length)
 		fillColour = nil,
 		doneColour = nil,
 		buffBar = nil,
+		-- What restarts it (Timers.RESTART_ON), nil for nothing: "activity" for the
+		-- plugin window's "Add logout timer" (it finishes before the game's idle
+		-- logout). Set only on such a preset; the add window keeps it when saving one
+		-- (actions.saveTimer).
+		restartOn = nil,
 	}
 end
 
@@ -54,6 +59,11 @@ Timers.DEFAULT_DONE = "7A5A14"
 
 -- Where a finished timer can show in the game's own bars (src/buff_bar.lua).
 Timers.BUFF_BARS = { buff = true, debuff = true }
+
+-- What can restart a timer (its `restartOn`): "activity", any player input
+-- (src/activity.lua). Such a timer counts from login: it starts over at load, and
+-- clock catch-ups skip it.
+Timers.RESTART_ON = { activity = true }
 
 -- A bar colour as stored: six hex digits, upper case ("2F5F7F"), or nil for none
 -- (anything else). Strings, as PersistentDB keeps numbers as 32-bit floats.
@@ -147,6 +157,33 @@ function Timers.restart(t)
 	t.remaining = t.length
 	t.paused = false
 	t.endsAt = nil
+end
+
+-- Restart the timers that restart on `trigger` (a Timers.RESTART_ON key) and are
+-- counting or finished (paused ones stay as they are), as it happens. Returns the
+-- ones that had finished (a list, maybe empty), so the caller can redraw at once
+-- and take them off the popup; the rest is only a new time, drawn at the next refresh.
+function Timers.restartAllOn(list, trigger)
+	local wereDone = {}
+	for _, t in ipairs(list) do
+		if t.restartOn == trigger and not t.paused and t.remaining < t.length then
+			if t.remaining <= 0 then
+				wereDone[#wereDone + 1] = t
+			end
+			Timers.restart(t)
+		end
+	end
+	return wereDone
+end
+
+-- Whether any timer in the list restarts on `trigger`.
+function Timers.anyRestartOn(list, trigger)
+	for _, t in ipairs(list) do
+		if t.restartOn == trigger then
+			return true
+		end
+	end
+	return false
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
@@ -344,7 +381,17 @@ function Timers.normalise(list)
 				fillColour = Timers.cleanColour(t.fillColour),
 				doneColour = Timers.cleanColour(t.doneColour),
 				buffBar = Timers.BUFF_BARS[t.buffBar] and t.buffBar or nil,
+				restartOn = Timers.RESTART_ON[t.restartOn] and t.restartOn or nil,
 			}
+			-- A timer that restarts on something counts from login (for activity,
+			-- logging in resets the game's idle timer): it starts over at load, so
+			-- neither the time away nor its end time counts. A paused one keeps what it
+			-- had left, as paused timers do.
+			local loaded = out[#out]
+			if loaded.restartOn and not paused then
+				loaded.endsAt = nil
+				loaded.remaining = length
+			end
 		end
 	end
 	return out
@@ -367,6 +414,7 @@ function Timers.toStored(list, now)
 			fillColour = t.fillColour,
 			doneColour = t.doneColour,
 			buffBar = t.buffBar,
+			restartOn = t.restartOn,
 		}
 		local endsAt = t.endsAt or (now and Timers.isRunning(t) and now + t.remaining) or nil
 		if endsAt then

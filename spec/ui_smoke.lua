@@ -59,7 +59,7 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
 id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[1], DEBUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[2]},
   Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3,
     NOTOSANS_BOLD_12=12, NOTOSANS_BOLD_11=11, NOTOSANS_BOLD_10=10, NOTOSANS_10=100, NOTOSANS_9=9}, Sound=MOCK_SOUND,
-  Sprite={RS3_ICON_INFO_21PX_2=503, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
+  Sprite={RS3_ICON_INFO_21PX_2=503, AIF_DROP_DOWN_ARROW=318, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
     RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end },
@@ -195,6 +195,12 @@ Event = { Logic = { Subscribe=logicSubscribe, Unsubscribe=logicUnsubscribe },
   ContentLayerReady = { Subscribe=function(_, f) layerSub=f end, Unsubscribe=function() layerSub=nil end },
   ChatMessage = { Subscribe=function(name, f) chatSubs[name]=f end, Unsubscribe=function(name) chatSubs[name]=nil end },
   OptionalPermissionChanged = { Subscribe=function() end, Unsubscribe=function() end } }
+-- player activity events (src/activity.lua): PROBE_SUBS[event][name] = callback
+PROBE_SUBS = {}
+for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected" }) do
+  PROBE_SUBS[n] = {}
+  Event[n] = { Subscribe=function(name, f) PROBE_SUBS[n][name]=f end, Unsubscribe=function(name) PROBE_SUBS[n][name]=nil end }
+end
 Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
 audio = { AudioBus={MASTER=0, SFX=1}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)
@@ -286,7 +292,10 @@ local function host(root)
       end
     end
     self.added[#self.added+1]=c; return c end
-  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b; return b end
+  function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b
+    -- like PrettyUI's SimpleButton with a sprite: its icon (`content`) in its root
+    if type(label) == "number" then b.root = comp(root); b.content = comp(b.root); b.content.spriteID = label end
+    return b end
   h.AddSimpleButton = h.AddFancyButton
   -- like PrettyUI's ColourPicker: its picker window (opened by `pick`) is its own,
   -- on the plugin layer; SetValue(v, false) skips onChange
@@ -1951,7 +1960,8 @@ audio.Play = realPlay
 Plugin.RemoteID = -4
 db["persistent-timers"] = { { name = "l", length = 600, remaining = 300 } }
 dofile("main.lua")
-assert(devLogged[#devLogged]:find("loaded: 1 timers"), "dev: load logged: " .. devLogged[#devLogged])
+loggedLine = function(pattern) for _, l in ipairs(devLogged) do if l:find(pattern) then return l end end end
+assert(loggedLine("loaded: 1 timers"), "dev: load logged")
 PluginShutdown()
 assert(devLogged[#devLogged - 1]:find("shutdown: start, 1 timers %(1 running%)") and devLogged[#devLogged]:find("shutdown: done"),
   "dev: shutdown logged, start and end")
@@ -2170,6 +2180,108 @@ ticks(25)
 assert(r.fills()[1] == 0x334455CC, "kept across a reload")
 PluginShutdown()
 print("OK: default timer colours")
+end
+
+-- "Add logout timer": a timer that starts over on any activity, finishing a minute
+-- before the game's idle logout (its length from LOGOUT_TIMER_MINUTES)
+do
+local r = { sub = "persistent-timers-activity" }
+db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 15 }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.KeyDown[r.sub] == nil, "no logout timer: not listening for activity")
+-- it's behind the arrow after "Add timer"
+r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.AIF_DROP_DOWN_ARROW then return a end end end
+-- the caret: the button's icon, flipped when open
+r.caret = function() return r.arrow().content.isFlippedVertical == true end
+assert(VIEW:find("Add logout timer") == nil and r.arrow() and r.arrow().o.inline and not r.arrow().o.active
+  and r.arrow().o.tooltip == nil, "hidden behind a caret button, not pressed, no tooltip")
+assert(r.caret() == false, "the caret points down")
+r.arrow().fn(); logic()
+assert(VIEW:find("Add logout timer") and r.arrow().o.active and r.caret() == true, "the caret shows it, pressed, pointing up")
+r.arrow().fn(); logic()
+assert(VIEW:find("Add logout timer") == nil, "and hides it again")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+assert(VIEW:find("Add logout timer") == nil, "picked: hidden again")
+-- it opens in the add window, filled in; added only on "Add timer"
+assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER" and WINDOW:find("Add timer"), "the add window opens")
+assert(fieldsOf(WINDOW)[1]:GetText() == "AFK logout" and fieldsOf(WINDOW)[3]:GetText() == "14", "filled in: AFK logout, 14 minutes")
+assert(#db["persistent-timers"] == 1, "nothing added yet")
+WINDOW:find("Cancel").fn(); logic()
+assert(#db["persistent-timers"] == 1 and #PANEL.content.kids > 0, "Cancel: nothing added")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("Starts over whenever") and a.content:find("Yours is currently 15 minutes.", 1, true) then r.note = true end end
+assert(r.note, "the edit window says what it does")
+-- the player turns its popup on
+for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "notify" then a:click("notify") end end
+WINDOW:find("Add timer").fn(); logic()
+r.t = db["persistent-timers"][2]
+assert(r.t and r.t.restartOn == "activity" and r.t.length == 14 * 60 and r.t.notify == true, "added: a logout timer, 14 minutes, its popup on")
+assert(PROBE_SUBS.KeyDown[r.sub] and PROBE_SUBS.MiniMenuEntrySelected[r.sub], "listening")
+ticks(60 * 50)
+-- a key press, a click (menu action) or the mouse moving: back to the full length
+r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
+PROBE_SUBS.KeyDown[r.sub]({ gameKey = 1 }); logic()
+ticks(25)
+r.time = function() local row = r.row("AFK logout"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
+assert(r.time() == "14:00" or r.time() == "13:59", "a key press: starts over: " .. tostring(r.time()))
+ticks(60 * 50)
+PROBE_SUBS.MiniMenuEntrySelected[r.sub]({ entry = {} }); logic(); ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "a click: starts over: " .. tostring(r.time()))
+ticks(60 * 50)
+MOUSE.x = MOUSE.x + 3; logic(); ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "the mouse moving: starts over: " .. tostring(r.time()))
+-- left alone it finishes, with its popup; activity then starts it over at once
+ticks(14 * 60 * 50 + 50)
+assert(r.row("AFK logout") and POPUP and objs[POPUP] and popupShows("AFK logout"), "finished: popup")
+MOUSE.x = MOUSE.x + 3; logic()
+assert(r.time() == "14:00" or r.time() == "13:59", "finished, then activity: starts over at once: " .. tostring(r.time()))
+assert(not (POPUP and objs[POPUP]), "and its popup closes")
+-- sharing the popup with another line: only its own line goes (matched by timer),
+-- and the popup then closes on time even if the pointer was over it
+ticks(14 * 60 * 50 + 50)
+VIEW:find("Show test popup").fn(); logic()
+assert(popupShows("AFK logout") and popupShows("Test: drag the title bar to move it"), "two lines")
+POPUP.root.hooks[ui.Hook.ONMOUSEOVER]()
+MOUSE.x = MOUSE.x + 3; logic()
+assert(POPUP and objs[POPUP] and not popupShows("AFK logout") and popupShows("Test: drag the title bar to move it"),
+  "activity: its line goes, the other stays")
+ticks(6 * 50)
+assert(not (POPUP and objs[POPUP]), "closes on time after the rebuild (not held as hovered)")
+-- saved and loaded again: it starts over (logging in resets the game's idle timer)
+ticks(5 * 60 * 50)
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "after a reload: the full length, not waiting: " .. tostring(r.time()))
+-- the clock then says minutes went by untracked (other timers catch up on that):
+-- the logout timer, counting from login, doesn't
+-- (the first reading past the save makes the time known; the next is the catch-up)
+setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 40); ticks(25)
+setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 3); ticks(25)
+assert(r.time() == "13:59" or r.time() == "13:58", "a catch-up skips the logout timer: " .. tostring(r.time()))
+-- the game's length unreadable: the shortest, 5 minutes (a 4-minute timer)
+var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 0 }
+assert(VIEW:find("Add logout timer") == nil, "a fresh plugin window: hidden")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("couldn't be read", 1, true) then r.note = true end end
+assert(r.note, "unknown length: the note says so")
+WINDOW:find("Add timer").fn(); logic()
+assert(db["persistent-timers"][3].length == 4 * 60, "unknown length: 4 minutes")
+PluginShutdown()
+assert(next(PROBE_SUBS.KeyDown) == nil and next(PROBE_SUBS.MiniMenuEntrySelected) == nil, "shutdown: not listening")
+var.VarPlayer.LOGOUT_TIMER_MINUTES = nil
+print("OK: logout timer")
 end
 
 -- no timers: the overlay says how to add one

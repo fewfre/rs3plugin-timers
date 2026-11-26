@@ -31,12 +31,13 @@ local TEXT_W = WIDTH - 2 * 8 - 2 * 14
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local names = {} -- newest first
+	local keys = {} -- what each name is for (its timer), by the same index; nil for none
 	local remaining = 0 -- seconds until it closes
 	local hovered = false
 	local hoveredFor = 0
 
 	local function reset()
-		names = {}
+		names, keys = {}, {}
 		hovered, hoveredFor = false, 0
 	end
 
@@ -71,6 +72,9 @@ function M.create(app)
 			local old = window
 			window = nil
 			old:Destroy()
+			-- A destroyed window sends no mouse-leave: start unhovered, or the countdown
+			-- would hold for MAX_HOVER_SECONDS. The new window's mouse-over sets it again.
+			hovered, hoveredFor = false, 0
 		end
 		local layer = app.layer()
 		if not layer then
@@ -130,12 +134,15 @@ function M.create(app)
 	end
 
 	-- Show (or add to) the popup: one name, or a list of names that finished together.
-	local function show(newNames)
+	-- `newKeys` (optional): what each name is for, by the same index, for `remove`.
+	local function show(newNames, newKeys)
 		if type(newNames) ~= "table" then
 			newNames = { newNames }
 		end
-		for _, name in ipairs(newNames) do
+		newKeys = newKeys or {}
+		for i, name in ipairs(newNames) do
 			table.insert(names, 1, name)
+			table.insert(keys, 1, newKeys[i] or false)
 		end
 		remaining = showSeconds()
 		build()
@@ -146,8 +153,39 @@ function M.create(app)
 		end
 	end
 
+	-- Take lines off the popup by their keys (as given to `show`), for timers that
+	-- are no longer finished; it closes once none are left. Others keep its
+	-- countdown as it is.
+	local function remove(goneKeys)
+		if not window then
+			return
+		end
+		local changed = false
+		for _, key in ipairs(goneKeys) do
+			for i = #keys, 1, -1 do
+				if keys[i] == key then
+					table.remove(names, i)
+					table.remove(keys, i)
+					changed = true
+				end
+			end
+		end
+		if not changed then
+			return
+		end
+		if #names == 0 then
+			destroy()
+		else
+			build()
+			if not window then
+				reset() -- nothing to draw on: don't keep the names for a later popup
+			end
+		end
+	end
+
 	return {
 		show = show,
+		remove = remove,
 		destroy = destroy,
 		-- Per logic tick: count down while up, except while the pointer is over it.
 		-- A duration of 0 keeps it up until it is closed.

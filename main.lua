@@ -44,6 +44,7 @@ local Popup = require("src/popup")
 local BuffBar = require("src/buff_bar")
 local ChatClock = require("src/chat_clock")
 local dev = require("src/dev")
+local activity = require("src/activity")
 
 local LOGIC_SUB = "persistenttimers"
 local LAYER_SUB = "persistenttimers"
@@ -75,6 +76,7 @@ local tickCount = 0 -- Event.Logic ticks since load
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/buff_bar.lua)
+---@field restartOn "activity"|nil what restarts it (Timers.RESTART_ON; a logout timer: src/activity.lua)
 
 if not prettyui then
 	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
@@ -173,8 +175,10 @@ end
 
 local actions = app.actions
 
-function actions.openEditor(timer)
-	editor.open(timer)
+-- `adding`: `timer` isn't in the list yet (a preset, such as a logout timer's):
+-- the window adds it on "Add timer", and Cancel leaves nothing behind.
+function actions.openEditor(timer, adding)
+	editor.open(timer, adding)
 end
 
 function actions.saveTimer(timer, fields)
@@ -188,9 +192,12 @@ function actions.saveTimer(timer, fields)
 		t.fillColour = Timers.cleanColour(fields.fillColour)
 		t.doneColour = Timers.cleanColour(fields.doneColour)
 		t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
+		-- A preset (actions.openEditor's `adding`) keeps its kind.
+		t.restartOn = timer and timer.restartOn or nil
 		timers[#timers + 1] = t
 	end
 	persist()
+	activity.setActive(Timers.anyRestartOn(timers, "activity"))
 	overlay.invalidate() -- a row may have been added; rebuild on the next tick
 	ribbon.refresh()
 end
@@ -203,6 +210,19 @@ function actions.togglePause(timer)
 	end
 	persist()
 	overlay.refresh()
+end
+
+-- The plugin window's "Add logout timer": a timer that restarts on any activity
+-- and finishes LOGOUT_WARN seconds before the game's idle logout (its length from
+-- the game, else the shortest, 5 minutes: early rather than late). It opens in the
+-- add window, to pick how it tells you; added on "Add timer", not on Cancel.
+local LOGOUT_WARN = 60
+function actions.addLogoutTimer()
+	local minutes = activity.logoutMinutes() or 5
+	-- At least a minute, should the game ever give a 1-minute logout.
+	local t = Timers.new("AFK logout", math.max(60, minutes * 60 - LOGOUT_WARN))
+	t.restartOn = "activity" -- how it notifies (alarm, popup, ...) is the player's pick, in the window
+	actions.openEditor(t, true)
 end
 
 function actions.restart(timer)
@@ -466,7 +486,7 @@ end
 -- built once with all their names.
 local function onFinished(list)
 	-- By sound number, so several missing alarms' fallback plays once.
-	local played, names = {}, {}
+	local played, names, shown = {}, {}, {}
 	for _, timer in ipairs(list) do
 		local soundID = sound.alarmID(timer.sound) -- the fallback for a missing sound
 		if soundID and not played[soundID] then
@@ -476,13 +496,14 @@ local function onFinished(list)
 		if timer.notify then
 			-- Alt1 showed an OS notification; our popup is the in-game equivalent.
 			names[#names + 1] = Timers.displayName(timer)
+			shown[#shown + 1] = timer -- so a restart can take its line off
 		end
 	end
 	-- The popup itself is silent, on purpose: unlike Alt1's OS notification, it
 	-- doesn't play a sound. A timer that should make one has its own alarm; don't
 	-- add a popup sound back.
 	if #names > 0 then
-		popup.show(names)
+		popup.show(names, shown)
 	end
 	persist()
 	overlay.refresh()
@@ -513,6 +534,7 @@ end
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
+	activity.stop() -- its own unsubscribes
 	-- After the unsubscribes, and written so it can't fail: nothing may stop them.
 	local running = 0
 	for _, t in ipairs(timers) do
@@ -542,11 +564,15 @@ end
 Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
 
 
--- Count every timer down by `seconds`, firing finishes (together).
-local function countDown(seconds)
+-- Count every timer down by `seconds`, firing finishes (together). `catchUp`: time
+-- the clock says was missed, not ticked here (after load, or the chat line's exact
+-- time); timers that restart on something (`restartOn`) skip it, since they count
+-- from login (for activity, the game's idle timer starts there), so it would only
+-- end them early.
+local function countDown(seconds, catchUp)
 	local finished = {}
 	for _, t in ipairs(timers) do
-		if Timers.tick(t, seconds) then
+		if not (catchUp and t.restartOn) and Timers.tick(t, seconds) then
 			finished[#finished + 1] = t
 		end
 	end
@@ -570,7 +596,7 @@ local function syncClock()
 	if known then
 		settle()
 	elseif behind > 0 then
-		countDown(behind)
+		countDown(behind, true)
 	end
 end
 
@@ -582,7 +608,7 @@ local function onChatTime(seconds)
 		settle()
 	else
 		if behind > 0 then
-			countDown(behind)
+			countDown(behind, true)
 		end
 		persist()
 		overlay.refresh()
@@ -665,9 +691,21 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	ribbon.onTick()
 	popup.onTick(DT)
 	buffBar.onTick(tickCount)
+	-- Activity restarts the timers that restart on it; one that had finished shows
+	-- at once (and leaves the popup), the others at the next refresh. Not saved:
+	-- they start over at load.
+	if activity.take() then
+		local wereDone = Timers.restartAllOn(timers, "activity")
+		if #wereDone > 0 then
+			popup.remove(wereDone)
+			overlay.refresh()
+			ribbon.refresh()
+		end
+	end
 	if refreshDue then
 		ribbon.refresh()
 		buffBar.sync()
+		activity.setActive(Timers.anyRestartOn(timers, "activity"))
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
@@ -679,3 +717,4 @@ requestChatTime()
 updateTimeStatus()
 overlay.build()
 dev.log(string.format("loaded: %d timers", #timers))
+activity.setActive(Timers.anyRestartOn(timers, "activity"))

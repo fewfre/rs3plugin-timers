@@ -14,10 +14,29 @@ local dev = require("src/dev") -- the dev-only reset button
 
 local M = {}
 
+local FANCY_BUTTON_ROW = 27 -- a PrettyUI FancyButton's height
+local MORE_BUTTON = 24 -- the square button after "Add timer" (a SimpleButton's height)
+-- The game's small drop-down caret, 10 x 8 (seen in the client's cache).
+local CARET_SPRITE = id.Sprite.AIF_DROP_DOWN_ARROW
+
+-- Point `button`'s caret up when `up` (a PrettyUI SimpleButton made with the caret
+-- as its icon): its icon sprite, `content` (PrettyUI 1.3.x and 1.4.0 internals),
+-- drawn mirrored. Without it the caret just points down.
+-- ponytail: isFlippedVertical on the icon is unverified in the client.
+local function flipCaret(button, up)
+	local icon = button and button.content
+	if icon then
+		pcall(function()
+			icon.isFlippedVertical = up
+		end)
+	end
+end
+
 -- app fields used:
 --   timers, Timers, overlaySettings
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
---            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }), ...
+--            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
+--            addLogoutTimer(), ...
 --   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
@@ -45,6 +64,8 @@ function M.create(app)
 	local colourPickers = {} ---@type PrettyUI.ColourPicker[] the default colours' pickers
 	local viewInterfaceID -- the plugin window's interface, read at mount while it was loaded
 	local viewParent ---@type ui.Component? the layer it was mounted on, to mount it again
+	local remount -- forward: the caret button after "Add timer" rebuilds the window
+	local moreOpen = false -- the caret button after "Add timer" has the other timer kinds showing
 
 	local function opacityLabel()
 		return "Background opacity: " .. tostring(app.overlaySettings.opacity) .. "%"
@@ -176,8 +197,11 @@ function M.create(app)
 	end
 
 	-- Event.ContentLayerReady handler.
-	local function mount(event)
+	-- `keepMore`: keep the other timer kinds showing (a rebuild); a fresh window
+	-- starts with them hidden.
+	local function mount(event, keepMore)
 		destroy()
+		moreOpen = keepMore == true and moreOpen
 		local parent = event.component
 		viewInterfaceID = parent.interfaceID
 		viewParent = parent
@@ -196,6 +220,34 @@ function M.create(app)
 		v:AddFancyButton("Add timer", app.defer(function()
 			actions.openEditor(nil)
 		end), { variant = "positive", marginTop = 8 })
+		-- The other kinds of timer, behind a square caret button after it (the caret
+		-- points up and the button shows pressed while they show): clicked, the window
+		-- is built again with them in a row underneath (or without). PrettyUI has no
+		-- dropdown menu outside a combo box; a rebuild keeps this simple. Deferred, so
+		-- the rebuild doesn't destroy the button during its own click.
+		local more = v:AddSimpleButton(CARET_SPRITE, app.defer(function()
+			moreOpen = not moreOpen
+			remount()
+		end), {
+			inline = true, -- on the button's row, centred on it
+			offsetY = (FANCY_BUTTON_ROW - MORE_BUTTON) // 2,
+			size = MORE_BUTTON,
+			iconWidth = 10,
+			iconHeight = 8,
+			active = moreOpen,
+		})
+		flipCaret(more, moreOpen)
+		if moreOpen then
+			v:AddSimpleButton("Add logout timer", app.defer(function()
+				moreOpen = false
+				actions.addLogoutTimer()
+				remount()
+			end))
+			InfoIcon.add(v, "A timer that starts over whenever you click, press a key, or move the mouse"
+				.. " over the game, and finishes a minute before the game logs you out for being idle"
+				.. " (its length is read from the game). It opens in the add window, to pick how it tells you.",
+				InfoIcon.BUTTON_ROW)
+		end
 		addHint(v, "Timers keep counting while you are logged out. Allow chat access for an exact"
 			.. " catch-up (one line in chat at login); without it, keep the game clock shown"
 			.. " (Settings > Interfaces > Game Clock).")
@@ -449,10 +501,10 @@ function M.create(app)
 
 	-- Build the window again where it is (after a reset, so every control shows the
 	-- setting's value), if it's still open.
-	local function remount()
+	function remount()
 		local parent = viewParent
 		if parent and loaded() then
-			mount({ component = parent })
+			mount({ component = parent }, true)
 		end
 	end
 

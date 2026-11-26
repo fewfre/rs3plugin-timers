@@ -5,6 +5,7 @@
 -- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
 -- so each open builds a fresh window and closing destroys it.
 
+local activity = require("src/activity")
 local InfoIcon = require("src/info_icon")
 
 local M = {}
@@ -57,7 +58,7 @@ function M.create(app)
 	local sound = app.sound
 
 	local window ---@type PrettyUI.Window?
-	local editing = nil -- the timer being edited, nil when adding
+	local editing = nil -- the timer being edited, or the preset being added; nil when adding a blank one
 
 	local function destroy()
 		sound.stopPreview()
@@ -69,8 +70,9 @@ function M.create(app)
 		end
 	end
 
-	-- Open the editor: `timer` to edit it, nil to add a new one.
-	local function open(timer)
+	-- Open the editor: `timer` to edit it, nil to add a new one; with `adding`,
+	-- `timer` is a preset to add (not in the list yet), its fields filled in.
+	local function open(timer, adding)
 		destroy()
 		local layer = app.layer()
 		if not layer then
@@ -81,13 +83,14 @@ function M.create(app)
 		-- Wide enough for the two buttons side by side ("Add timer" + "Cancel"
 		-- overflow 340). Sized for the longer label in both modes, so adding and
 		-- editing open the same window.
-		local saveLabel = timer and "Save" or "Add timer"
+		local isNew = timer == nil or adding == true
+		local saveLabel = isNew and "Add timer" or "Save"
 		local widest = math.max(fancyWidth("Save"), fancyWidth("Add timer"))
 		local width = math.max(MIN_WIDTH, widest + BUTTON_GAP + fancyWidth("Cancel") + SIDES)
 
 		local w = prettyui.Window.new(layer, {
 			categoryID = "auto",
-			title = timer and "EDIT TIMER" or "ADD TIMER",
+			title = isNew and "ADD TIMER" or "EDIT TIMER",
 			x = -width // 2,
 			y = -BUILD_HEIGHT // 2,
 			xAnchor = 0.5,
@@ -144,6 +147,16 @@ function M.create(app)
 			filterMode = ui.InputFieldFilterMode.NUMERIC,
 			maxLength = 4,
 		})
+		if timer and timer.restartOn == "activity" then
+			-- A logout timer (the plugin window's "Add logout timer", src/activity.lua).
+			-- The player's current idle logout length, so they can check the timer's.
+			local minutes = activity.logoutMinutes()
+			local current = minutes and ("Yours is currently " .. minutes .. " minutes.")
+				or "Yours couldn't be read right now."
+			w:AddText("Starts over whenever you click, press a key, or move the mouse over the"
+				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
+				.. current)
+		end
 		local errorText = w:AddText({ text = "", colour = ERROR_COLOUR, maxLines = 1 })
 
 		-- One checkbox per row, each with the game's info icon just after its label

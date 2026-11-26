@@ -209,6 +209,35 @@ ok_(T.fillOf(nil, nil) == T.DEFAULT_FILL and T.doneOf({}, {}) == T.DEFAULT_DONE
   and T.fillOf(nil, { fillColour = "112233" }) == "112233"
   and T.doneOf({ doneColour = "AABBCC" }, { doneColour = "112233" }) == "AABBCC",
   "fillOf / doneOf: the timer's own, else the settings', else the built-in")
+-- activity timers (logout timers): restart on activity, start over at load
+do
+  local a, b, c, d = T.new("a", 600), T.new("b", 600), T.new("c", 600), T.new("d", 600)
+  a.restartOn, b.restartOn, c.restartOn = "activity", "activity", "activity"
+  a.remaining, b.remaining, c.remaining, d.remaining = 100, 0, 50, 100
+  c.paused = true
+  local done = T.restartAllOn({ a, b, c, d }, "activity")
+  ok_(#done == 1 and done[1] == b, "restartAllOn: returns the ones that had finished")
+  ok_(a.remaining == 600 and b.remaining == 600 and c.remaining == 50 and d.remaining == 100,
+    "restartAllOn: activity timers start over, paused and other timers don't")
+  ok_(#T.restartAllOn({ a, d }, "activity") == 0 and a.remaining == 600, "restartAllOn: none finished, empty")
+  a.remaining = 100
+  ok_(#T.restartAllOn({ a }, "xp") == 0 and a.remaining == 100, "restartAllOn: another trigger leaves them")
+  a.remaining = 600
+  ok_(T.anyRestartOn({ d }, "activity") == false and T.anyRestartOn({ d, a }, "activity") == true
+    and T.anyRestartOn({ a }, "xp") == false, "anyRestartOn")
+  a.remaining = 10
+  local stored = T.toStored({ a, d }, 1000)
+  ok_(stored[1].restartOn == "activity" and stored[2].restartOn == nil, "toStored: restartOn kept, none for others")
+  local loaded = T.normalise(stored)
+  ok_(loaded[1].restartOn == "activity" and loaded[1].remaining == 600 and not T.isWaiting(loaded[1]),
+    "normalise: an activity timer starts over, not waiting")
+  ok_(loaded[2].restartOn == nil and T.isWaiting(loaded[2]), "normalise: others wait as before")
+  ok_(T.normalise({ { name = "x", length = 60, restartOn = "bogus" } })[1].restartOn == nil,
+    "normalise: an unknown trigger is dropped")
+  c.remaining = 50
+  local pausedBack = T.normalise(T.toStored({ c }, 1000))[1]
+  ok_(pausedBack.paused and pausedBack.remaining == 50, "normalise: a paused activity timer keeps what it had left")
+end
 local c = T.new("c", 60)
 ok_(c.fillColour == nil and c.doneColour == nil and c.buffBar == nil, "new: default colours, no buff bar")
 T.applyEdit(c, { name = "c", length = 60, fillColour = "abcdef", doneColour = "bad", buffBar = "debuff" })
