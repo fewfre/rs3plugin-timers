@@ -1,12 +1,13 @@
 -- src/editor.lua — The add/edit timer window (PrettyUI Window).
 --
 -- A titled, draggable PrettyUI Window centred on the plugin build layer. Mirrors
--- Alt1's TimerEditForm: name, hours + minutes, notify, alarm sound (previewed
+-- Alt1's TimerEditForm: name, time (hours, minutes, seconds), notify, alarm sound (previewed
 -- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
 -- so each open builds a fresh window and closing destroys it.
 
 local activity = require("src/monitors/activity")
 local InfoIcon = require("src/info_icon")
+local textfit = require("src/textfit")
 
 local M = {}
 
@@ -23,8 +24,12 @@ local NAME_MAX = 24
 -- scrollbar: the window fits its content.)
 local SIDES = 2 * 8 + 2 * 14
 local BUTTON_GAP = 8
-local FLOW_GAP = 8 -- PrettyUI's gap between items on a flow row
-local LABEL_W = 64 -- "Hours" / "Minutes" labels
+local LABEL_W = 64 -- "Running" / "Finished" labels
+-- The HH / MM / SS fields: PrettyUI 1.3.x TextField margins (8 each side), a few
+-- px for the caret, and a width to use if the font can't be measured.
+local FIELD_MARGIN, CARET_ROOM, FIELD_W = 8, 4, 48
+local FIELD_H = 30 -- PrettyUI 1.3.x TextField's default height
+local LABEL_GAP = 6 -- after "Time", on top of the flow's 8 px gap
 local HOOK_ID = "persistenttimers-editor"
 local SWATCH = 24 -- colour picker button (PrettyUI's default size)
 
@@ -110,11 +115,11 @@ function M.create(app)
 		})
 		window = w
 
-		-- 0 shows as a placeholder (greyed, gone once typing starts), not as text to
-		-- delete; a blank field counts as 0 (Timers.parseDuration).
-		local hours, minutes = 0, 0
+		-- 0 shows as the placeholder (HH, MM, SS: greyed, gone once typing starts),
+		-- not as text to delete; a blank field counts as 0 (Timers.parseDuration).
+		local hours, minutes, seconds = 0, 0, 0
 		if timer then
-			hours, minutes = Timers.splitHM(timer.length)
+			hours, minutes, seconds = Timers.toHMS(timer.length)
 		end
 
 		w:AddText("Name")
@@ -124,29 +129,51 @@ function M.create(app)
 			maxLength = NAME_MAX,
 		})
 
-		-- Hours in the left half, minutes in the right: each half is a label and a
-		-- field, laid out in one flow row with PrettyUI's 8 px gaps between items.
-		local inner = width - SIDES
-		local half = (inner - FLOW_GAP) // 2
-		local fieldW = half - LABEL_W - FLOW_GAP
-		w:AddText({ text = "Hours", width = LABEL_W, marginTop = 8 })
-		local hoursField = w:AddTextField({
-			inline = true,
-			width = fieldW,
-			text = hours > 0 and tostring(hours) or "",
-			placeholder = "0",
-			filterMode = ui.InputFieldFilterMode.NUMERIC,
-			maxLength = 4,
+		-- "Time", then HH : MM : SS in one flow row. Every field is wide enough for
+		-- three digits (hours take three), with PrettyUI's 8 px margins inside.
+		local fieldW = math.max(textfit.width("000") or 0, textfit.width("MM") or 0) + 2 * FIELD_MARGIN + CARET_ROOM
+		if fieldW <= 2 * FIELD_MARGIN + CARET_ROOM then
+			fieldW = FIELD_W -- the font couldn't be measured
+		end
+		local colonW = textfit.width(":") or 4
+		local function timeField(value, placeholder, maxLength, first)
+			if not first then
+				w:AddText({ text = ":", inline = true, width = colonW, height = FIELD_H })
+			end
+			-- Minutes and seconds as two digits ("1 : 05 : 00" reads as a time).
+			local text = value > 0 and (first and tostring(value) or string.format("%02d", value)) or ""
+			local field = w:AddTextField({
+				inline = true,
+				width = fieldW,
+				text = text,
+				placeholder = placeholder,
+				filterMode = ui.InputFieldFilterMode.NUMERIC,
+				maxLength = maxLength,
+			})
+			-- The placeholder centred: it follows the text's alignment, but the typed
+			-- value and caret stay left (seen in the client, Nov 2026); centring those
+			-- by hand (margins kept up while typing) wasn't worth its glitches. They'll
+			-- follow if PrettyUI or the client ever centres them. Guarded.
+			local input = field.root
+			if input then
+				pcall(function()
+					input.text.alignHorizontal = ui.AlignMode.CENTRE
+				end)
+			end
+			return field
+		end
+		-- The label and colons as tall as the fields, so they're centred on them
+		-- (PrettyUI centres text in its box, 24 px by default); the label as wide as
+		-- its text plus a little, then the row's usual 8 px gap.
+		w:AddText({
+			text = "Time",
+			width = (textfit.width("Time") or 34) + LABEL_GAP,
+			height = FIELD_H,
+			marginTop = 8,
 		})
-		w:AddText({ text = "Minutes", inline = true, width = LABEL_W })
-		local minutesField = w:AddTextField({
-			inline = true,
-			width = fieldW,
-			text = minutes > 0 and tostring(minutes) or "",
-			placeholder = "0",
-			filterMode = ui.InputFieldFilterMode.NUMERIC,
-			maxLength = 4,
-		})
+		local hoursField = timeField(hours, "HH", 3, true)
+		local minutesField = timeField(minutes, "MM", 2)
+		local secondsField = timeField(seconds, "SS", 2)
 		if timer and timer.restartOn == "activity" then
 			-- A logout timer (the plugin window's "Add logout timer", src/monitors/activity.lua).
 			-- The player's current idle logout length, so they can check the timer's.
@@ -382,7 +409,8 @@ function M.create(app)
 			if not current() then
 				return
 			end
-			local length, problem = Timers.parseDuration(hoursField:GetText(), minutesField:GetText())
+			local length, problem = Timers.parseDuration(hoursField:GetText(), minutesField:GetText(),
+				secondsField:GetText())
 			if not length then
 				errorText.content = problem
 				return

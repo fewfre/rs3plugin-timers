@@ -36,6 +36,9 @@ function audio.SoundPlaybackParams.new() end
 ---@class PrettyUI.SpriteButton
 ---@field root ui.Sprite The button's native sprite (source); SetPos moves it.
 
+---@class PrettyUI.TextField
+---@field root? ui.InputField Its native input field (source); `root.text` styles the text.
+
 ---@class PrettyUI.RadioButton
 ---@field root? ui.Layer Its layer (source); hiding it hides the choices.
 

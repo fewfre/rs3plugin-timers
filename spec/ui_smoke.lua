@@ -233,7 +233,7 @@ local function host(root)
   function h:AddText(v) local t = comp(self.content); t.content = type(v)=="table" and v.text or v; t.o = type(v)=="table" and v or nil; self.added[#self.added+1]=t; return t end
   function h:AddSprite(sprite, o) local sp = { sprite = sprite, o = o or {}, root = {} }; function sp:SetTooltip(t) self.o.tooltip = t end; self.added[#self.added+1]=sp; return sp end
   h.AddTitle = h.AddText
-  function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
+  function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width, maxLength = o.maxLength, inline = o.inline }, root = { text = {} } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
   function h:AddCheckboxButton(choices, o) local g = { sel = {}, o = o or {}, choices = choices }
     g.onChange = asPrettyUI(g.o.onChange)
     for _, c in ipairs(choices) do g.sel[c.value] = c.selected == true end
@@ -534,10 +534,23 @@ assert(WINDOW.opts.width == 377 and WINDOW.opts.x == -189, "add window fits both
 assert(WINDOW.fitted and WINDOW.fitted[2] == 380 + 32 + 8, "window height fitted to the form: " .. tostring(WINDOW.fitted and WINDOW.fitted[2]))
 assert(WINDOW.root.y == -(380 + 40) // 2, "and centred again")
 local f = fieldsOf(WINDOW)
--- hours fill the left half, minutes the right: (377 - 44 sides - 8 gap) // 2 = 162 per half,
--- each a 64 px label + 8 px gap + field
-assert(f[2].o.width == 162 - 64 - 8 and f[3].o.width == 162 - 64 - 8, "equal halves: " .. f[2].o.width)
-assert(f[2].text == "" and f[3].text == "" and f[2].o.placeholder == "0" and f[3].o.placeholder == "0", "new timer: 0h 0m as placeholders, nothing to delete")
+-- "Time", then HH : MM : SS on one row, each field as wide as three digits
+-- (the mock font: 7 px a character, so 21) + 8 px margins + 4 for the caret
+assert(f[2].o.width == 41 and f[3].o.width == 41 and f[4].o.width == 41, "three-digit fields: " .. f[2].o.width)
+assert(f[2].o.inline and f[3].o.inline and f[4].o.inline, "on the Time label's row")
+assert(f[2].o.maxLength == 3 and f[3].o.maxLength == 2 and f[4].o.maxLength == 2, "hours take 3 digits, the rest 2")
+assert(f[2].root.text.alignHorizontal == ui.AlignMode.CENTRE and f[4].root.text.alignHorizontal == ui.AlignMode.CENTRE
+  and f[1].root.text.alignHorizontal == nil, "time fields centred, the name field not")
+assert(f[2].text == "" and f[3].text == "" and f[4].text == ""
+  and f[2].o.placeholder == "HH" and f[3].o.placeholder == "MM" and f[4].o.placeholder == "SS",
+  "new timer: HH MM SS as placeholders, nothing to delete")
+do local colons = 0; for _, a in ipairs(WINDOW.added) do if a.content == ":" then colons = colons + 1 end end
+assert(colons == 2, "two colons between them") end
+-- the label and colons as tall as the fields (30), so centred on them; the label as wide as its text
+for _, a in ipairs(WINDOW.added) do
+  if a.content == "Time" then assert(a.o.height == 30 and a.o.width == 4 * 7 + 6, "Time label: field height, text width + 6") end
+  if a.content == ":" then assert(a.o.height == 30, "colon: field height") end
+end
 local popupTip; for _, a in ipairs(WINDOW.added) do if a.sprite and a.o.tooltip and a.o.tooltip:find("^Shows a popup") then popupTip = a.o.tooltip end end
 assert(popupTip and popupTip:find("Drag the popup by its title bar"), "the popup checkbox's info icon says the popup can be moved")
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
@@ -2302,7 +2315,7 @@ r.arrow().fn(); logic()
 VIEW:find("Add XP timer").fn(); logic()
 assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
 assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
-assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "2", "filled in: No XP, 2 minutes")
+assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "02", "filled in: No XP, 2 minutes")
 r.note = false
 for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in any skill", 1, true) then r.note = true end end
 assert(r.note, "the edit window says what it does")
@@ -2339,6 +2352,32 @@ assert(PROBE_SUBS.SkillTransmit[r.sub], "after a reload: listening again")
 assert(r.time() == "02:00" or r.time() == "01:59", "after a reload: the full length: " .. tostring(r.time()))
 PluginShutdown()
 print("OK: XP timer")
+end
+
+-- seconds in the add window: saved, and filled in again when edited
+do
+db["persistent-timers"] = {}
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+VIEW:find("Add timer").fn(); logic()
+local f = fieldsOf(WINDOW)
+f[1].text = "Quick"; f[3].text = "1"; f[4].text = "30"
+WINDOW:find("Add timer").fn(); logic()
+assert(db["persistent-timers"][1].length == 90, "1 min 30 s: 90 s: " .. tostring(db["persistent-timers"][1].length))
+f = {}; WINDOW = nil
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+f = fieldsOf(WINDOW)
+assert(f[2].text == "" and f[3].text == "01" and f[4].text == "30", "edit: filled in as 01 : 30: "
+  .. f[2].text .. "|" .. f[3].text .. "|" .. f[4].text)
+f[3].text = ""; f[4].text = "45"
+WINDOW:find("Save").fn(); logic()
+assert(db["persistent-timers"][1].length == 45, "seconds alone: 45 s")
+PluginShutdown()
+print("OK: seconds in the editor")
 end
 
 -- no timers: the overlay says how to add one

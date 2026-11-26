@@ -288,17 +288,16 @@ end
 
 ----------------------------------------------------------- form input ----
 
--- Whole hours and minutes of a duration, for pre-filling the editor
--- (Alt1's millisecondsToHourMinutes; leftover seconds are dropped).
-function Timers.splitHM(totalSeconds)
-	local h, m = Timers.toHMS(totalSeconds)
-	return h, m
-end
+-- The longest timer: 999:59:59, the most the editor's fields show (hours take
+-- three digits).
+Timers.MAX_LENGTH = 999 * HOUR + 59 * MIN + 59 * SEC
 
--- Parse the editor's hours/minutes text into seconds. Blank counts as 0.
--- Returns seconds, or nil plus a message for the user (Alt1's check:
--- "Must have a total time greater than 0").
-function Timers.parseDuration(hoursText, minutesText)
+-- Parse the editor's hours, minutes and seconds text into seconds (the editor
+-- fills its fields from Timers.toHMS). Blank (or nil) counts as 0; minutes and
+-- seconds may be over 59 (90 minutes is 1:30:00). Anything over MAX_LENGTH is
+-- saved as MAX_LENGTH, so it opens again in the fields. Returns seconds, or nil
+-- plus a message for the user (Alt1's check: "Must have a total time greater than 0").
+function Timers.parseDuration(hoursText, minutesText, secondsText)
 	local function whole(text)
 		text = (text or ""):match("^%s*(.-)%s*$")
 		if text == "" then
@@ -309,15 +308,15 @@ function Timers.parseDuration(hoursText, minutesText)
 		end
 		return tonumber(text)
 	end
-	local h, m = whole(hoursText), whole(minutesText)
-	if not h or not m then
-		return nil, "Hours and minutes must be whole numbers"
+	local h, m, s = whole(hoursText), whole(minutesText), whole(secondsText)
+	if not h or not m or not s then
+		return nil, "The time must be whole numbers"
 	end
-	local total = (h * 60 + m) * 60
+	local total = (h * 60 + m) * 60 + s
 	if total <= 0 then
 		return nil, "Must have a total time greater than 0"
 	end
-	return total
+	return math.min(total, Timers.MAX_LENGTH)
 end
 
 -- Clean a typed timer name: strip ui.Text markup (<col=..>, <br>) and stray

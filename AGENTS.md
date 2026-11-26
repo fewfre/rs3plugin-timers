@@ -192,7 +192,23 @@
   plugin resources, should they come back: `audio.Play(Plugin.resources.<name>, params)` loads
   the resource itself; `PluginResource:Load()` returns a status enum, not the resource.
 - `ui.InputField:Setup(visibility, filter, maxLength)`: the first argument is
-  `ui.TextContentVisibilityMode`.
+  `ui.TextContentVisibilityMode`. Its `text.alignHorizontal` centres the placeholder
+  (`emptyText`) but not the typed value or caret, which stay left (seen in the client,
+  Nov 2026), and no stylesheet centres it (below). Centring the value by hand (margins
+  updated as it's typed) was glitchy and dropped; the game's own centred inputs get it
+  some other way.
+- Stylesheets (checked with a dev probe, Nov 2026): `ui.StyleValue` keys are 32-bit hashes
+  of property names (`input.content.margin.bottom` = 2547175058), resolved on lookup like
+  `id`: walking it gave one example name per category. About half are 2^31 or above, which
+  crash `GetValue`. None of the 11 readable ones are set on `INPUT_DEFAULT` (117, parent 55),
+  `INPUT_SEARCHBOX_24PX` (399) or the `BP3_TEXT_WHITE_NOTOSANS[_CENTRE]_*` sheets.
+  The sheets themselves are in the cache, `js5-60.jcache`, one entry per sheet ID: a
+  big-endian i16 parent (-1 for none), a u16 count, then per property a type byte (0), the
+  u32 hash and an i32 value (all 235 parse so, Nov 2026). The BP3 text sheets are empty
+  there. The input sheets set only a sprite, margins and sizes, with no alignment;
+  checkbox alignment is key 528560253 (-1 left, 0, 1 right: `CHECKBOX_DEFAULT_*_ALIGNED`).
+- The client's `require` gives nil for a module that returns a function (seen in the client,
+  Nov 2026): return a table.
 - A global `PluginShutdown()` must unsubscribe events (directly, not via pcall) and destroy
   everything this plugin put on the shared plugin build layer, or `prl` stacks duplicates.
 

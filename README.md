@@ -48,7 +48,8 @@ it first.
   its name needs (up to 140 px; longer names are cut), as many per line as fit. Hover one for the details,
   click it for the action menu, which then also has Pause / Resume.
 - **Add / edit window.** Name (optional; a blank name shows the duration, like
-  "1h 30m"), hours and minutes (a blank field is 0; the 0 shows as a placeholder), "Popup when
+  "1h 30m"), the time as HH : MM : SS (a blank field is 0, showing its HH, MM or SS placeholder; minutes and
+  seconds over 59 carry over, and the most is 999:59:59), "Popup when
   finished", "Pulse when finished", "Show in buff bar" (Buff or Debuff shows next
   to it while ticked), an alarm sound
   (previewed when you pick it): the game's own sound effects and voice lines
