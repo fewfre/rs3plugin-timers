@@ -195,9 +195,9 @@ Event = { Logic = { Subscribe=logicSubscribe, Unsubscribe=logicUnsubscribe },
   ContentLayerReady = { Subscribe=function(_, f) layerSub=f end, Unsubscribe=function() layerSub=nil end },
   ChatMessage = { Subscribe=function(name, f) chatSubs[name]=f end, Unsubscribe=function(name) chatSubs[name]=nil end },
   OptionalPermissionChanged = { Subscribe=function() end, Unsubscribe=function() end } }
--- player activity events (src/activity.lua): PROBE_SUBS[event][name] = callback
+-- player activity and XP events (src/monitors/activity.lua, src/monitors/xp.lua): PROBE_SUBS[event][name] = callback
 PROBE_SUBS = {}
-for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected" }) do
+for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected", "SkillTransmit" }) do
   PROBE_SUBS[n] = {}
   Event[n] = { Subscribe=function(name, f) PROBE_SUBS[n][name]=f end, Unsubscribe=function(name) PROBE_SUBS[n][name]=nil end }
 end
@@ -2282,6 +2282,63 @@ PluginShutdown()
 assert(next(PROBE_SUBS.KeyDown) == nil and next(PROBE_SUBS.MiniMenuEntrySelected) == nil, "shutdown: not listening")
 var.VarPlayer.LOGOUT_TIMER_MINUTES = nil
 print("OK: logout timer")
+end
+
+-- "Add XP timer": a timer that starts over on every XP gain
+do
+local r = { sub = "persistent-timers-xp" }
+-- with a logout timer too, so activity is being watched and can be shown to leave it alone
+db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 },
+  { name = "AFK logout", length = 840, remaining = 840, restartOn = "activity" } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.SkillTransmit[r.sub] == nil, "no XP timer: not listening for XP")
+r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.AIF_DROP_DOWN_ARROW then return a end end end
+assert(VIEW:find("Add XP timer") == nil, "hidden behind the caret button")
+r.arrow().fn(); logic()
+VIEW:find("Add XP timer").fn(); logic()
+assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
+assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
+assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "2", "filled in: No XP, 2 minutes")
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in any skill", 1, true) then r.note = true end end
+assert(r.note, "the edit window says what it does")
+WINDOW:find("Add timer").fn(); logic()
+r.t = db["persistent-timers"][3]
+assert(r.t and r.t.restartOn == "xp" and r.t.length == 120, "added: an XP timer, 2 minutes")
+assert(PROBE_SUBS.SkillTransmit[r.sub] and PROBE_SUBS.KeyDown["persistent-timers-activity"],
+  "listening for XP, and for activity (the logout timer)")
+r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
+r.time = function() local row = r.row("No XP"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
+ticks(60 * 50)
+-- activity alone, or a skill change without an XP gain (a boost), doesn't restart it
+MOUSE.x = MOUSE.x + 3; logic()
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 500, oldGameplayLevel = 10, newGameplayLevel = 12 }); logic()
+ticks(25)
+assert(r.time() == "01:00" or r.time() == "00:59", "no XP gained: keeps counting: " .. tostring(r.time()))
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 525, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+ticks(25)
+assert(r.time() == "02:00" or r.time() == "01:59", "XP gained: starts over: " .. tostring(r.time()))
+-- left alone it finishes; XP then starts it over at once
+ticks(2 * 60 * 50 + 50)
+r.texts = function() local out = {}; for _, c in ipairs(r.row("No XP").kids) do if type(c.content) == "string" then out[#out + 1] = c.content end end; return table.concat(out, "|") end
+assert(r.texts():find("DONE", 1, true), "finished: " .. r.texts())
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 525, newXP = 550, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+assert(r.time() == "02:00" or r.time() == "01:59", "finished, then XP: starts over at once: " .. tostring(r.time()))
+-- saved and loaded again: still an XP timer, starting over
+ticks(60 * 50)
+PluginShutdown()
+assert(next(PROBE_SUBS.SkillTransmit) == nil, "shutdown: not listening")
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.SkillTransmit[r.sub], "after a reload: listening again")
+assert(r.time() == "02:00" or r.time() == "01:59", "after a reload: the full length: " .. tostring(r.time()))
+PluginShutdown()
+print("OK: XP timer")
 end
 
 -- no timers: the overlay says how to add one

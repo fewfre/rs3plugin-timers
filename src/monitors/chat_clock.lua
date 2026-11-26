@@ -1,4 +1,4 @@
--- src/chat_clock.lua — The exact time at load, from a chat line's timestamp.
+-- src/monitors/chat_clock.lua — The exact time at load, from a chat line's timestamp.
 --
 -- The game clock variable gives whole minutes, and only while the game clock is
 -- shown. A chat line's Event.ChatMessage carries `timestamp` in Unix seconds, and a

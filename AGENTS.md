@@ -142,7 +142,7 @@
   (the lobby ones are probably set only in the lobby, where plugins don't run), and
   `LOGIN_LOGOUT_TIMER` stayed at 61 (checked with a dev probe, Nov 2026). There's no
   RuneDate in the API either.
-- Player activity (src/activity.lua; checked with a dev probe, Nov 2026): `Event.KeyDown`
+- Player activity (src/monitors/activity.lua; checked with a dev probe, Nov 2026): `Event.KeyDown`
   fires for key presses, also while typing in chat; `Event.MiniMenuEntrySelected` for
   clicks that do something, plain left-clicks included ("Walk here"); there's no click
   event otherwise. `Mouse.GetPosition` changes as the cursor moves within the game
@@ -152,6 +152,9 @@
   the last cursor movement with `var.VarPlayer.LOGOUT_TIMER_MINUTES` = 15 (5, +5 for
   members, +5 with a Jagex Account). It and `LOGIN_LOGOUT_TIMER` (61, meaning unknown)
   read 0 once logging out has begun, so read the length while logged in.
+- XP gains (src/monitors/xp.lua): `Event.SkillTransmit` fires as XP is gained, with the
+  skill's `oldXP` and `newXP`; the XP timer counts `newXP > oldXP` (seen in the client,
+  Nov 2026). Whether it fires for every skill at login is unknown.
 - Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
   also for the plugin's own `Chat.AddMessage` lines, which come back one logic tick later
   as `chatType` 33 (PLUGIN). The timestamp is there even with chat timestamps hidden in the
@@ -159,7 +162,7 @@
   before it's drawn; blanking it leaves an empty line (with its time prefix). Lines
   can't be removed. For a dev plugin, `ppe` typed in the console didn't grant the
   permission; `ExecuteConsoleCommand("ppr <plugin>")` then `("ppe <plugin> chatAccess")`
-  from the plugin's load did (src/chat_clock.lua does this only for dev plugins, once per
+  from the plugin's load did (src/monitors/chat_clock.lua does this only for dev plugins, once per
   install, so a later `ppd persistent-timers chatAccess` sticks for testing without chat).
 - `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
   Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as

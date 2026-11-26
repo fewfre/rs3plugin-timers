@@ -15,7 +15,7 @@
 --   * src/editor.lua  – PrettyUI add/edit window.
 --   * src/ribbon.lua  – the ribbon icon's plugin window (Event.ContentLayerReady).
 --   * src/popup.lua   – the movable "timer finished" popup.
---   * src/chat_clock.lua – the exact time at load from a chat line (chatAccess).
+--   * src/monitors/chat_clock.lua – the exact time at load from a chat line (chatAccess).
 --   * src/textfit.lua – cut labels to a pixel width.
 --
 -- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
@@ -30,7 +30,7 @@
 -- notice) until the time is known: from the game's minute clock
 -- (CLOCK_TIME_DATE_MINUTES, which only updates while the game clock is shown), or
 -- the exact time from a chat line's timestamp with the optional chatAccess
--- permission (src/chat_clock.lua). Then what's left of each is its end less now
+-- permission (src/monitors/chat_clock.lua). Then what's left of each is its end less now
 -- (src/clock.lua). Errs late, never early.
 
 local Timers = require("src/timers")
@@ -42,9 +42,17 @@ local Editor = require("src/editor")
 local Ribbon = require("src/ribbon")
 local Popup = require("src/popup")
 local BuffBar = require("src/buff_bar")
-local ChatClock = require("src/chat_clock")
+local ChatClock = require("src/monitors/chat_clock")
 local dev = require("src/dev")
-local activity = require("src/activity")
+local activity = require("src/monitors/activity")
+local xp = require("src/monitors/xp")
+-- What restarts timers, by Timers.RESTART_ON key; each listens only while some
+-- timer restarts on it (setActive), and take() says whether it happened this tick.
+local restartSources = { activity = activity, xp = xp }
+-- One per trigger: a timer whose trigger had none would load but never restart.
+for trigger in pairs(Timers.RESTART_ON) do
+	assert(restartSources[trigger], "no restart source for trigger " .. trigger)
+end
 
 local LOGIC_SUB = "persistenttimers"
 local LAYER_SUB = "persistenttimers"
@@ -76,7 +84,7 @@ local tickCount = 0 -- Event.Logic ticks since load
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/buff_bar.lua)
----@field restartOn "activity"|nil what restarts it (Timers.RESTART_ON; a logout timer: src/activity.lua)
+---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/monitors/activity.lua, src/monitors/xp.lua)
 
 if not prettyui then
 	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
@@ -181,6 +189,13 @@ function actions.openEditor(timer, adding)
 	editor.open(timer, adding)
 end
 
+-- Listen for whatever some timer restarts on (restartSources), and only that.
+local function listenForRestarts()
+	for trigger, source in pairs(restartSources) do
+		source.setActive(Timers.anyRestartOn(timers, trigger))
+	end
+end
+
 function actions.saveTimer(timer, fields)
 	if timer and indexOf(timer) then
 		Timers.applyEdit(timer, fields)
@@ -197,7 +212,7 @@ function actions.saveTimer(timer, fields)
 		timers[#timers + 1] = t
 	end
 	persist()
-	activity.setActive(Timers.anyRestartOn(timers, "activity"))
+	listenForRestarts()
 	overlay.invalidate() -- a row may have been added; rebuild on the next tick
 	ribbon.refresh()
 end
@@ -222,6 +237,15 @@ function actions.addLogoutTimer()
 	-- At least a minute, should the game ever give a 1-minute logout.
 	local t = Timers.new("AFK logout", math.max(60, minutes * 60 - LOGOUT_WARN))
 	t.restartOn = "activity" -- how it notifies (alarm, popup, ...) is the player's pick, in the window
+	actions.openEditor(t, true)
+end
+
+-- The plugin window's "Add XP timer": a timer that restarts on every XP gain, so
+-- it finishes once you've gone its length without any (say, AFK skilling that
+-- stopped). Two minutes to start with; the add window changes it.
+function actions.addXpTimer()
+	local t = Timers.new("No XP", 2 * 60)
+	t.restartOn = "xp"
 	actions.openEditor(t, true)
 end
 
@@ -534,7 +558,8 @@ end
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
-	activity.stop() -- its own unsubscribes
+	activity.stop() -- their own unsubscribes
+	xp.stop()
 	-- After the unsubscribes, and written so it can't fail: nothing may stop them.
 	local running = 0
 	for _, t in ipairs(timers) do
@@ -600,7 +625,7 @@ local function syncClock()
 	end
 end
 
--- The exact time from the chat line (src/chat_clock.lua): catch up to it, and
+-- The exact time from the chat line (src/monitors/chat_clock.lua): catch up to it, and
 -- return the line's text, a summary of what happened while away.
 local function onChatTime(seconds)
 	local behind, known = Clock.observeSeconds(clock, seconds)
@@ -691,21 +716,23 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	ribbon.onTick()
 	popup.onTick(DT)
 	buffBar.onTick(tickCount)
-	-- Activity restarts the timers that restart on it; one that had finished shows
-	-- at once (and leaves the popup), the others at the next refresh. Not saved:
-	-- they start over at load.
-	if activity.take() then
-		local wereDone = Timers.restartAllOn(timers, "activity")
-		if #wereDone > 0 then
-			popup.remove(wereDone)
-			overlay.refresh()
-			ribbon.refresh()
+	-- Activity (or an XP gain) restarts the timers that restart on it; one that had
+	-- finished shows at once (and leaves the popup), the others at the next
+	-- refresh. Not saved: they start over at load.
+	for trigger, source in pairs(restartSources) do
+		if source.take() then
+			local wereDone = Timers.restartAllOn(timers, trigger)
+			if #wereDone > 0 then
+				popup.remove(wereDone)
+				overlay.refresh()
+				ribbon.refresh()
+			end
 		end
 	end
 	if refreshDue then
 		ribbon.refresh()
 		buffBar.sync()
-		activity.setActive(Timers.anyRestartOn(timers, "activity"))
+		listenForRestarts()
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
@@ -717,4 +744,4 @@ requestChatTime()
 updateTimeStatus()
 overlay.build()
 dev.log(string.format("loaded: %d timers", #timers))
-activity.setActive(Timers.anyRestartOn(timers, "activity"))
+listenForRestarts()

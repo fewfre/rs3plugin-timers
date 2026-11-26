@@ -234,6 +234,8 @@ do
   ok_(loaded[2].restartOn == nil and T.isWaiting(loaded[2]), "normalise: others wait as before")
   ok_(T.normalise({ { name = "x", length = 60, restartOn = "bogus" } })[1].restartOn == nil,
     "normalise: an unknown trigger is dropped")
+  ok_(T.normalise({ { name = "x", length = 60, restartOn = "xp" } })[1].restartOn == "xp",
+    "normalise: an XP timer is kept")
   c.remaining = 50
   local pausedBack = T.normalise(T.toStored({ c }, 1000))[1]
   ok_(pausedBack.paused and pausedBack.remaining == 50, "normalise: a paused activity timer keeps what it had left")

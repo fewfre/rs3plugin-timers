@@ -47,8 +47,8 @@ function Timers.new(name, length)
 		buffBar = nil,
 		-- What restarts it (Timers.RESTART_ON), nil for nothing: "activity" for the
 		-- plugin window's "Add logout timer" (it finishes before the game's idle
-		-- logout). Set only on such a preset; the add window keeps it when saving one
-		-- (actions.saveTimer).
+		-- logout), "xp" for its "Add XP timer". Set only on such a preset; the add
+		-- window keeps it when saving one (actions.saveTimer).
 		restartOn = nil,
 	}
 end
@@ -61,9 +61,10 @@ Timers.DEFAULT_DONE = "7A5A14"
 Timers.BUFF_BARS = { buff = true, debuff = true }
 
 -- What can restart a timer (its `restartOn`): "activity", any player input
--- (src/activity.lua). Such a timer counts from login: it starts over at load, and
--- clock catch-ups skip it.
-Timers.RESTART_ON = { activity = true }
+-- (src/monitors/activity.lua); "xp", an XP gain in any skill (src/monitors/xp.lua). Such a timer
+-- counts from login: it starts over at load, and clock catch-ups skip it. Each
+-- needs its module in main.lua's restartSources (checked at load).
+Timers.RESTART_ON = { activity = true, xp = true }
 
 -- A bar colour as stored: six hex digits, upper case ("2F5F7F"), or nil for none
 -- (anything else). Strings, as PersistentDB keeps numbers as 32-bit floats.

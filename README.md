@@ -72,7 +72,7 @@ it first.
   saved). It closes after 5 seconds by default
   (set in the plugin window; 0 keeps it until closed), not counting while the
   pointer is over it, or with its X.
-- **Ribbon icon.** Opens the plugin window: add a timer or a logout timer, show/hide the overlay
+- **Ribbon icon.** Opens the plugin window: add a timer, a logout timer or an XP timer, show/hide the overlay
   or its header or border (off, a faint border still shows while the interface is
   unlocked or Alt is held over the overlay), set its height by hand, pick its layout (and Compact) and the list's max columns, set its background
   opacity (60% by default), fit its width to the timers ("Auto-fit width": every card
@@ -92,6 +92,10 @@ it first.
   tells you (alarm, popup, ...); "Add timer" adds it. It starts over at login, since logging
   in resets the game's idle timer. The game doesn't log you out in combat, so it may
   go off while you're still fighting.
+- **XP timer.** "Add XP timer" (below "Add logout timer") adds a timer that
+  starts over whenever you gain XP in any skill, so it goes off once you've gone
+  its length (2 minutes to start with) without any: AFK skilling that stopped, say.
+  It opens in the add window like the logout timer, and starts over at login too.
 - **Saving.** Timers are saved on every change, when one finishes, and on
   shutdown (logging out included): a running timer by the time it ends, a paused
   one by what's left, with the time of the save, all in one write. Timers keep
@@ -140,8 +144,10 @@ persistent-timers/
     popup.lua          # movable "timer finished" popup (PrettyUI Window)
     pulse.lua          # the finished-timer pulse: timing and colours (pure)
     buff_bar.lua       # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
-    activity.lua       # player activity (keys, clicks, mouse) and the idle logout length
-    chat_clock.lua     # exact time at login from a chat line (chatAccess)
+    monitors/          # what the plugin reads from the game, for the rest to use:
+      activity.lua     #   player activity (keys, clicks, mouse) and the idle logout length
+      xp.lua           #   XP gains (Event.SkillTransmit), for the XP timer
+      chat_clock.lua   #   exact time at login from a chat line (chatAccess)
     dev.lua            # tells a dev plugin from a published one
     textfit.lua        # cut labels to a pixel width with "..."
     info_icon.lua      # the game's info icon after a control, carrying its tooltip
@@ -304,7 +310,9 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   mode" setting is on (Alt-drag and resizing included). The overlay's header drag,
   thin bar and resize edges follow the game's lock in either mode. Not tested.
 - **The logout timer** as a whole (what it sees of your activity was checked in
-  the client with a probe; see src/activity.lua).
+  the client with a probe; see src/monitors/activity.lua).
+- **The XP timer** beyond its restart (gaining XP resets it in the client): whether
+  Event.SkillTransmit fires for every skill at login (src/monitors/xp.lua).
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.

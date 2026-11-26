@@ -4,7 +4,7 @@
 -- no `os`. The real time comes from the game's var.VarPlayer.CLOCK_TIME_DATE_MINUTES
 -- (minutes since the Unix epoch; it only updates while the game clock is shown,
 -- and keeps an old minute while hidden), fed to observe(), and from a chat line's
--- timestamp at login (src/chat_clock.lua), fed to observeSeconds().
+-- timestamp at login (src/monitors/chat_clock.lua), fed to observeSeconds().
 --
 -- `wall` is now, in Unix seconds, once known: set by the first good reading, then
 -- advanced by every logic tick (Event.Logic keeps real time) and by any later

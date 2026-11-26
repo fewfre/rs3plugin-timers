@@ -36,7 +36,7 @@ end
 --   timers, Timers, overlaySettings
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
 --            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
---            addLogoutTimer(), ...
+--            addLogoutTimer(), addXpTimer(), ...
 --   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
@@ -245,11 +245,19 @@ function M.create(app)
 			end))
 			InfoIcon.add(v, "A timer that starts over whenever you click, press a key, or move the mouse"
 				.. " over the game, and finishes a minute before the game logs you out for being idle"
-				.. " (its length is read from the game). It opens in the add window, to pick how it tells you.",
+				.. " (its length is read from the game).",
+				InfoIcon.BUTTON_ROW)
+			v:AddSimpleButton("Add XP timer", app.defer(function()
+				moreOpen = false
+				actions.addXpTimer()
+				remount()
+			end))
+			InfoIcon.add(v, "A timer that starts over whenever you gain XP in any skill, and finishes once you"
+				.. " have gone its length without any, say when AFK skilling stops.",
 				InfoIcon.BUTTON_ROW)
 		end
 		addHint(v, "Timers keep counting while you are logged out. Allow chat access for an exact"
-			.. " catch-up (one line in chat at login); without it, keep the game clock shown"
+			.. " catch-up (one line in chat at login); without it, the game clock must be shown"
 			.. " (Settings > Interfaces > Game Clock).")
 
 		v:AddTitle("Overlay")

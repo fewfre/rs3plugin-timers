@@ -94,7 +94,7 @@ function M.saveTimers(list, now, savedAt)
 	})
 end
 
--- Dev plugins only (src/chat_clock.lua): whether chatAccess was self-granted once.
+-- Dev plugins only (src/monitors/chat_clock.lua): whether chatAccess was self-granted once.
 function M.devChatGrantDone()
 	local stored = PersistentDB:GetStructuredData(DEV_GRANT_KEY)
 	return type(stored) == "table" and stored.done == true

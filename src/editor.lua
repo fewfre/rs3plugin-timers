@@ -5,7 +5,7 @@
 -- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
 -- so each open builds a fresh window and closing destroys it.
 
-local activity = require("src/activity")
+local activity = require("src/monitors/activity")
 local InfoIcon = require("src/info_icon")
 
 local M = {}
@@ -148,7 +148,7 @@ function M.create(app)
 			maxLength = 4,
 		})
 		if timer and timer.restartOn == "activity" then
-			-- A logout timer (the plugin window's "Add logout timer", src/activity.lua).
+			-- A logout timer (the plugin window's "Add logout timer", src/monitors/activity.lua).
 			-- The player's current idle logout length, so they can check the timer's.
 			local minutes = activity.logoutMinutes()
 			local current = minutes and ("Yours is currently " .. minutes .. " minutes.")
@@ -156,6 +156,10 @@ function M.create(app)
 			w:AddText("Starts over whenever you click, press a key, or move the mouse over the"
 				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
 				.. current)
+		elseif timer and timer.restartOn == "xp" then
+			-- An XP timer (the plugin window's "Add XP timer", src/monitors/xp.lua).
+			w:AddText("Starts over whenever you gain XP in any skill, so it finishes once you have"
+				.. " gone this long without any.")
 		end
 		local errorText = w:AddText({ text = "", colour = ERROR_COLOUR, maxLines = 1 })
 
