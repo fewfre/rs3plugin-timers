@@ -153,6 +153,7 @@ local function runDeferred()
 end
 
 local chatClock -- forward: made once countDown exists (below)
+local onFinished -- forward: defined with the countdown (below); saveTimer uses it
 local overlay = Overlay.create(app)
 local editor = Editor.create(app)
 -- Whether the overlay is on screen (built): the plugin window's "Auto-fit width"
@@ -197,8 +198,10 @@ local function listenForRestarts()
 end
 
 function actions.saveTimer(timer, fields)
+	local finished = false
 	if timer and indexOf(timer) then
-		Timers.applyEdit(timer, fields)
+		-- Shortened below the time already run: it finishes now.
+		finished = Timers.applyEdit(timer, fields)
 	else
 		local t = Timers.new(fields.name, fields.length)
 		t.notify = fields.notify == true
@@ -211,7 +214,11 @@ function actions.saveTimer(timer, fields)
 		t.restartOn = timer and timer.restartOn or nil
 		timers[#timers + 1] = t
 	end
-	persist()
+	if finished then
+		onFinished({ timer }) -- alarm and popup as at any finish; saves
+	else
+		persist()
+	end
 	listenForRestarts()
 	overlay.invalidate() -- a row may have been added; rebuild on the next tick
 	ribbon.refresh()
@@ -508,7 +515,7 @@ end
 -- Timers that finished in the same tick (several at once is likely in the login
 -- catch-up). Each distinct alarm plays once rather than stacking, and the popup is
 -- built once with all their names.
-local function onFinished(list)
+function onFinished(list)
 	-- By sound number, so several missing alarms' fallback plays once.
 	local played, names, shown = {}, {}, {}
 	for _, timer in ipairs(list) do

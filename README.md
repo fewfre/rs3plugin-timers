@@ -55,9 +55,10 @@ it first.
   (previewed when you pick it): the game's own sound effects and voice lines
   (sound effects, then "Voice: ..." lines; type in the box to filter), and the
   bar's colours while running and once finished (each a colour picker; Default
-  puts both back to the defaults, which follow the plugin window's). Editing keeps the time already elapsed, and
-  restarts a timer that has finished or whose new length is already used up,
-  as Alt1 did.
+  puts both back to the defaults, which follow the plugin window's). Editing
+  keeps the time already elapsed, as Alt1 did, and a running timer whose new
+  length is already used up finishes there and then (alarm and popup as
+  usual); a finished timer stays finished.
 - **Finishing.** The alarm plays, the row turns amber (or the timer's own
   finished colour, or the plugin window's default) until restarted (with "Pulse when finished", its bar slowly
   brightens and dims, once every 2 seconds; a bright colour dims a little

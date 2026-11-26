@@ -190,8 +190,10 @@ end
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
 -- fillColour?, doneColour?, buffBar?, sound? }
 -- (sound nil keeps the current one). Like Alt1, which kept the start time:
--- elapsed time is kept when the length changes, and a timer whose new length
--- is already used up (or that had finished) starts again. Pause state is kept.
+-- elapsed time is kept when the length changes. A timer whose new length is
+-- already used up finishes there and then (paused or not): returns true, so the
+-- caller fires its finish (alarm, popup). A finished timer stays finished until
+-- restarted, and pause state is otherwise kept.
 function Timers.applyEdit(t, fields)
 	t.name = fields.name or ""
 	t.notify = fields.notify == true
@@ -209,15 +211,21 @@ function Timers.applyEdit(t, fields)
 			t.endsAt = t.endsAt + (fields.length - t.length)
 			t.length = fields.length
 			t.remaining = fields.length
-			return
+			return false
+		end
+		if t.remaining <= 0 then
+			t.length = fields.length -- finished: stays so, whatever the length
+			return false
 		end
 		local elapsed = t.length - t.remaining
 		t.length = fields.length
 		t.remaining = math.max(0, fields.length - elapsed)
+		if t.remaining <= 0 then
+			t.paused = false
+			return true
+		end
 	end
-	if t.remaining <= 0 and not Timers.isWaiting(t) then
-		Timers.restart(t)
-	end
+	return false
 end
 
 -- The time is known (`now`, wall seconds): every waiting timer gets what's left of
