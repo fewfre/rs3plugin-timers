@@ -1285,7 +1285,7 @@ local function cells()
   return out
 end
 -- two columns: at 300 wide there's room for one (two of 140 are under 160);
--- widened to 500, two 240-wide columns, filled downwards
+-- widened to 500, two 240-wide columns, filled along each line
 local c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[1].width == 284, "one full-width column")
 columnSlider:SetValue(2); logic()
@@ -1308,8 +1308,9 @@ assert(PANEL.dock.scroll.contentHeight == fitted - 26 - 8, "content height follo
 PANEL.dockResize.dragState = nil; ticks(27)
 assert(PANEL == beforeMulti, "no rebuild once it settles")
 c = cells()
-assert(c[1].width == 240 and c[1].x == 4 and c[3].x == 4 and c[3].y == 26 + 2 * 32, "first column: timers 1 to 3")
-assert(c[4].x == 4 + 244 and c[4].y == 26 and c[5].y == 26 + 32, "second column: 4 and 5: " .. c[4].x)
+assert(c[1].width == 240 and c[1].x == 4 and c[2].x == 4 + 244 and c[2].y == 26, "first line: timers 1 and 2")
+assert(c[3].x == 4 and c[3].y == 26 + 32 and c[4].x == 4 + 244 and c[5].x == 4 and c[5].y == 26 + 2 * 32,
+  "then 3-4, then 5: " .. c[4].x)
 assert(PANEL.height == fitted, "height fits three lines: " .. PANEL.height)
 assert(rowsShown() == 5 and btn("PAUSE"), "column rows keep their buttons")
 -- dragged narrower again: one column, five lines, and the height grows with it
@@ -1450,16 +1451,24 @@ local function multiCells(n, width, columns, compact)
 end
 local wide = multiCells(3, 1024) -- 4 columns
 assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[3].x == 4 + 2 * (wide[1].width + 4), "3 timers: 3 wide columns: " .. wide[1].width)
-wide = multiCells(5, 1024) -- all 4 columns, filled downwards: 1-2, 3, 4, 5
-assert(wide[1].width == (1008 - 3 * 4) // 4 and wide[2].x == 4 and wide[2].y == 26 + 32 and wide[3].y == 26
-  and wide[5].x == 4 + 3 * (wide[1].width + 4) and wide[5].y == 26,
-  "5 timers: 4 columns, the first one longer: " .. wide[1].width .. " " .. wide[5].x)
-wide = multiCells(4, 1024, 3) -- 3 columns asked for: 1-2, 3, 4 (not 1-2, 3-4)
-assert(wide[1].width == (1008 - 2 * 4) // 3 and wide[2].x == 4 and wide[3].x == 4 + wide[1].width + 4 and wide[3].y == 26
-  and wide[4].x == 4 + 2 * (wide[1].width + 4) and wide[4].y == 26, "4 timers in 3 columns: all three used: " .. wide[4].x)
-wide = multiCells(7, 1024, 3) -- 1-3, 4-5, 6-7
-assert(wide[3].x == 4 and wide[3].y == 26 + 2 * 32 and wide[4].y == 26 and wide[6].x == 4 + 2 * (wide[1].width + 4)
-  and wide[7].y == 26 + 32, "7 timers in 3 columns: 3, 2, 2")
+do
+wide = multiCells(5, 1024) -- all 4 columns, filled along each line: 1-4, then 5
+local W = (1008 - 3 * 4) // 4
+assert(wide[1].width == W and wide[2].x == 4 + W + 4 and wide[2].y == 26 and wide[4].x == 4 + 3 * (W + 4)
+  and wide[4].y == 26 and wide[5].x == 4 and wide[5].y == 26 + 32,
+  "5 timers: 4 columns, the fifth starts the next line: " .. wide[1].width .. " " .. wide[5].x)
+wide = multiCells(4, 1024, 3) -- 3 columns asked for: 1-3, then 4
+W = (1008 - 2 * 4) // 3
+assert(wide[1].width == W and wide[3].x == 4 + 2 * (W + 4) and wide[3].y == 26
+  and wide[4].x == 4 and wide[4].y == 26 + 32, "4 timers in 3 columns: 1-3, then 4: " .. wide[4].x)
+wide = multiCells(7, 1024, 3) -- 1-3, 4-6, 7
+assert(wide[3].x == 4 + 2 * (W + 4) and wide[3].y == 26 and wide[4].x == 4 and wide[4].y == 26 + 32
+  and wide[6].x == 4 + 2 * (W + 4) and wide[6].y == 26 + 32 and wide[7].x == 4 and wide[7].y == 26 + 2 * 32,
+  "7 timers in 3 columns: 3, 3, 1")
+-- once the columns are full, adding a timer never moves the ones already there
+do local six, seven = multiCells(6, 1024, 3), multiCells(7, 1024, 3)
+for i = 1, 6 do assert(six[i].x == seven[i].x and six[i].y == seven[i].y, "timer " .. i .. " stays put") end end
+end
 -- no max width of our own beyond the screen: 1400 is kept, 2000 cut to the 1600 layer
 wide = multiCells(8, 1400)
 assert(wide[1].width == (1384 - 3 * 4) // 4 and wide[8].y == 26 + 32, "1400 wide: four columns, no more: " .. wide[1].width)
@@ -1470,12 +1479,12 @@ assert(db["persistent-timers-overlay"].width == 2000, "but the saved width is ke
 wide = multiCells(3, 1024, 1)
 assert(wide[1].width == 1008 and wide[3].x == 4, "one column: " .. wide[1].width)
 wide = multiCells(3, 1024, 2)
-assert(wide[1].width == (1008 - 4) // 2 and wide[3].x == 4 + wide[1].width + 4, "two columns: " .. wide[1].width)
+assert(wide[1].width == (1008 - 4) // 2 and wide[2].x == 4 + wide[1].width + 4 and wide[3].x == 4 and wide[3].y == 26 + 32, "two columns: " .. wide[1].width)
 -- ...but none under 200: fewer while the overlay is too narrow
 wide = multiCells(3, 330, 4)
 assert(wide[1].width == 314 and wide[3].x == 4, "two of 155 would be too narrow: one column: " .. wide[1].width)
 wide = multiCells(3, 340, 4)
-assert(wide[1].width == 160 and wide[3].x == 4 + 164, "two of 160 fit: " .. wide[1].width)
+assert(wide[1].width == 160 and wide[2].x == 4 + 164 and wide[3].x == 4, "two of 160 fit: " .. wide[1].width)
 -- compact rows go down to 110: three columns at 400
 wide = multiCells(3, 400, 4, true)
 assert(wide[1].width == (384 - 8) // 3 and wide[3].x == 4 + 2 * (wide[1].width + 4), "compact: three of 125: " .. wide[1].width)
@@ -1505,10 +1514,10 @@ assert(fw == 5 * 44 - 4 + 16 and fc[5].y == fc[1].y and fx == 1000, "compact: pi
 fw, _, fc = autoFit(40, "cardsCompact")
 assert(fw == 20 * 44 - 4 + 16 and fc[20].y == fc[1].y and fc[21].y > fc[1].y and fc[21].x == 4, "compact: two even lines: " .. fw)
 -- a list of four columns: short names (168 with the countdown and buttons), and
--- five timers fill all four downwards (1-2, 3, 4, 5)
+-- five timers: 1-4 along the first line, then 5
 fw, _, fc = autoFit(5, "list", 4)
-assert(fw == 4 * 172 - 4 + 16 and fc[1].width == 168 and fc[2].y > fc[1].y and fc[3].y == fc[1].y
-  and fc[5].x == 4 + 3 * 172, "list: four columns of 168: " .. fw)
+assert(fw == 4 * 172 - 4 + 16 and fc[1].width == 168 and fc[2].y == fc[1].y and fc[4].x == 4 + 3 * 172
+  and fc[5].x == 4 and fc[5].y > fc[1].y, "list: four columns of 168: " .. fw)
 fw, fx, fc = autoFit(15, "cards")
 assert(fw == 8 * 114 - 4 + 16 and fc[8].y == fc[1].y and fc[9].y > fc[1].y, "15 cards: 8 and 7: " .. fw)
 assert(fx == 1600 - fw, "moved left to stay on screen: " .. fx)

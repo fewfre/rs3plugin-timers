@@ -16,7 +16,7 @@
 --              [fill....] Name ...        12:34              (||) (:)
 --            split into overlaySettings.columns side-by-side columns sharing the
 --            width evenly (fewer while the overlay is too narrow for them); filled
---            down the first column, then the next.
+--            along each line, then the next.
 --            Compact: shorter rows without the buttons, the countdown on the right:
 --              [fill....] Name ...                     12:34
 --   cards    side by side, each as wide as its name needs (110 to 220 px),
@@ -108,7 +108,7 @@ local WARN_TIP = "The game only updates its clock while the clock is shown. If i
 	.. " hidden at your next login, running timers wait until you show it (Settings >"
 	.. " Interfaces > Game Clock) to count the time you were away."
 -- Cells per layout and size (layoutOf): stretched to fill (a list's columns, at
--- least `minW`), or `fitsNames`. `down`: fill each column before the next.
+-- least `minW`), or `fitsNames`. Cells fill each line left to right, then the next.
 -- `columns`: split into the plugin window's number of columns, as many as fit at
 -- `minW` each. `buttons`: pause and menu buttons (else the cell takes the click
 -- and has a tooltip). `time`: the countdown beside the name, centred ("centre") or
@@ -124,9 +124,9 @@ local LIST_MIN_W = 160
 local LIST_COMPACT_MIN_W = 110
 local PILL_PAD = 4 -- a compact card's name, in from each side
 local LAYOUTS = {
-	list = { base = "list", minW = LIST_MIN_W, h = ROW_H, down = true, columns = true, buttons = true,
+	list = { base = "list", minW = LIST_MIN_W, h = ROW_H, columns = true, buttons = true,
 		time = "centre", textY = 4 },
-	listCompact = { base = "list", compact = true, minW = LIST_COMPACT_MIN_W, h = 22, down = true, columns = true,
+	listCompact = { base = "list", compact = true, minW = LIST_COMPACT_MIN_W, h = 22, columns = true,
 		time = "right", textY = 1 },
 	-- The name 6 in, then the buttons on the right (BTN and 4 either side); at least
 	-- wide enough for any countdown on the line below.
@@ -431,24 +431,10 @@ end
 -- (3 timers never get 4); stretched (cellWidth), they fill the width.
 local function perLineFor(name, inner, count, columns)
 	local per = perLine(name, inner, columns)
-	if LAYOUTS[name].down and count > 0 then
+	if LAYOUTS[name].columns and count > 0 then
 		per = math.min(per, count)
 	end
 	return per
-end
-
--- Where the `i`th of `count` timers goes in a list of `per` columns and `lines`
--- lines, filled down each column. The first columns are full and the rest one
--- shorter, so every column asked for is used (4 timers in 3: 1-2, 3, 4) rather than
--- fewer, fuller ones (1-2, 3-4). Its column and line, from 0.
-local function downPlace(i, count, per, lines)
-	local k = i - 1
-	local full = count - per * (lines - 1) -- columns with all `lines` lines
-	if k < full * lines then
-		return k // lines, k % lines
-	end
-	k = k - full * lines
-	return full + k // (lines - 1), k % (lines - 1)
 end
 
 -- A list cell's width: the line's width shared out.
@@ -824,8 +810,9 @@ function M.create(app)
 			header.empty:SetSize(innerWidth, 20)
 		end
 
-		-- Cells in lines, as many per line as fit; a column list fills each column
-		-- top to bottom before the next; cards are packed at their own widths.
+		-- Cells in lines, as many per line as fit, left to right then the next line
+		-- (once the columns are full, adding a timer never moves the others); cards
+		-- at their own widths.
 		local spec = LAYOUTS[layoutName]
 		local per, lines, pillX, pillLine
 		if spec.fitsNames then
@@ -848,11 +835,8 @@ function M.create(app)
 				if pillX then
 					w, x, line = cardWidth(i, innerWidth, spec.minW), PAD + pillX[i], pillLine[i]
 				else
-					local col
-					col, line = (i - 1) % per, (i - 1) // per
-					if spec.down then
-						col, line = downPlace(i, #app.timers, per, lines)
-					end
+					local col = (i - 1) % per
+					line = (i - 1) // per
 					w, x = cellW, PAD + col * (cellW + CELL_GAP)
 				end
 				local y = listTop + line * (h + CELL_GAP)

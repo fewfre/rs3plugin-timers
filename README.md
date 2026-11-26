@@ -36,9 +36,9 @@ it first.
   window. The overlay is at least 180 px wide, and up to the width of the screen.
 - **Overlay layouts** (plugin window, or the header's layout button): **List**
   (the rows above, in up to 10 side-by-side columns (Max columns, in the plugin window; 10 by default, so more show as the overlay widens),
-  sharing the width evenly and filled down each column (the first ones may be a
-  timer longer: 4 timers in 3 columns are 2, 1 and 1), never more columns than
-  timers; fewer show while the overlay is too narrow for them, as a column
+  sharing the width evenly and filled left to right along each line, then the
+  next (once the columns are full, adding a timer never moves the others),
+  never more columns than timers; fewer show while the overlay is too narrow for them, as a column
   is never under 160 px, or 110 px compact) and **Cards** (side by side, name over countdown, with the
   pause / restart button beside the name and the menu button below it; each as
   wide as its name needs, 110 to 220 px, and never wider than the overlay; they wrap onto new lines, so the overlay's
