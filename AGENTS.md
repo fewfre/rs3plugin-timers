@@ -5,7 +5,11 @@
   `lua spec/timers_spec.lua` and `lua spec/clock_spec.lua`. `lua spec/ui_smoke.lua` runs
   main.lua headless against a mock of the client API and PrettyUI 1.3.x, which models
   the client behaviour found the hard way (callbacks running as PrettyUI, content-container
-  parents, PrettyUI's shared Logic subscriptions); extend it with each UI change.
+  parents, PrettyUI's shared Logic subscriptions); extend it with each UI change. The mock is
+  `spec/smoke/mock.lua` and the checks are one file per area in `spec/smoke/`, run in order by
+  `spec/ui_smoke.lua` (each file is its own chunk, so none nears Lua's 200-local limit): add
+  checks to the area's file, a new area as a file listed in the runner, and anything
+  several areas need to the mock's shared helpers at its end.
 - `lua-language-server` (unsigned) only runs while Windows Smart App Control is off. It ships
   with the VS Code extension (`~\.vscode\extensions\sumneko.lua-*\server\bin\`). Check the
   whole project from the repo root with

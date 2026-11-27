@@ -1,0 +1,163 @@
+-- spec/smoke/timer_kinds.lua — The logout and XP timers.
+-- Run by spec/ui_smoke.lua, in its order, after spec/smoke/mock.lua.
+---@diagnostic disable: need-check-nil, lowercase-global, redundant-parameter
+
+-- "Add logout timer": a timer that starts over on any activity, finishing a minute
+-- before the game's idle logout (its length from LOGOUT_TIMER_MINUTES)
+local r = { sub = "persistent-timers-activity" }
+db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 15 }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.KeyDown[r.sub] == nil, "no logout timer: not listening for activity")
+-- it's behind the arrow after "Add timer"
+r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.AIF_DROP_DOWN_ARROW then return a end end end
+-- the caret: the button's icon, flipped when open
+r.caret = function() return r.arrow().content.isFlippedVertical == true end
+assert(VIEW:find("Add logout timer") == nil and r.arrow() and r.arrow().o.inline and not r.arrow().o.active
+  and r.arrow().o.tooltip == nil, "hidden behind a caret button, not pressed, no tooltip")
+assert(r.caret() == false, "the caret points down")
+r.arrow().fn(); logic()
+assert(VIEW:find("Add logout timer") and r.arrow().o.active and r.caret() == true, "the caret shows it, pressed, pointing up")
+r.arrow().fn(); logic()
+assert(VIEW:find("Add logout timer") == nil, "and hides it again")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+assert(VIEW:find("Add logout timer") == nil, "picked: hidden again")
+-- it opens in the add window, filled in; added only on "Add timer"
+assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER" and WINDOW:find("Add timer"), "the add window opens")
+assert(fieldsOf(WINDOW)[1]:GetText() == "AFK logout" and fieldsOf(WINDOW)[3]:GetText() == "14", "filled in: AFK logout, 14 minutes")
+assert(#db["persistent-timers"] == 1, "nothing added yet")
+WINDOW:find("Cancel").fn(); logic()
+assert(#db["persistent-timers"] == 1 and #PANEL.content.kids > 0, "Cancel: nothing added")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("Starts over whenever") and a.content:find("Yours is currently 15 minutes.", 1, true) then r.note = true end end
+assert(r.note, "the edit window says what it does")
+-- no Repeat for it (activity restarts it already); its alarm can still repeat
+r.repeatBox, r.soundBox = false, false
+for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "repeats" then r.repeatBox = true end
+  if a.IsSelected and a.choices[1].value == "repeatSound" then r.soundBox = true end end
+assert(not r.repeatBox and r.soundBox, "logout timer: no Repeat checkbox, but the repeated alarm")
+-- the player turns its popup on
+for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "notify" then a:click("notify") end end
+WINDOW:find("Add timer").fn(); logic()
+r.t = db["persistent-timers"][2]
+assert(r.t and r.t.restartOn == "activity" and r.t.length == 14 * 60 and r.t.notify == true, "added: a logout timer, 14 minutes, its popup on")
+assert(PROBE_SUBS.KeyDown[r.sub] and PROBE_SUBS.MiniMenuEntrySelected[r.sub], "listening")
+ticks(60 * 50)
+-- a key press, a click (menu action) or the mouse moving: back to the full length
+r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
+PROBE_SUBS.KeyDown[r.sub]({ gameKey = 1 }); logic()
+ticks(25)
+r.time = function() local row = r.row("AFK logout"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
+assert(r.time() == "14:00" or r.time() == "13:59", "a key press: starts over: " .. tostring(r.time()))
+ticks(60 * 50)
+PROBE_SUBS.MiniMenuEntrySelected[r.sub]({ entry = {} }); logic(); ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "a click: starts over: " .. tostring(r.time()))
+ticks(60 * 50)
+MOUSE.x = MOUSE.x + 3; logic(); ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "the mouse moving: starts over: " .. tostring(r.time()))
+-- left alone it finishes, with its popup; activity then starts it over at once
+ticks(14 * 60 * 50 + 50)
+assert(r.row("AFK logout") and POPUP and objs[POPUP] and popupShows("AFK logout"), "finished: popup")
+MOUSE.x = MOUSE.x + 3; logic()
+assert(r.time() == "14:00" or r.time() == "13:59", "finished, then activity: starts over at once: " .. tostring(r.time()))
+assert(not (POPUP and objs[POPUP]), "and its popup closes")
+-- sharing the popup with another line: only its own line goes (matched by timer),
+-- and the popup then closes on time even if the pointer was over it
+ticks(14 * 60 * 50 + 50)
+VIEW:find("Show test popup").fn(); logic()
+assert(popupShows("AFK logout") and popupShows("Test: drag the title bar to move it"), "two lines")
+POPUP.root.hooks[ui.Hook.ONMOUSEOVER]()
+MOUSE.x = MOUSE.x + 3; logic()
+assert(POPUP and objs[POPUP] and not popupShows("AFK logout") and popupShows("Test: drag the title bar to move it"),
+  "activity: its line goes, the other stays")
+ticks(6 * 50)
+assert(not (POPUP and objs[POPUP]), "closes on time after the rebuild (not held as hovered)")
+-- saved and loaded again: it starts over (logging in resets the game's idle timer)
+ticks(5 * 60 * 50)
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(r.time() == "14:00" or r.time() == "13:59", "after a reload: the full length, not waiting: " .. tostring(r.time()))
+-- the clock then says minutes went by untracked (other timers catch up on that):
+-- the logout timer, counting from login, doesn't
+-- (the first reading past the save makes the time known; the next is the catch-up)
+setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 40); ticks(25)
+setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 3); ticks(25)
+assert(r.time() == "13:59" or r.time() == "13:58", "a catch-up skips the logout timer: " .. tostring(r.time()))
+-- the game's length unreadable: the shortest, 5 minutes (a 4-minute timer)
+var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 0 }
+assert(VIEW:find("Add logout timer") == nil, "a fresh plugin window: hidden")
+r.arrow().fn(); logic()
+VIEW:find("Add logout timer").fn(); logic()
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("couldn't be read", 1, true) then r.note = true end end
+assert(r.note, "unknown length: the note says so")
+WINDOW:find("Add timer").fn(); logic()
+assert(db["persistent-timers"][3].length == 4 * 60, "unknown length: 4 minutes")
+PluginShutdown()
+assert(next(PROBE_SUBS.KeyDown) == nil and next(PROBE_SUBS.MiniMenuEntrySelected) == nil, "shutdown: not listening")
+var.VarPlayer.LOGOUT_TIMER_MINUTES = nil
+print("OK: logout timer")
+
+-- "Add XP timer": a timer that starts over on every XP gain
+local r = { sub = "persistent-timers-xp" }
+-- with a logout timer too, so activity is being watched and can be shown to leave it alone
+db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 },
+  { name = "AFK logout", length = 840, remaining = 840, restartOn = "activity" } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.SkillTransmit[r.sub] == nil, "no XP timer: not listening for XP")
+r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.AIF_DROP_DOWN_ARROW then return a end end end
+assert(VIEW:find("Add XP timer") == nil, "hidden behind the caret button")
+r.arrow().fn(); logic()
+VIEW:find("Add XP timer").fn(); logic()
+assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
+assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
+assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "02", "filled in: No XP, 2 minutes")
+r.note = false
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in any skill", 1, true) then r.note = true end end
+assert(r.note, "the edit window says what it does")
+WINDOW:find("Add timer").fn(); logic()
+r.t = db["persistent-timers"][3]
+assert(r.t and r.t.restartOn == "xp" and r.t.length == 120, "added: an XP timer, 2 minutes")
+assert(PROBE_SUBS.SkillTransmit[r.sub] and PROBE_SUBS.KeyDown["persistent-timers-activity"],
+  "listening for XP, and for activity (the logout timer)")
+r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
+r.time = function() local row = r.row("No XP"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
+ticks(60 * 50)
+-- activity alone, or a skill change without an XP gain (a boost), doesn't restart it
+MOUSE.x = MOUSE.x + 3; logic()
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 500, oldGameplayLevel = 10, newGameplayLevel = 12 }); logic()
+ticks(25)
+assert(r.time() == "01:00" or r.time() == "00:59", "no XP gained: keeps counting: " .. tostring(r.time()))
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 525, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+ticks(25)
+assert(r.time() == "02:00" or r.time() == "01:59", "XP gained: starts over: " .. tostring(r.time()))
+-- left alone it finishes; XP then starts it over at once
+ticks(2 * 60 * 50 + 50)
+r.texts = function() local out = {}; for _, c in ipairs(r.row("No XP").kids) do if type(c.content) == "string" then out[#out + 1] = c.content end end; return table.concat(out, "|") end
+assert(r.texts():find("DONE", 1, true), "finished: " .. r.texts())
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 525, newXP = 550, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+assert(r.time() == "02:00" or r.time() == "01:59", "finished, then XP: starts over at once: " .. tostring(r.time()))
+-- saved and loaded again: still an XP timer, starting over
+ticks(60 * 50)
+PluginShutdown()
+assert(next(PROBE_SUBS.SkillTransmit) == nil, "shutdown: not listening")
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+assert(PROBE_SUBS.SkillTransmit[r.sub], "after a reload: listening again")
+assert(r.time() == "02:00" or r.time() == "01:59", "after a reload: the full length: " .. tostring(r.time()))
+PluginShutdown()
+print("OK: XP timer")

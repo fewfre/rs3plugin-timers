@@ -174,7 +174,8 @@ persistent-timers/
     textfit.lua        # cut labels to a pixel width with "..."
     info_icon.lua      # the game's info icon after a control, carrying its tooltip
   spec/*_spec.lua     # offline tests of src/timers.lua and src/clock.lua
-  spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI
+  spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI:
+  spec/smoke/          #   the mock (mock.lua) and the checks, one file per area
   types/               # editor-only type stubs (vendored, MIT) + local.d.lua additions
   tools/sound_names.py # lists the game's sound names and numbers from the local cache
 ```
