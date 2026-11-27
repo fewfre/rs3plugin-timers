@@ -16,6 +16,7 @@ local M = {}
 
 local FANCY_BUTTON_ROW = 27 -- a PrettyUI FancyButton's height
 local MORE_BUTTON = 24 -- the square button after "Add timer" (a SimpleButton's height)
+local STOP_SIZE = 20 -- the title line's speaker, as the overlay's buttons
 -- The game's small drop-down caret, 10 x 8 (seen in the client's cache).
 local CARET_SPRITE = id.Sprite.AIF_DROP_DOWN_ARROW
 
@@ -33,10 +34,10 @@ local function flipCaret(button, up)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings
+--   timers, Timers, overlaySettings, isAnySoundRepeating()
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
 --            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
---            addLogoutTimer(), addXpTimer(), ...
+--            addLogoutTimer(), addXpTimer(), stopAllSounds(), ...
 --   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
@@ -66,6 +67,7 @@ function M.create(app)
 	local viewParent ---@type ui.Component? the layer it was mounted on, to mount it again
 	local remount -- forward: the caret button after "Add timer" rebuilds the window
 	local moreOpen = false -- the caret button after "Add timer" has the other timer kinds showing
+	local stopBtn ---@type PrettyUI.SpriteButton? the title line's speaker, shown while a sound repeats
 
 	local function opacityLabel()
 		return "Background opacity: " .. tostring(app.overlaySettings.opacity) .. "%"
@@ -168,7 +170,7 @@ function M.create(app)
 		view, summary, overlayToggle, layoutRadio, compactToggle, alarmToggle = nil, nil, nil, nil, nil, nil
 		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
-		fitButton, fitDisabled, viewInterfaceID = nil, nil, nil
+		fitButton, fitDisabled, viewInterfaceID, stopBtn = nil, nil, nil, nil
 	end
 
 	-- True while the client still has the plugin window's interface loaded. Closing
@@ -214,7 +216,26 @@ function M.create(app)
 			scrollable = true,
 		})
 		view = v
-		v:AddTitle("Persistent Timers")
+		local title = v:AddTitle("Persistent Timers")
+		-- While a timer's sound repeats ("Repeat sound until dismissed"): the game's
+		-- speaker just after the title, a way to stop it with the overlay hidden and no
+		-- popup. Placed by hand (absolute: outside the flow), so refresh() can show and
+		-- hide it without moving anything; the view still destroys it.
+		-- Seen in the client, in place and working (Nov 2026).
+		local titleW = 0
+		pcall(function()
+			titleW = config.Font.CINZEL_13PT_BOLD:GetStringWidth("Persistent Timers", false) -- PrettyUI's title font
+		end)
+		stopBtn = v:AddSpriteButton("AUDIO", app.defer(function()
+			actions.stopAllSounds()
+		end), {
+			absolute = true,
+			x = math.floor((title.x or 0) + (titleW > 0 and titleW or 17 * 10) + 8),
+			y = math.floor((title.y or 0) + (28 - STOP_SIZE) / 2), -- a title's row is 28 tall
+			size = STOP_SIZE,
+			tooltip = { text = "Stop sound", placement = "above" },
+		})
+		stopBtn.root.hidden = not app.isAnySoundRepeating()
 		summary = v:AddText(summaryText())
 		-- Callbacks run as PrettyUI, so they go through app.defer (main.lua).
 		v:AddFancyButton("Add timer", app.defer(function()
@@ -463,6 +484,13 @@ function M.create(app)
 			-- fresh one.
 			forget()
 			return
+		end
+		local hideStop = not app.isAnySoundRepeating()
+		if stopBtn and stopBtn.root.hidden ~= hideStop then
+			stopBtn.root.hidden = hideStop
+			if hideStop and stopBtn.tooltip then
+				stopBtn.tooltip:Hide() -- gone from under the pointer: its tooltip too
+			end
 		end
 		if summary then
 			summary.content = summaryText()

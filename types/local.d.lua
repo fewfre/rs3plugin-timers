@@ -35,6 +35,7 @@ function audio.SoundPlaybackParams.new() end
 
 ---@class PrettyUI.SpriteButton
 ---@field root ui.Sprite The button's native sprite (source); SetPos moves it.
+---@field tooltip? PrettyUI.Tooltip Internal: its tooltip (Tooltip.bind); Hide() takes it down, as a mouse-leave would.
 
 ---@class PrettyUI.TextField
 ---@field root? ui.InputField Its native input field (source); `root.text` styles the text.

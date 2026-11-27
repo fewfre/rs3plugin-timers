@@ -173,6 +173,15 @@ eq(#n, 2, "normalise: drops non-table entries")
 eq(n[1].remaining, 60, "normalise: remaining clamped to length")
 ok_(n[2].length == 120 and n[2].remaining == 120 and n[2].name == "" and n[2].sound == "", "normalise: defaults")
 eq(#T.normalise(nil), 0, "normalise: nil -> empty")
+do
+	local bad = T.normalise({ { length = "1e999", remaining = 0 / 0 }, { length = 60, remaining = "-1e999" },
+		{ length = 60, endsAt = "nan" } })
+	ok_(bad[1].length == 0 and bad[1].remaining == 0, "normalise: an infinite length or NaN remaining -> 0")
+	ok_(bad[2].remaining == 60, "normalise: -infinity remaining -> the length, as any bad value")
+	ok_(bad[3].endsAt == nil and bad[3].remaining == 60, "normalise: a NaN end time is dropped")
+	ok_(T.finite("1e999") == nil and T.finite(0 / 0) == nil and T.finite("12.5") == 12.5,
+		"finite: what store.lua checks the save time with")
+end
 
 -- end times: a running timer is saved by when it ends (a string: exact)
 local NOW = 1764000000.25
@@ -204,6 +213,10 @@ local later = T.normalise({
 	{ name = "d", length = 60, endsAt = tostring(NOW + 500) },
 })
 local finished = T.settle(later, NOW + 60)
+do
+	local zero = T.normalise({ { name = "z", length = 0, endsAt = tostring(NOW + 100) } })
+	ok_(#T.settle(zero, NOW) == 1 and zero[1].remaining == 0, "settle: a zero-length one finishes at once")
+end
 eq(#finished, 1, "settle: one ran out while away")
 eq(finished[1], later[2], "settle: the one whose end has passed")
 ok_(later[1].remaining == 40 and not T.isWaiting(later[1]), "settle: end less now, and no longer waiting")
@@ -275,6 +288,53 @@ local dim, bright = Pulse.ends(0x2F5F7FCC)
 ok_(dim == 0x2F5F7FCC and bright > dim and bright & 0xFF == 0xCC, "pulse: a dark colour is its dim end")
 dim, bright = Pulse.ends(0xFFFF00CC)
 ok_(bright == 0xFFFF00CC and dim == 0xA6A600CC, "pulse: a bright colour is its bright end, dimmed 35%")
+
+-- repeating timers: straight into the next round, keeping the rhythm
+do
+  local r = T.new("r", 60)
+  ok_(r.repeats == false and r.repeatSound == false, "new: no repeat, no repeated alarm")
+  r.repeats = true
+  T.tick(r, 59.5)
+  eq(T.tick(r, 1), true, "repeat: the tick it runs out is a finish")
+  eq(r.remaining, 59.5, "repeat: already half a second into the next round")
+  eq(T.tick(r, 150), true, "repeat: a catch-up past several rounds finishes once")
+  eq(r.remaining, 59.5 - 30, "repeat: in the round it would be in by now")
+  local w = T.normalise({ { name = "w", length = 60, repeats = true, endsAt = tostring(NOW - 25) } })[1]
+  local done = T.settle({ w }, NOW)
+  ok_(#done == 1 and w.remaining == 35 and not T.isWaiting(w), "repeat: ended while away: finishes, 25 s into the next round")
+  local e = T.new("e", 600)
+  e.repeats = true
+  T.tick(e, 120)
+  T.pause(e)
+  eq(T.applyEdit(e, { name = "e", length = 50, repeats = true }), true, "repeat: shortened below elapsed finishes")
+  ok_(e.remaining == 30 and not e.paused, "repeat: 70 s past the new 50: 20 s into its round, unpaused")
+  local f = T.new("f", 60)
+  T.tick(f, 61)
+  eq(T.applyEdit(f, { name = "f", length = 90, repeats = true }), false, "repeat turned on for a finished timer: no finish")
+  ok_(f.remaining == 90 and f.length == 90, "repeat turned on for a finished timer: it starts its first round")
+  local g = T.new("g", 60)
+  T.tick(g, 61)
+  T.applyEdit(g, { name = "g", length = 60 })
+  eq(g.remaining, 0, "repeat left off: a finished timer stays finished")
+  local lo = T.new("lo", 60)
+  lo.restartOn = "activity"
+  T.applyEdit(lo, { name = "lo", length = 60, repeats = true, repeatSound = true })
+  ok_(lo.repeats == false and lo.repeatSound == true, "a logout timer never repeats; its alarm can")
+  local n = T.normalise(T.toStored({ (function() local x = T.new("s", 60); x.repeats, x.repeatSound = true, true; return x end)() }))
+  ok_(n[1].repeats and n[1].repeatSound, "repeat and repeated alarm: stored and loaded")
+  local n2 = T.normalise({ { length = 60, repeats = true, restartOn = "xp" }, { length = 60, repeats = "yes" } })
+  ok_(not n2[1].repeats and not n2[2].repeats and not n2[2].repeatSound, "normalise: no repeat with restartOn; bad values off")
+end
+
+-- end times, for the compact tooltip: UTC, the day added when it isn't today
+do
+  local now = 1795617160 -- Wed 25 Nov 2026, 14:32:40 UTC
+  eq(T.endTimeLabel(now, now), "ends 14:32 UTC", "end time: today, minute rounded down")
+  eq(T.endTimeLabel(now + 86400 * 2 + 3600, now), "ends Fri 27 Nov, 15:32 UTC", "end time: another day")
+  eq(T.endTimeLabel(now + 86400 * 40, now), "ends Mon 4 Jan, 14:32 UTC", "end time: into the next year")
+  eq(T.endTimeLabel(1795651199, now), "ends 23:59 UTC", "end time: the day's last minute is today")
+  eq(T.endTimeLabel(1795651200, now), "ends Thu 26 Nov, 00:00 UTC", "end time: midnight is tomorrow")
+end
 
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

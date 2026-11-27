@@ -32,6 +32,8 @@ local FIELD_H = 30 -- PrettyUI 1.3.x TextField's default height
 local LABEL_GAP = 6 -- after "Time", on top of the flow's 8 px gap
 local HOOK_ID = "persistenttimers-editor"
 local SWATCH = 24 -- colour picker button (PrettyUI's default size)
+local SPEAKER = 16 -- the speaker before "Alarm sound" (as on compact overlay cells)
+local SPEAKER_SPRITE = id.Sprite.RS3_AUDIO_OPTION_ICONS_5
 
 -- "RRGGBB" as an opaque 0xRRGGBBAA for a colour picker, and back.
 local function pickerValue(hex)
@@ -194,11 +196,31 @@ function M.create(app)
 		-- carrying what it does (not on the checkbox: hovering to toggle it would show
 		-- the tooltip in the way). The window owns the icons and their tooltips.
 		-- src/popup.lua: movable, position saved.
+		-- Not for a logout or XP timer: what it watches restarts it. A repeating
+		-- timer never stays finished, so ticked, it greys out Pulse and the buff bar
+		-- (their ticks kept, for if it's unticked). Made below.
+		local pulse, buffBox, buffRadio ---@type PrettyUI.CheckboxButton?, PrettyUI.CheckboxButton?, PrettyUI.RadioButton?
+		local repeatBox ---@type PrettyUI.CheckboxButton|false
+		local function greyForRepeat()
+			-- Runs as PrettyUI too (repeatBox's onChange): upvalues and methods only.
+			local on = repeatBox and repeatBox:IsSelected("repeats") or false
+			for _, control in ipairs({ pulse, buffBox, buffRadio }) do
+				if control then
+					control:SetDisabled(on) -- both are SelectionButtons (1.3.x source)
+				end
+			end
+		end
+		repeatBox = not (timer and timer.restartOn) and InfoIcon.checkbox(w,
+			{ text = "Repeat", value = "repeats", selected = timer ~= nil and timer.repeats },
+			"Starts again as soon as it finishes (after its alarm and popup), so it never shows as"
+				.. " finished. It keeps its rhythm: rounds that end while you're logged out count, and"
+				.. " it carries on in the one it would be in by now.",
+			false, { onChange = greyForRepeat })
 		local notify = InfoIcon.checkbox(w,
 			{ text = "Popup when finished", value = "notify", selected = timer ~= nil and timer.notify },
 			"Shows a popup with the timer's name when it finishes. Drag the popup by its title"
 				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
-		local pulse = InfoIcon.checkbox(w,
+		pulse = InfoIcon.checkbox(w,
 			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
 			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it;"
 				.. " a bright finished colour dims a little instead. Every pulsing timer keeps in step.")
@@ -206,8 +228,6 @@ function M.create(app)
 		-- icon, and only shown while it's ticked (on its own row it would leave a gap:
 		-- PrettyUI's flow can't take a row out).
 		local buffKind = timer and timer.buffBar
-		local buffRadio ---@type PrettyUI.RadioButton?
-		local buffBox ---@type PrettyUI.CheckboxButton?
 		buffBox = InfoIcon.checkbox(w,
 			{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
 			"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
@@ -233,8 +253,20 @@ function M.create(app)
 		if buffRadio.root then
 			buffRadio.root.hidden = buffKind == nil
 		end
+		greyForRepeat()
 
-		w:AddText({ text = "Alarm sound", marginTop = 8 })
+		-- The game's speaker (as on the overlay's stop buttons) before the label, for
+		-- looks: the label starts the row past it, and the icon goes inline at the
+		-- row's left edge (the flow's padding, read from the line above), centred on
+		-- the label's 24 px.
+		-- Seen in the client (Nov 2026).
+		local pad = errorText.x or 14
+		w:AddText({ text = "Alarm sound", marginTop = 8, x = pad + SPEAKER + 6 })
+		local speaker = w:AddSprite(SPEAKER_SPRITE, { inline = true, x = pad, size = SPEAKER,
+			offsetY = (InfoIcon.TEXT_ROW - SPEAKER) // 2 })
+		if speaker and speaker.root then
+			speaker.root.spriteID = SPEAKER_SPRITE -- drawn by spriteID (src/info_icon.lua)
+		end
 		local currentKey = timer and timer.sound or Timers.DEFAULT_SOUND
 		local soundCombo = w:AddComboBox({
 			entries = sound.comboEntries(currentKey),
@@ -256,6 +288,13 @@ function M.create(app)
 				colour = WARN_COLOUR,
 			})
 		end
+		local repeatSoundBox = InfoIcon.checkbox(w,
+			{ text = "Repeat sound until dismissed", value = "repeatSound",
+				selected = timer ~= nil and timer.repeatSound },
+			"Once it finishes, the alarm plays again every " .. Timers.SOUND_EVERY .. " seconds until you"
+				.. " restart, pause, edit or delete the timer, click its speaker button (or, compact, the"
+				.. " timer), close its popup, or click the speaker by the plugin window's title. A logout or XP timer also stops it by starting over. It stops at logout.",
+			true)
 		-- Bar colours, while running and once finished; Default puts both back to the
 		-- defaults (the plugin window's, else the built-in ones). Each
 		-- picker opens its own window on the plugin layer; destroying the editor's
@@ -420,6 +459,8 @@ function M.create(app)
 				length = length,
 				notify = notify:IsSelected("notify"),
 				pulse = pulse:IsSelected("pulse"),
+				repeats = repeatBox and repeatBox:IsSelected("repeats") or false,
+				repeatSound = repeatSoundBox:IsSelected("repeatSound"),
 				buffBar = buffBox and buffBox:IsSelected("buff") and buffRadio and buffRadio:GetSelectedValue() or nil,
 				-- The defaults are stored as none, so they follow any change to them.
 				fillColour = ownColour(fillPicker, colours.fill, Timers.fillOf(nil, app.overlaySettings)),

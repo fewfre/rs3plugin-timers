@@ -36,15 +36,21 @@ function Timers.new(name, length)
 		length = math.max(0, length or 0),
 		remaining = math.max(0, length or 0),
 		paused = false,
+		-- Starts its next round as soon as it finishes (after the alarm), keeping its
+		-- rhythm (Timers.tick, settle). Never with `restartOn`, which restarts it already.
+		repeats = false,
 		notify = false,
 		pulse = false,
+		buffBar = nil,
 		sound = Timers.DEFAULT_SOUND, -- silent by default; single source of truth
+		-- Its alarm plays again every few seconds once it finishes, until dismissed
+		-- (main.lua's alarm loop).
+		repeatSound = false,
 		-- Optional, nil for the defaults: bar colours ("RRGGBB", Timers.cleanColour)
 		-- while running and once finished, and the game bar to show it in once
 		-- finished (Timers.BUFF_BARS).
 		fillColour = nil,
 		doneColour = nil,
-		buffBar = nil,
 		-- What restarts it (Timers.RESTART_ON), nil for nothing: "activity" for the
 		-- plugin window's "Add logout timer" (it finishes before the game's idle
 		-- logout), "xp" for its "Add XP timer". Set only on such a preset; the add
@@ -52,6 +58,9 @@ function Timers.new(name, length)
 		restartOn = nil,
 	}
 end
+
+-- How often "Repeat sound until dismissed" plays the alarm again, in seconds.
+Timers.SOUND_EVERY = 5
 
 -- The overlay's bar colours for a timer without its own (src/overlay.lua).
 Timers.DEFAULT_FILL = "2F5F7F"
@@ -126,9 +135,20 @@ function Timers.anyRunning(list)
 	return false
 end
 
+-- A timer whose time ran out `over` seconds ago: a repeating one is that far into
+-- its next round (so it keeps its rhythm, a logout included; rounds missed meanwhile
+-- finish as one), any other stays finished at 0.
+local function runOut(t, over)
+	if t.repeats and t.length > 0 then
+		t.remaining = t.length - (over % t.length)
+	else
+		t.remaining = 0
+	end
+end
+
 -- Decrement a running timer by `dt` seconds. Returns true on the single tick
 -- where it crosses zero (its "just finished" event), so callers fire the
--- finish handler exactly once.
+-- finish handler exactly once; a repeating one is then already in its next round.
 function Timers.tick(t, dt)
 	if Timers.isPaused(t) or Timers.isWaiting(t) or t.remaining <= 0 then
 		return false
@@ -136,7 +156,7 @@ function Timers.tick(t, dt)
 	local was = t.remaining
 	t.remaining = was - dt
 	if was > 0 and t.remaining <= 0 then
-		t.remaining = 0
+		runOut(t, -t.remaining)
 		return true
 	end
 	return false
@@ -188,16 +208,20 @@ function Timers.anyRestartOn(list, trigger)
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
--- fillColour?, doneColour?, buffBar?, sound? }
+-- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound? }
 -- (sound nil keeps the current one). Like Alt1, which kept the start time:
 -- elapsed time is kept when the length changes. A timer whose new length is
 -- already used up finishes there and then (paused or not): returns true, so the
--- caller fires its finish (alarm, popup). A finished timer stays finished until
--- restarted, and pause state is otherwise kept.
+-- caller fires its finish (alarm, popup); a repeating one goes on into its next
+-- round. A finished timer stays finished until restarted, unless the edit turns
+-- Repeat on: then it starts its first round. Pause state is otherwise kept.
 function Timers.applyEdit(t, fields)
+	local wasRepeating = t.repeats == true
 	t.name = fields.name or ""
 	t.notify = fields.notify == true
 	t.pulse = fields.pulse == true
+	t.repeats = fields.repeats == true and not t.restartOn
+	t.repeatSound = fields.repeatSound == true
 	t.fillColour = Timers.cleanColour(fields.fillColour)
 	t.doneColour = Timers.cleanColour(fields.doneColour)
 	t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
@@ -214,31 +238,41 @@ function Timers.applyEdit(t, fields)
 			return false
 		end
 		if t.remaining <= 0 then
-			t.length = fields.length -- finished: stays so, whatever the length
-			return false
+			t.length = fields.length -- finished: stays so (unless Repeat was just turned on: below)
+		else
+			local over = (t.length - t.remaining) - fields.length -- elapsed past the new length
+			t.length = fields.length
+			if over >= 0 then
+				t.paused = false
+				runOut(t, over)
+				return true
+			end
+			t.remaining = -over -- what's left of the new length
 		end
-		local elapsed = t.length - t.remaining
-		t.length = fields.length
-		t.remaining = math.max(0, fields.length - elapsed)
-		if t.remaining <= 0 then
-			t.paused = false
-			return true
-		end
+	end
+	-- Repeat just turned on for a finished timer: a repeating timer never sits
+	-- finished, so it starts (its alarm already played, so this is no finish).
+	if t.repeats and not wasRepeating and t.remaining <= 0 and not Timers.isWaiting(t) then
+		Timers.restart(t)
 	end
 	return false
 end
 
 -- The time is known (`now`, wall seconds): every waiting timer gets what's left of
 -- it (its end less now, at most its length) and stops waiting. Returns those that
--- ran out while away, to fire their finishes.
+-- ran out while away, to fire their finishes (a repeating one is then in the
+-- round it would be in by now).
 function Timers.settle(list, now)
 	local finished = {}
 	for _, t in ipairs(list) do
 		if Timers.isWaiting(t) then
-			t.remaining = math.max(0, math.min(t.length, t.endsAt - now))
+			local left = t.endsAt - now
 			t.endsAt = nil
-			if t.remaining <= 0 then
+			if left <= 0 or t.length <= 0 then -- a zero-length one is over at once
+				runOut(t, math.max(0, -left))
 				finished[#finished + 1] = t
+			else
+				t.remaining = math.min(t.length, left)
 			end
 		end
 	end
@@ -292,6 +326,34 @@ function Timers.countdownLabel(totalSeconds)
 	else
 		return s .. "s"
 	end
+end
+
+local WEEKDAYS = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- The day and month (1-12) of a day count since 1 Jan 1970 (Howard Hinnant's
+-- civil_from_days, for days on or after it).
+local function dayMonth(days)
+	local z = days + 719468
+	local doe = z % 146097
+	local yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+	local doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+	local mp = (5 * doy + 2) // 153
+	return doy - (153 * mp + 2) // 5 + 1, mp < 10 and mp + 3 or mp - 9
+end
+
+-- When a timer ends, for its tooltip: "ends 14:32 UTC" (game time is UTC), or
+-- "ends Thu 27 Nov, 14:32 UTC" on another day. `endsAt` and `now` are Unix
+-- seconds; the minute is rounded down.
+function Timers.endTimeLabel(endsAt, now)
+	local at = math.floor(endsAt)
+	local days, inDay = at // 86400, at % 86400
+	local clock = pad2(inDay // HOUR) .. ":" .. pad2(inDay % HOUR // MIN) .. " UTC"
+	if days == math.floor(now) // 86400 then
+		return "ends " .. clock
+	end
+	local day, month = dayMonth(days)
+	return "ends " .. WEEKDAYS[(days + 4) % 7 + 1] .. " " .. day .. " " .. MONTHS[month] .. ", " .. clock
 end
 
 ----------------------------------------------------------- form input ----
@@ -361,6 +423,16 @@ function Timers.move(list, timer, delta)
 	return false
 end
 
+-- A stored value as a finite number, else nil ("1e999" or "nan" would break the
+-- countdown and its labels). src/store.lua checks the save time with it too.
+function Timers.finite(v)
+	v = tonumber(v)
+	if v and v == v and v ~= math.huge and v ~= -math.huge then
+		return v
+	end
+end
+local finite = Timers.finite
+
 -- Normalise a stored list (hand-edited or corrupt) into valid timers. Non-table
 -- entries are dropped. A running timer saved with an end time (`endsAt`, a string
 -- or a number) waits for the time to be known (Timers.isWaiting); one saved without
@@ -373,14 +445,14 @@ function Timers.normalise(list)
 	end
 	for _, t in ipairs(list) do
 		if type(t) == "table" then
-			local length = math.max(0, tonumber(t.length) or 0)
+			local length = math.max(0, finite(t.length) or 0)
 			local paused = t.paused == true
-			local endsAt = not paused and tonumber(t.endsAt) or nil
+			local endsAt = not paused and finite(t.endsAt) or nil
 			out[#out + 1] = {
 				name = type(t.name) == "string" and t.name or "",
 				length = length,
 				-- While waiting, the full length stands in (what's shown is "waiting").
-				remaining = endsAt and length or math.max(0, math.min(tonumber(t.remaining) or length, length)),
+				remaining = endsAt and length or math.max(0, math.min(finite(t.remaining) or length, length)),
 				endsAt = endsAt,
 				paused = paused,
 				notify = t.notify == true,
@@ -390,6 +462,8 @@ function Timers.normalise(list)
 				doneColour = Timers.cleanColour(t.doneColour),
 				buffBar = Timers.BUFF_BARS[t.buffBar] and t.buffBar or nil,
 				restartOn = Timers.RESTART_ON[t.restartOn] and t.restartOn or nil,
+				repeats = t.repeats == true and not Timers.RESTART_ON[t.restartOn],
+				repeatSound = t.repeatSound == true,
 			}
 			-- A timer that restarts on something counts from login (for activity,
 			-- logging in resets the game's idle timer): it starts over at load, so
@@ -423,6 +497,8 @@ function Timers.toStored(list, now)
 			doneColour = t.doneColour,
 			buffBar = t.buffBar,
 			restartOn = t.restartOn,
+			repeats = t.repeats == true,
+			repeatSound = t.repeatSound == true,
 		}
 		local endsAt = t.endsAt or (now and Timers.isRunning(t) and now + t.remaining) or nil
 		if endsAt then

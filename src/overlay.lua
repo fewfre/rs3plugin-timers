@@ -123,6 +123,14 @@ local CELL_GAP = 4
 local LIST_MIN_W = 160
 local LIST_COMPACT_MIN_W = 110
 local PILL_PAD = 4 -- a compact card's name, in from each side
+-- A compact cell's marker while its alarm keeps playing: the game's speaker icon
+-- (the one PrettyUI's AUDIO button shows), in place of a pill's name, or just left
+-- of a row's countdown. Only a marker: the cell takes the click.
+local SPEAKER = 16
+local SPEAKER_GAP = 4
+-- A full list row at least this wide has room for Pause and Restart as two
+-- buttons (the default 300 px overlay's one column has); narrower, they share one.
+local LIST_WIDE_W = 240
 local LAYOUTS = {
 	list = { base = "list", minW = LIST_MIN_W, h = ROW_H, columns = true, buttons = true,
 		time = "centre", textY = 4 },
@@ -482,9 +490,11 @@ end
 --   clockStale: show the "game clock hidden" warning
 --   timeStatus: nil (the time is known), "checking" or "unknown": a notice instead
 --   defer(fn), ticks() -> Event.Logic ticks since load
+--   isSoundRepeating(t): its alarm keeps playing (the speaker button, or marker, shows)
+--   now() -> the wall-clock time in Unix seconds, nil while unknown (end times)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
 --            moveTimer(t, delta), setOverlayVisible(bool), setOverlayLayout(key),
---            saveOverlay()
+--            saveOverlay(), stopSound(t)
 function M.create(app)
 	local Timers = app.Timers
 	local actions = app.actions
@@ -756,6 +766,23 @@ function M.create(app)
 		r.time:SetPos(x, r.textY)
 		r.time:SetSize(tw, 20)
 		r.timeW = tw
+		r.placedSound = r.soundShown
+		-- A full row's buttons: with a third (wide) or the speaker button showing, the
+		-- centred countdown moves left only as far as it must to clear them.
+		if r.stopBtn and not r.timeRight and (r.soundShown or r.wide) then
+			local n = r.wide and 3 or 2
+			local left = r.w - n * BTN - (n - 1) * BTN_GAP - 4
+			if r.soundShown then
+				left = left - BTN_GAP - BTN
+			end
+			x = math.min(x, left - 6 - tw)
+			r.time:SetPos(x, r.textY)
+		end
+		-- A compact row's speaker, while shown, between the name and the countdown.
+		if r.speaker and r.soundShown then
+			x = x - SPEAKER - SPEAKER_GAP
+			r.speaker:SetPos(x, ((r.h or SPEAKER) - SPEAKER) // 2)
+		end
 		-- Centred, its text is in the middle of the box; at the right, its end, so
 		-- the box's spare width is the gap to the name.
 		return math.max(20, x - (r.timeRight and 6 or 10))
@@ -841,6 +868,7 @@ function M.create(app)
 				end
 				local y = listTop + line * (h + CELL_GAP)
 				r.w, r.h = w, h
+				r.wide = r.restartBtn ~= nil and w >= LIST_WIDE_W -- refresh() follows it
 				r.layer:SetPos(x, y)
 				r.layer:SetSize(w, h)
 				r.track:SetSize(w, h)
@@ -852,9 +880,14 @@ function M.create(app)
 					-- Two lines, each with one button on the right: the name beside the
 					-- pause / restart button, the countdown beside the menu button.
 					nameW = w - 12 - BTN - 4
-					r.time:SetSize(w - 12 - BTN - 4, 20)
+					-- The countdown line, less the speaker button while it shows (refresh()).
+					r.timeLineW = w - 12 - BTN - 4
+					r.time:SetSize(r.timeLineW - (r.soundShown and BTN + BTN_GAP or 0), 20)
 				else
 					nameW = w - 2 * PILL_PAD
+					if r.speaker then
+						r.speaker:SetPos((w - SPEAKER) // 2, (h - SPEAKER) // 2) -- the pill's middle
+					end
 				end
 				r.name:SetSize(nameW, 20)
 				if r.mainBtn and spec.time == "below" then
@@ -862,13 +895,21 @@ function M.create(app)
 					local btnX = x + w - BTN - 4
 					r.mainBtn.root:SetPos(btnX, y + 2)
 					r.menuBtn.root:SetPos(btnX, y + 22)
+					r.stopBtn.root:SetPos(btnX - BTN - BTN_GAP, y + 22) -- by the menu, under the name
 					r.anchorX, r.anchorY = btnX + BTN, y + 22 + BTN
 				elseif r.mainBtn then
-					local btnX = x + w - 2 * BTN - BTN_GAP - 4
+					-- Pause (or the shared Pause / Restart), Restart when wide, the menu.
+					local n = r.wide and 3 or 2
+					local btnX = x + w - n * BTN - (n - 1) * BTN_GAP - 4
 					local btnY = y + (h - BTN) // 2
 					r.mainBtn.root:SetPos(btnX, btnY)
-					r.menuBtn.root:SetPos(btnX + BTN + BTN_GAP, btnY)
-					r.anchorX, r.anchorY = btnX + 2 * BTN + BTN_GAP, btnY + BTN
+					if r.restartBtn then
+						r.restartBtn.root.hidden = not r.wide
+						r.restartBtn.root:SetPos(btnX + BTN + BTN_GAP, btnY)
+					end
+					r.menuBtn.root:SetPos(btnX + (n - 1) * (BTN + BTN_GAP), btnY)
+					r.stopBtn.root:SetPos(btnX - BTN - BTN_GAP, btnY)
+					r.anchorX, r.anchorY = btnX + n * BTN + (n - 1) * BTN_GAP, btnY + BTN
 				else
 					r.anchorX, r.anchorY = x + w, y + h
 				end
@@ -1104,9 +1145,17 @@ function M.create(app)
 		end
 		if not spec.buttons then
 			-- No buttons: the cell takes the click (opens the menu) and shows the
-			-- details in a tooltip, which refresh() keeps up to date.
+			-- details in a tooltip, which refresh() keeps up to date. While its alarm
+			-- keeps playing, the click also stops it (Restart is then one more click,
+			-- as without the alarm).
 			cell.clickthrough = false
 			local openMenu = app.defer(function()
+				if app.isSoundRepeating(t) then
+					actions.stopSound(t)
+					if menu and menu.timer == t then
+						return -- already open: stopping it doesn't close it
+					end
+				end
 				toggleMenu(t)
 			end)
 			cell:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function()
@@ -1114,6 +1163,11 @@ function M.create(app)
 				return true
 			end)
 			forwardsWheel(cell)
+			r.speaker = native(ui.Sprite, cell) -- shown by refresh() while the alarm repeats
+			r.speaker.spriteID = id.Sprite.RS3_AUDIO_OPTION_ICONS_5
+			r.speaker:SetSize(SPEAKER, SPEAKER)
+			r.speaker.clickthrough = true
+			r.speaker.hidden = true
 			r.tip = prettyui.Tooltip.attach(cell, content, { text = Timers.displayName(t), placement = "above" })
 			tooltips[#tooltips + 1] = r.tip
 		else
@@ -1121,7 +1175,9 @@ function M.create(app)
 			-- Pause / resume, or restart once done (refresh() keeps the icon in step).
 			r.mainBtn = button(content, "PAUSE", "Pause", function()
 				if t.remaining <= 0 then
-					actions.restart(t)
+					if not r.wide then -- wide, it's greyed out: Restart is its own button
+						actions.restart(t)
+					end
 				else
 					actions.togglePause(t)
 				end
@@ -1129,8 +1185,25 @@ function M.create(app)
 			r.menuBtn = button(content, "MENU", "More actions", function()
 				toggleMenu(t)
 			end, true)
+			-- While its alarm keeps playing ("Repeat sound until dismissed"): the game's
+			-- speaker, left of the main button (a card's: of the menu button, by the
+			-- countdown). Silences it without restarting, or pausing a repeating timer.
+			r.stopBtn = button(content, "AUDIO", "Stop sound", function()
+				actions.stopSound(t)
+			end)
+			r.stopBtn.root.hidden = true -- refresh() shows it
+			-- A wide list row's own Restart (layout() shows it), so the main button
+			-- can stay Pause / Resume.
+			if spec.time == "centre" then
+				r.restartBtn = button(content, "REFRESH", "Restart", function()
+					actions.restart(t)
+				end)
+				r.restartBtn.root.hidden = true
+				forwardsWheel(r.restartBtn.root)
+			end
 			forwardsWheel(r.mainBtn.root)
 			forwardsWheel(r.menuBtn.root)
+			forwardsWheel(r.stopBtn.root)
 		end
 		rows[t] = r
 	end
@@ -1158,6 +1231,8 @@ function M.create(app)
 		-- once done: Restart covers that).
 		-- Not while the timer waits for the time: what's left isn't known, so it can't pause.
 		local pauseItem = not LAYOUTS[layoutName].buttons and t.remaining > 0 and not Timers.isWaiting(t)
+		-- No Stop sound here: full cells have their speaker button, and a click on a
+		-- compact one stops the alarm before this opens.
 		local lines = 3 + (reorder and 1 or 0) + (pauseItem and 1 or 0)
 		local m = prettyui.Panel.new(layer, {
 			categoryID = "auto",
@@ -1660,9 +1735,35 @@ function M.create(app)
 				local paused = Timers.isPaused(t)
 				local done = t.remaining <= 0
 				local status = statusOf(t)
+				local soundRepeating = app.isSoundRepeating(t)
+				-- Compact: the speaker while its alarm keeps playing; a pill shows it
+				-- instead of its name, a row beside the countdown (placed below).
+				-- Full: the speaker button, the same way (a list row's countdown clears it).
+				if (row.speaker or row.stopBtn) and row.soundShown ~= soundRepeating then
+					row.soundShown = soundRepeating
+					if row.speaker then
+						row.speaker.hidden = not soundRepeating
+						if not row.time then
+							row.name.hidden = soundRepeating
+						end
+					else
+						row.stopBtn.root.hidden = not soundRepeating
+						-- A card's countdown line makes room for it (the card keeps its width;
+						-- a long countdown is cut meanwhile, below).
+						if row.timeLineW then
+							row.time:SetSize(row.timeLineW - (soundRepeating and BTN + BTN_GAP or 0), 20)
+						end
+						-- Hidden under the pointer (just clicked), it gets no mouse-leave, so
+						-- its tooltip would stay up: take it down too.
+						local tip = row.stopBtn.tooltip
+						if not soundRepeating and type(tip) == "table" and tip.Hide then
+							tip:Hide()
+						end
+					end
+				end
 				-- Column rows: a countdown that changed width (format, or PAUSED / DONE)
 				-- is re-centred, and the name gets the room it leaves.
-				if row.timeW and row.w and timeWidth(status) ~= row.timeW then
+				if row.timeW and row.w and (timeWidth(status) ~= row.timeW or row.placedSound ~= row.soundShown) then
 					local nameW = placeTime(row, status)
 					row.name:SetSize(nameW, 20)
 					if row.nameW ~= nameW then
@@ -1682,31 +1783,41 @@ function M.create(app)
 				row.fill.rgba = done and doneFill(t) or paused and FILL_PAUSED or runningFill(t, app.overlaySettings)
 				row.fill:SetSize(math.floor((row.w or innerWidth) * Timers.progress(t) + 0.5), row.h or ROW_H)
 				if row.time then
-					row.time.content = status
+					-- A card's countdown, while the speaker button shortens its line, cut
+					-- to fit ("DONE" always does; a repeating timer's time may not).
+					row.time.content = row.timeLineW and soundRepeating
+						and textfit.fit(status, row.timeLineW - BTN - BTN_GAP) or status
 					row.time.rgba = colour
 				end
 
-				-- Main button: restart once done, else resume / pause; greyed out while the
-				-- timer waits for the time (what's left isn't known, so it can't pause).
+				-- Main button: restart once done (its alarm stops with it), else resume /
+				-- pause; on a wide row, with its own Restart beside it, only resume / pause,
+				-- greyed out once done. Greyed out too while the timer waits for the time
+				-- (what's left isn't known, so it can't pause).
 				if row.mainBtn then
-					local mode = done and "REFRESH" or paused and "PLAY" or "PAUSE"
+					local restarts = done and not row.wide
+					local mode = restarts and "REFRESH" or paused and "PLAY" or "PAUSE"
 					if row.modeShown ~= mode then
 						row.mainBtn:SetSprite(mode)
-						row.mainBtn:SetTooltip(done and "Restart" or paused and "Resume" or "Pause")
+						row.mainBtn:SetTooltip(restarts and "Restart" or paused and "Resume" or "Pause")
 						row.modeShown = mode
 					end
-					local waiting = Timers.isWaiting(t)
-					if row.waitShown ~= waiting then
-						row.mainBtn:SetDisabled(waiting)
-						row.waitShown = waiting
+					local disabled = Timers.isWaiting(t) or (row.wide and done) or false
+					if row.disabledShown ~= disabled then
+						row.mainBtn:SetDisabled(disabled)
+						row.disabledShown = disabled
 					end
 				end
 
-				-- Pill: the full name and the countdown in its tooltip.
+				-- Compact: the full name and the countdown in its tooltip, and while it
+				-- runs, when it ends (once the time is known).
 				if row.tip then
-					local tipText = display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
+					local now = app.now()
+					local tipText = soundRepeating and display .. ": sound playing, click to stop it"
+						or display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
 						or paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
-						or done and "done" or Timers.countdownLabel(t.remaining) .. " left")
+						or done and "done" or Timers.countdownLabel(t.remaining) .. " left"
+						.. (now and ", " .. Timers.endTimeLabel(now + t.remaining, now) or ""))
 					if row.tipShown ~= tipText then
 						row.tip:SetText(tipText)
 						row.tipShown = tipText

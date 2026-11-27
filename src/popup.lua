@@ -27,7 +27,7 @@ local TEXT_W = WIDTH - 2 * 8 - 2 * 14
 
 -- app fields used:
 --   overlaySettings ({ popupX?, popupY?, popupSeconds }), layer() -> parent, defer(fn)
---   actions: saveOverlay()
+--   actions: saveOverlay(), dismissSounds(timers)
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local names = {} -- newest first
@@ -109,9 +109,14 @@ function M.create(app)
 			destroyOnClose = true,
 			respectInterfaceLock = true, -- PrettyUI's default: stays put while the interface is locked
 			onClose = function()
-				-- Its X (or Close()) destroys it; only clear our state.
+				-- Its X (or Close()) destroys it; only clear our state. Closing it is
+				-- dismissing it: its timers' alarms stop (deferred: this runs as PrettyUI).
+				-- Not on our own Destroy (timing out), which doesn't call onClose.
+				-- The X stopping a repeating sound is seen in the client (Nov 2026).
+				local closed = keys
 				window = nil
 				reset()
+				app.defer(app.actions.dismissSounds)(closed)
 			end,
 			onPositionChange = function(_, x, y)
 				settings.popupX, settings.popupY = x, y
@@ -140,9 +145,25 @@ function M.create(app)
 			newNames = { newNames }
 		end
 		newKeys = newKeys or {}
+		-- One line per timer: a repeating timer's next round doesn't add another,
+		-- nor keep the popup up by restarting its countdown.
+		local shown = {}
+		for _, key in ipairs(keys) do
+			if key then
+				shown[key] = true
+			end
+		end
+		local added = false
 		for i, name in ipairs(newNames) do
-			table.insert(names, 1, name)
-			table.insert(keys, 1, newKeys[i] or false)
+			local key = newKeys[i] or false
+			if not (key and shown[key]) then
+				table.insert(names, 1, name)
+				table.insert(keys, 1, key)
+				added = true
+			end
+		end
+		if not added then
+			return
 		end
 		remaining = showSeconds()
 		build()

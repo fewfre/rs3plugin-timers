@@ -61,7 +61,8 @@ id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_L
     NOTOSANS_BOLD_12=12, NOTOSANS_BOLD_11=11, NOTOSANS_BOLD_10=10, NOTOSANS_10=100, NOTOSANS_9=9}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_INFO_21PX_2=503, AIF_DROP_DOWN_ARROW=318, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
-    RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432} }
+    RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432,
+    RS3_AUDIO_OPTION_ICONS_5=505} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end },
     -- "DONE": 36, 32, 31, 31, 24 (as in the client)
     NOTOSANS_BOLD_12 = { GetStringWidth = function(_, s) return #s * 9 end },
@@ -233,12 +234,17 @@ local function host(root)
   function h:AddText(v) local t = comp(self.content); t.content = type(v)=="table" and v.text or v; t.o = type(v)=="table" and v or nil; self.added[#self.added+1]=t; return t end
   function h:AddSprite(sprite, o) local sp = { sprite = sprite, o = o or {}, root = {} }; function sp:SetTooltip(t) self.o.tooltip = t end; self.added[#self.added+1]=sp; return sp end
   h.AddTitle = h.AddText
+  function h:AddSpriteButton(sprite, action, o) local b = { sprite = sprite, fn = asPrettyUI(action), o = o,
+    label = type(o.tooltip) == "table" and o.tooltip.text or o.tooltip, root = comp(self.content), tooltip = o.tooltip }
+    if type(b.tooltip) == "table" then b.tooltip.Hide = function(t) t.hides = (t.hides or 0) + 1 end end
+    self.added[#self.added+1] = b; return b end
   function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width, maxLength = o.maxLength, inline = o.inline }, root = { text = {} } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
   function h:AddCheckboxButton(choices, o) local g = { sel = {}, o = o or {}, choices = choices }
     g.onChange = asPrettyUI(g.o.onChange)
     for _, c in ipairs(choices) do g.sel[c.value] = c.selected == true end
     function g:IsSelected(v) return self.sel[v] end
     function g:SetSelected(v, s) self.sel[v] = s end
+    function g:SetDisabled(d) self.disabled = d end
     function g:click(v) self.sel[v] = not self.sel[v]; if self.onChange then self.onChange(self, {}, v, self.sel[v]) end end
     self.added[#self.added+1]=g; return g end
   -- like PrettyUI's RadioButton: SetSelectedValue(v, false) skips onChange
@@ -374,6 +380,8 @@ prettyui = {
     assert(p.isContent or p == LAYER, "SpriteButton " .. sprite .. " parent is not a content container")
     local b = track({ sprite = sprite, action = asPrettyUI(action), disabled = false, tooltip = o.tooltip, comp = comp(p) })
     b.root = b.comp
+    -- like PrettyUI's attached tooltip: Hide() takes it down (counted here)
+    if type(b.tooltip) == "table" then b.tooltip.Hide = function(t) t.hides = (t.hides or 0) + 1 end end
     function b:SetSprite(s) self.sprite = s end
     function b:SetTooltip(t) self.tooltip = t end
     function b:SetDisabled(d) self.disabled = d end
@@ -460,8 +468,11 @@ prettyui = {
   FancyButton = { getSize = function(text)
     return math.max(75, 50 + math.ceil((#text * 9 + 24) / 25) * 25), 27 end },
 }
+-- the `n`th shown button with this sprite (hidden ones, as the overlay's speaker
+-- and wide-row Restart can be, don't count)
 local function btn(sprite, n) local k = 0
-  for _, b in ipairs(buttons) do if objs[b] and b.sprite == sprite then k = k + 1; if k == (n or 1) then return b end end end end
+  for _, b in ipairs(buttons) do if objs[b] and b.sprite == sprite and not (b.root and b.root.hidden) then
+    k = k + 1; if k == (n or 1) then return b end end end end
 local function rowsShown() local n = 0 for _, b in ipairs(buttons) do if objs[b] and b.sprite == "MENU" then n = n + 1 end end return n end
 local function fieldsOf(w) local f = {} for _, a in ipairs(w.added) do if a.GetText then f[#f+1] = a end end return f end
 local function ticks(n) for _ = 1, n do logic() end end
@@ -502,8 +513,12 @@ checkHandles("after re-enable")
 -- overlay tooltips sit above what they label, so a row's name and time stay visible
 local more = btn("MENU")
 assert(type(more.tooltip) == "table" and more.tooltip.placement == "above" and more.tooltip.text == "More actions", "row tooltip above")
--- a row has just pause and the menu button; restart / edit / delete live in the menu
-for _, sprite in ipairs({ "REFRESH", "PENCIL", "CROSS" }) do assert(not btn(sprite), sprite .. " not on the row") end
+-- a row has pause and the menu button, and (284 wide: room for it) its own restart;
+-- edit / delete live in the menu
+assert(btn("PAUSE") and btn("REFRESH") and btn("REFRESH").tooltip.text == "Restart"
+  and btn("PAUSE").root.x + 22 == btn("REFRESH").root.x and btn("REFRESH").root.x + 22 == btn("MENU").root.x,
+  "wide row: pause, restart, menu, side by side")
+for _, sprite in ipairs({ "PENCIL", "CROSS" }) do assert(not btn(sprite), sprite .. " not on the row") end
 -- each row has a thin outline (a non-filled rectangle)
 local outlines = 0
 for _, k in ipairs(PANEL.content.kids) do for _, r in ipairs(k.kids) do if r.fill == false and r.outlineThickness == 1 then outlines = outlines + 1 end end end
@@ -555,7 +570,10 @@ local popupTip; for _, a in ipairs(WINDOW.added) do if a.sprite and a.o.tooltip 
 assert(popupTip and popupTip:find("Drag the popup by its title bar"), "the popup checkbox's info icon says the popup can be moved")
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
 for _, a in ipairs(WINDOW.added) do if a.GetSelectedValue then assert(a.root.hidden, "no Buff / Debuff while off") end end
-for _, a in ipairs(WINDOW.added) do if a.IsSelected then a:click(a.choices[1].value) end end
+-- tick the popup, pulse and buff bar (not Repeat or the repeated alarm: covered later)
+for _, a in ipairs(WINDOW.added) do
+  if a.IsSelected and ({ notify = true, pulse = true, buff = true })[a.choices[1].value] then a:click(a.choices[1].value) end
+end
 -- the buff bar's Buff / Debuff choice: on its checkbox's row, shown only while it's ticked (just now)
 for _, a in ipairs(WINDOW.added) do if a.GetSelectedValue then
   assert(a.o.inline and not a.root.hidden and a.value == "buff", "buff bar choice shown with its checkbox") end end
@@ -568,10 +586,13 @@ for i, a in ipairs(WINDOW.added) do
     if icon and icon.sprite and icon.o.inline and icon.o.tooltip then icons[#icons + 1] = icon end
   end
 end
-assert(#boxes == 3 and #icons == 3, "three checkboxes, each followed by an info icon")
+assert(#boxes == 5 and #icons == 5, "five checkboxes, each followed by an info icon: " .. #boxes .. " " .. #icons)
 for _, b in ipairs(boxes) do assert(b.choices[1].tooltip == nil and b.o.tooltip == nil, "no tooltip on the checkbox") end
-assert(icons[1].o.tooltip:find("^Shows a popup") and icons[2].o.tooltip:find("brightens and dims")
-  and icons[3].o.tooltip:find("buff bar or debuff bar"), "the icons say what each does")
+assert(icons[1].o.tooltip:find("^Starts again") and icons[2].o.tooltip:find("^Shows a popup")
+  and icons[3].o.tooltip:find("brightens and dims") and icons[4].o.tooltip:find("buff bar or debuff bar")
+  and icons[5].o.tooltip:find("every 5 seconds"), "the icons say what each does")
+assert(boxes[1].choices[1].text == "Repeat" and boxes[5].choices[1].text == "Repeat sound until dismissed",
+  "Repeat first, the repeated alarm last (under the sound)")
 assert(icons[1].root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 and icons[1].o.size == 17, "the game's info icon, 17 px")
 local combo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then combo = a end end
 -- Alt1's order (Nuclear Meltdown, unused there, last), kept by `order`: the game's combo sorts by label
@@ -691,15 +712,18 @@ local n = 0; for c in pairs(seen) do n = n + 1; assert(c >= 0x7A5A14CC and c <= 
 assert(n > 10, "it changes smoothly over 2 s: " .. n .. " shades")
 assert(db["persistent-timers"][2].pulse == true and db["persistent-timers"][1].pulse == false, "pulse is per timer")
 
--- a finished row's main button restarts
-local restartBtn = btn("REFRESH")
-assert(restartBtn and restartBtn.tooltip == "Restart", "finished row shows restart")
+-- these rows are wide (284): Restart is a button of its own; once done, Pause is greyed out
+local restartBtn = btn("REFRESH", 2)
+assert(restartBtn and restartBtn.tooltip.text == "Restart" and btn("PAUSE", 2).disabled and not btn("PAUSE", 1).disabled,
+  "finished row: its own restart, pause greyed out")
+btn("PAUSE", 2).action(); logic()
+assert(db["persistent-timers"][2].remaining == 0, "the greyed-out pause does nothing")
 restartBtn.action(); logic()
-assert(db["persistent-timers"][2].remaining > 59.9 and not btn("REFRESH"), "restarted (then one tick ran); back to pause")
+assert(db["persistent-timers"][2].remaining > 59.9 and not btn("PAUSE", 2).disabled, "restarted (then one tick ran); pause back")
 ticks(25)
 assert(#BUFFS == 0, "restarted: out of the buff bar")
 ticks(60 * 50 + 30) -- let it finish again for the steps below
-assert(btn("REFRESH"), "done again")
+assert(btn("PAUSE", 2).disabled, "done again")
 assert(#BUFFS == 1, "and back in the buff bar")
 
 -- pause the first timer: sprite flips to PLAY
@@ -1106,6 +1130,7 @@ db["persistent-timers"] = {
   { name = "a", length = 3600, remaining = 1000 },
   { name = "b", length = 600, remaining = 100 },
   { name = "c", length = 600, remaining = 300, paused = true },
+  { name = "d", length = 600, remaining = 200, repeats = true }, -- finished while away, into its next round
 }
 db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
 setMinute(M0 - 1) -- stale: the clock is hidden
@@ -1116,7 +1141,7 @@ assert(#CHATLOG == logBefore, "nothing in chat until the next update")
 assert(overlayText("Checking the time...") and overlayText("WAITING"), "waiting for the chat line's time")
 logic()
 assert(#CHATLOG == logBefore + 1, "one chat line")
-assert(CHATLOG[#CHATLOG] == "[Persistent Timers] Away 10m 15s: 2 timers counted down, 1 finished.",
+assert(CHATLOG[#CHATLOG] == "[Persistent Timers] Away 10m 15s: 3 timers counted down, 2 finished.",
   "the line is rewritten into a summary: " .. CHATLOG[#CHATLOG])
 local live = LIVE["persistent-timers"]
 assert(math.abs(live[1].remaining - (1000 - 615 - 0.02)) < 1e-3, "exact catch-up (then one tick): " .. live[1].remaining)
@@ -1369,6 +1394,9 @@ local tipOne; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string
 assert(tipOne and tipOne.text:find("left"), "pill tooltip: name and time left: " .. tostring(tipOne and tipOne.text))
 local tipTwo; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^two: ") then tipTwo = t end end
 assert(tipTwo and tipTwo.text:find("paused"), "paused pill says so")
+-- a running one says when it ends (the time is known: the mock game clock), a paused one doesn't
+assert(tipOne.text:find(", ends [%w ,]-%d%d:%d%d UTC$") and not tipTwo.text:find("ends"),
+  "running pill: its end time: " .. tipOne.text)
 -- clicking a pill opens its menu, with Pause (or Resume) first
 c[1].hooks[ui.Hook.ONCLICK](); logic()
 assert(MENU and objs[MENU] and MENU.added[1].label == "Pause", "pill menu has Pause first")
@@ -2241,6 +2269,11 @@ VIEW:find("Add logout timer").fn(); logic()
 r.note = false
 for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("Starts over whenever") and a.content:find("Yours is currently 15 minutes.", 1, true) then r.note = true end end
 assert(r.note, "the edit window says what it does")
+-- no Repeat for it (activity restarts it already); its alarm can still repeat
+r.repeatBox, r.soundBox = false, false
+for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "repeats" then r.repeatBox = true end
+  if a.IsSelected and a.choices[1].value == "repeatSound" then r.soundBox = true end end
+assert(not r.repeatBox and r.soundBox, "logout timer: no Repeat checkbox, but the repeated alarm")
 -- the player turns its popup on
 for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "notify" then a:click("notify") end end
 WINDOW:find("Add timer").fn(); logic()
@@ -2434,8 +2467,324 @@ PluginShutdown()
 print("OK: editing past the end finishes")
 end
 
--- no timers: the overlay says how to add one
+-- Repeat, and "Repeat sound until dismissed", added through the add window (in a
+-- function of its own: the file is at Lua's 200-locals limit)
+;(function()
+local function fresh(compact, layout)
+  db["persistent-timers"] = {}
+  db["persistent-timers-clock"] = {}
+  db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = layout or "list",
+    compact = compact }
+  dofile("main.lua")
+  layerSub({ component = comp() })
+  ticks(25)
+end
+-- add a timer of `seconds` with the Achievement alarm and these checkboxes ticked
+local function add(name, seconds, boxes)
+  VIEW:find("Add timer").fn(); logic()
+  local f = fieldsOf(WINDOW)
+  f[1].text = name; f[4].text = tostring(seconds)
+  for _, a in ipairs(WINDOW.added) do
+    if a.GetSelectedID then for _, e in ipairs(a.o.entries) do if e.label == "Achievement" then a:pick(e.id) end end end
+    if a.IsSelected and boxes[a.choices[1].value] then a:click(a.choices[1].value) end
+  end
+  logic()
+  WINDOW:find("Add timer").fn(); logic()
+end
+
+-- Repeat greys out Pulse and the buff bar (and its Buff / Debuff), keeping their ticks
+fresh()
+VIEW:find("Add timer").fn(); logic()
+do
+local box = {}
+for _, a in ipairs(WINDOW.added) do if a.IsSelected then box[a.choices[1].value] = a end
+  if a.GetSelectedValue then box.radio = a end end
+box.pulse:click("pulse"); logic()
+-- the game's speaker before "Alarm sound", for looks: inline at the row's left, the label past it
+local label, icon
+for _, x in ipairs(WINDOW.added) do
+  if x.content == "Alarm sound" then label = x end
+  if x.sprite == 505 then icon = x end
+end
+assert(label and icon and icon.root.spriteID == 505 and icon.o.inline and icon.o.size == 16
+  and icon.o.x + 16 + 6 == label.o.x and icon.o.offsetY == 4, "a speaker before Alarm sound")
+assert(not box.pulse.disabled and not box.buff.disabled, "not greyed out to start with")
+box.repeats:click("repeats"); logic()
+assert(box.pulse.disabled and box.buff.disabled and box.radio.disabled and not box.notify.disabled,
+  "Repeat ticked: Pulse and the buff bar greyed out, the popup not")
+box.repeats:click("repeats"); logic()
+assert(not box.pulse.disabled and not box.buff.disabled and box.pulse:IsSelected("pulse"), "unticked: back, Pulse still ticked")
+end
+WINDOW:find("Cancel").fn(); logic()
+-- Repeat: the alarm and popup at the end of each round, never shown as finished
+add("Loop", 10, { repeats = true, notify = true })
+assert(db["persistent-timers"][1].repeats == true, "Repeat saved")
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+do local pulseBox; for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "pulse" then pulseBox = a end end
+assert(pulseBox.disabled, "editing a repeating timer: Pulse greyed out from the start") end
+WINDOW:find("Cancel").fn(); logic()
+local before = #played
+ticks(10 * 50 + 5)
+assert(#played == before + 1 and popupShows("Loop"), "end of a round: alarm and popup: " .. (#played - before))
+assert(not overlayText("DONE") and db["persistent-timers"][1].remaining > 9, "straight into the next round, saved so")
+ticks(10 * 50)
+assert(#played == before + 2, "and again at the end of the next: " .. (#played - before))
+PluginShutdown()
+
+-- the repeated alarm: every 5 s once finished, until dismissed
+fresh()
+add("Nag", 3, { repeatSound = true, notify = true })
+assert(db["persistent-timers"][1].repeatSound == true, "the repeated alarm saved")
+before = #played
+ticks(3 * 50 + 5)
+assert(#played == before + 1 and popupShows("Nag"), "finished: the alarm and popup")
+-- the popup's X (while it's up: it closes itself after 5 s) stops it
+POPUP:Close(); logic()
+ticks(12 * 50)
+assert(#played == before + 1, "popup closed: no more: " .. (#played - before))
+btn("MENU").action(); logic()
+MENU:find("Restart").fn(); logic()
+ticks(3 * 50 + 5)
+assert(#played == before + 2, "restarted and finished again: the alarm")
+ticks(5 * 50)
+assert(#played == before + 3, "5 s later, again (the popup timing out doesn't stop it): " .. (#played - before))
+ticks(5 * 50)
+assert(#played == before + 4, "and again")
+-- the menu has no Stop sound (the speaker button beside the others is it), and the
+-- usual height
+btn("MENU").action(); logic()
+assert(MENU:find("Stop sound") == nil and MENU.added[1].label == "Restart" and MENU.opts.width == 110,
+  "no Stop sound in the menu")
+btn("MENU").action(); logic()
+btn("AUDIO").action(); logic()
+ticks(12 * 50)
+assert(#played == before + 4, "stopped by the speaker: no more: " .. (#played - before))
+-- full rows: while it plays, the game's speaker button just left of the main button
+-- (still Restart), the countdown clear of it; it silences the timer, which stays done
+btn("MENU").action(); logic()
+MENU:find("Restart").fn(); logic()
+assert(not btn("AUDIO"), "running: the speaker button hidden")
+ticks(3 * 50 + 5)
+assert(#played == before + 5, "finished once more")
+do local stop, pause = btn("AUDIO"), btn("PAUSE")
+assert(btn("REFRESH") and pause.disabled and stop.tooltip.text == "Stop sound"
+  and stop.root.x == pause.root.x - 20 - 2 and stop.root.y == pause.root.y,
+  "done (a wide row): Restart as ever, the speaker just left of the buttons: " .. stop.root.x .. " " .. pause.root.x) end
+local stopped = btn("AUDIO")
+stopped.action(); logic()
+ticks(12 * 50)
+assert(#played == before + 5 and stopped.root.hidden and (stopped.tooltip.hides or 0) >= 1
+  and btn("REFRESH") and overlayText("DONE"),
+  "silenced: no more, the button gone, the timer still done: " .. (#played - before))
+-- and Restart in one click stops it too: 3 s on (its next alarm due in 2),
+-- restarted: 2.5 s later, nothing (it isn't finished again yet either)
+btn("REFRESH").action(); logic()
+ticks(3 * 50 + 5)
+assert(#played == before + 6, "and once more")
+ticks(3 * 50)
+btn("REFRESH").action(); logic()
+ticks(125)
+assert(#played == before + 6, "restarted in one click: the alarm stopped: " .. (#played - before))
+PluginShutdown()
+
+-- a narrow row: the centred countdown moves left to clear the speaker button
+fresh()
+PANEL:SetSize(180, PANEL.opts.height); ticks(27)
+add("Narrow", 3, { repeatSound = true })
+ticks(3 * 50 + 5 + 25)
+do local cell, stop = cells()[1], btn("AUDIO")
+local timeText ---@type table
+for _, k in ipairs(cell.kids) do if k.content == "DONE" then timeText = k end end
+assert(not stop.root.hidden and cell.x + timeText.x + timeText.width + 6 <= stop.root.x,
+  "narrow: the countdown clear of the speaker: " .. (cell.x + timeText.x + timeText.width) .. " " .. stop.root.x)
+btn("AUDIO").action(); logic(); ticks(25)
+assert(timeText.x == cell.width // 2 - timeText.width // 2, "silenced: centred again: " .. timeText.x) end
+-- narrow (164), Pause and Restart share one button: Restart once done
+assert(btn("REFRESH") and btn("REFRESH").tooltip == "Restart" and not btn("PAUSE"), "narrow: the shared button restarts")
+-- widened to 300 (284 inside): Pause, greyed out once done, and Restart of its own
+PANEL:SetSize(300, PANEL.opts.height); ticks(27)
+assert(btn("PAUSE") and btn("PAUSE").disabled and btn("REFRESH") and btn("REFRESH").tooltip.text == "Restart",
+  "widened: Pause (greyed out) and Restart, two buttons")
+PANEL:SetSize(180, PANEL.opts.height); ticks(27)
+assert(btn("REFRESH") and not btn("PAUSE"), "narrowed again: shared again")
+-- the shared button's click: Restart once done, then Pause while it runs
+btn("REFRESH").action(); logic()
+assert(db["persistent-timers"][1].remaining > 2.9 and btn("PAUSE") and not btn("PAUSE").disabled,
+  "narrow: the shared button restarts it: " .. db["persistent-timers"][1].remaining)
+btn("PAUSE").action(); logic()
+assert(db["persistent-timers"][1].paused == true and btn("PLAY"), "and then pauses it")
+PluginShutdown()
+
+-- a repeating timer: Pause stays, the speaker beside it
+fresh()
+add("Both", 10, { repeats = true, repeatSound = true })
+before = #played
+ticks(10 * 50 + 5)
+assert(#played == before + 1, "repeating: the alarm at the end of a round")
+assert(btn("PAUSE") and btn("AUDIO"), "repeating: Pause, and the speaker beside it")
+btn("AUDIO").action(); logic()
+assert(not btn("AUDIO") and btn("PAUSE"), "stopped: just Pause")
+ticks(8 * 50) -- past when it would have played again (5 s), before the round ends
+assert(#played == before + 1, "stopped by the speaker: no more: " .. (#played - before))
+PluginShutdown()
+
+-- cards: the speaker left of the menu button, by the countdown; the card keeps its
+-- width (no room kept for it), its countdown line shorter meanwhile
+fresh(false, "cards")
+add("C", 3, { repeatSound = true })
+do local w0 = cells()[1].width
+assert(w0 == 110, "no room kept for the speaker: the card as its name needs: " .. w0)
+ticks(3 * 50 + 5 + 25)
+local stop, menuBtn = btn("AUDIO"), btn("MENU")
+local done; for _, k in ipairs(cells()[1].kids) do if k.content == "DONE" then done = k end end
+assert(not stop.root.hidden and stop.root.x == menuBtn.root.x - 20 - 2 and stop.root.y == menuBtn.root.y
+  and cells()[1].width == w0, "by the menu button, the card as wide as before: " .. stop.root.x .. " " .. menuBtn.root.x)
+assert(done and done.width == 110 - 12 - 20 - 4 - 22, "DONE, whole, on the shorter line: " .. tostring(done and done.width))
+btn("AUDIO").action(); logic()
+assert(stop.root.hidden and (stop.tooltip.hides or 0) >= 1 and done.width == 110 - 12 - 20 - 4,
+  "silenced: the button and its tooltip go, the line back to full") end
+-- a card's main button: Restart once done
+btn("REFRESH").action(); logic()
+assert(db["persistent-timers"][1].remaining > 2.9 and btn("PAUSE"), "card: the main button restarts it")
+PluginShutdown()
+-- a repeating card's long countdown is cut to make room
+db["persistent-timers"] = { { name = "R", length = 47 * 3600 + 59 * 60 + 59, remaining = 0.5, repeats = true,
+  repeatSound = true, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards" }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(50)
+do local cut; for _, k in ipairs(cells()[1].kids) do
+  if type(k.content) == "string" and k.content:find("^47h.*%.%.%.$") then cut = k end end
+assert(cut and btn("AUDIO"), "repeating card: its 47h countdown cut beside the speaker") end
+PluginShutdown()
+
+-- a compact cell's speaker (the game's, 505 in the mock), hidden until its alarm repeats
+local function speakerOf(cell) for _, k in ipairs(cell.kids) do if k.spriteID == 505 then return k end end end
+local function nameOf(cell, name) for _, k in ipairs(cell.kids) do if k.content == name then return k end end end
+-- compact: while it plays, a click on the cell stops it as it opens the menu (the
+-- tooltip says so), so Restart is one more click, as without the alarm
+fresh(true)
+add("Pill", 3, { repeatSound = true })
+local cell = cells()[1]
+assert(speakerOf(cell) and speakerOf(cell).hidden, "compact row: the speaker hidden while it runs")
+local runningNameW = nameOf(cell, "Pill").width
+before = #played
+ticks(3 * 50 + 5)
+assert(#played == before + 1, "compact: finished, the alarm")
+ticks(25)
+cell = cells()[1]
+do local sp = speakerOf(cell)
+local timeText ---@type table
+for _, k in ipairs(cell.kids) do if k.content == "DONE" then timeText = k end end
+assert(not sp.hidden and sp.width == 16 and sp.x + 16 + 4 == timeText.x and not nameOf(cell, "Pill").hidden,
+  "compact row: the speaker just left of the countdown, the name still shown: " .. sp.x .. " " .. timeText.x)
+assert(nameOf(cell, "Pill").width <= timeText.x - 20 - 6 and nameOf(cell, "Pill").width < runningNameW + 1,
+  "the name stops short of it") end
+local tip; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^Pill: ") then tip = t end end
+assert(tip and tip.text == "Pill: sound playing, click to stop it", "compact tooltip: " .. tostring(tip and tip.text))
+MENU = nil
+cell.hooks[ui.Hook.ONCLICK](); logic()
+assert(MENU and objs[MENU] and MENU:find("Restart") and not MENU:find("Stop sound"),
+  "the click opens the menu, the alarm already stopped")
+ticks(12 * 50)
+assert(#played == before + 1, "compact: stopped by the click: " .. (#played - before))
+assert(speakerOf(cell).hidden, "stopped: the speaker goes")
+PluginShutdown()
+
+-- a compact card (pill): the speaker in the middle, in place of the name
+fresh(true, "cards")
+add("Pill", 3, { repeatSound = true })
+ticks(3 * 50 + 5 + 25)
+cell = cells()[1]
+do local sp = speakerOf(cell)
+assert(not sp.hidden and nameOf(cell, "Pill").hidden and sp.x == (cell.width - 16) // 2
+  and sp.y == (cell.height - 16) // 2, "pill: the speaker in the middle, the name hidden: " .. sp.x .. "," .. sp.y)
+cell.hooks[ui.Hook.ONCLICK](); logic(); ticks(25)
+assert(sp.hidden and not nameOf(cell, "Pill").hidden and cell.width == cells()[1].width, "stopped: the name back, same width") end
+PluginShutdown()
+
+-- a compact cell whose menu is open: a click that stops its sound leaves the menu open
+fresh(true)
+add("Open", 3, { repeatSound = true })
+cells()[1].hooks[ui.Hook.ONCLICK](); logic()
+assert(MENU and objs[MENU], "opened while it runs")
+ticks(3 * 50 + 5)
+assert(objs[MENU], "still open as it finishes")
+before = #played
+cells()[1].hooks[ui.Hook.ONCLICK](); logic()
+ticks(12 * 50)
+assert(MENU and objs[MENU] and #played == before, "the click stopped the sound, the menu still open: " .. (#played - before))
+PluginShutdown()
+
+-- a repeating timer's popup: one line, however many rounds, and it still closes
+fresh()
+add("Fast", 3, { repeats = true, notify = true })
+ticks(3 * 50 + 5)
+assert(popupShows("Fast"), "the first round's popup")
+ticks(3 * 50) -- the second round ends while it's up
+do local n = 0; for _, k in ipairs(POPUP.content.kids) do if k.content == "Fast" then n = n + 1 end end
+assert(objs[POPUP] and n == 1, "the next round adds no line: " .. n) end
+ticks(2 * 50 + 10)
+assert(not objs[POPUP], "closed 5 s after it opened: the next round didn't hold it up")
+PluginShutdown()
+
+-- restarting a finished timer takes its line off the popup
+fresh()
+add("Ping", 3, { notify = true })
+ticks(3 * 50 + 5)
+assert(popupShows("Ping"), "finished: on the popup")
+btn("REFRESH").action(); logic()
+assert(not objs[POPUP], "restarted: its line (the only one) gone, so the popup")
+-- and editing one (here, renaming it) does too: editing it is seeing it
+ticks(3 * 50 + 5)
+assert(popupShows("Ping"), "finished again: on the popup")
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+fieldsOf(WINDOW)[1].text = "Pong"
+WINDOW:find("Save").fn(); logic()
+assert(not objs[POPUP] and overlayText("DONE"), "edited: the popup gone, the timer still done")
+PluginShutdown()
+
+-- the plugin window's "Stop sound", while any sound repeats (say, the overlay hidden)
+fresh()
+add("Bell", 3, { repeatSound = true })
+do local stop = VIEW:find("Stop sound")
+assert(stop and stop.sprite == "AUDIO" and stop.root.hidden and stop.o.absolute, "nothing playing: the title's speaker hidden")
+ticks(3 * 50 + 5 + 25)
+assert(not stop.root.hidden and VIEW:find("Stop sound") == stop, "playing: shown, the window not rebuilt")
+before = #played
+stop.fn(); logic(); ticks(12 * 50)
+assert(#played == before and stop.root.hidden and (stop.tooltip.hides or 0) >= 1 and not btn("AUDIO"),
+  "stopped: no more, the speaker and its tooltip gone, the overlay's too: " .. (#played - before)) end
+PluginShutdown()
+
+-- one sound plays once a tick: B finishes in the tick A's repeat of the same sound
+-- is due (A finishes in the first tick; its repeat comes 251 ticks in, as does B's end)
+db["persistent-timers"] = {
+  { name = "A", length = 600, remaining = 0.01, repeatSound = true, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" },
+  { name = "B", length = 600, remaining = 5.01, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" } }
+db["persistent-timers-clock"] = {}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+before = #played
+ticks(1)
+assert(#played == before + 1, "A finished: its alarm")
+ticks(249)
+assert(#played == before + 1 and LIVE["persistent-timers"][2].remaining > 0, "nothing yet")
+ticks(1)
+assert(LIVE["persistent-timers"][2].remaining == 0 and #played == before + 2,
+  "B's finish and A's repeat in one tick: one play: " .. (#played - before))
+PluginShutdown()
+print("OK: repeat and the repeated alarm")
+end)()
+
+-- no timers: the overlay says how to add one (default settings, not the last section's)
 db["persistent-timers"] = {}
+db["persistent-timers-overlay"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
 local emptyText; for _, k in ipairs(PANEL.content.kids) do if tostring(k.content):find("No timers yet") then emptyText = k end end

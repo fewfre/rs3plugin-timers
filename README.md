@@ -14,7 +14,12 @@ it first.
 - **Overlay.** A semi-transparent panel lists your timers. Each row has a
   progress bar, the name, the countdown in the middle ("47h 59:59", or days and hours
   such as "3d 1h" above 48 hours; or PAUSED / DONE), a pause/resume
-  button (restart once the timer is done), and an action-menu button that opens
+  button (restart once the timer is done, which also stops its alarm; on a row
+  240 px wide or more, such as the default overlay's, restart is a button of its
+  own beside it, and pause is greyed out once the timer is done), and while
+  its alarm keeps playing the game's speaker icon just left of it (Stop sound:
+  silences it without restarting; the countdown moves left if it must, to clear
+  it), and an action-menu button that opens
   Restart, Edit and Delete (delete asks first), plus up and down arrows to reorder
   when there is more than one timer (the menu stays open under the moved
   timer). A click elsewhere on the overlay closes it. Like the game's own
@@ -40,25 +45,39 @@ it first.
   next (once the columns are full, adding a timer never moves the others),
   never more columns than timers; fewer show while the overlay is too narrow for them, as a column
   is never under 160 px, or 110 px compact) and **Cards** (side by side, name over countdown, with the
-  pause / restart button beside the name and the menu button below it; each as
+  pause / restart button beside the name and the menu button below it, with the
+  speaker button left of the menu button while its alarm keeps playing (the card
+  keeps its width: a repeating timer's long countdown is cut meanwhile); each as
   wide as its name needs, 110 to 220 px, and never wider than the overlay; they wrap onto new lines, so the overlay's
   width sets how many fit per line). **Compact** makes either
   smaller, without buttons: shorter list rows (name, countdown at the right), or
   small card pills with just the name over the progress fill, each as wide as
-  its name needs (up to 140 px; longer names are cut), as many per line as fit. Hover one for the details,
-  click it for the action menu, which then also has Pause / Resume.
+  its name needs (up to 140 px; longer names are cut), as many per line as fit. Hover one for the details
+  (name, time left, and while it runs when it ends, such as "ends 14:32 UTC", once
+  the time is known), click it for the action menu, which then also has Pause / Resume
+  (while its alarm keeps playing, the click also stops it, as its tooltip says; the
+  game's speaker icon shows meanwhile, in the middle of a pill instead of its name,
+  or just left of a row's countdown).
 - **Add / edit window.** Name (optional; a blank name shows the duration, like
   "1h 30m"), the time as HH : MM : SS (a blank field is 0, showing its HH, MM or SS placeholder; minutes and
-  seconds over 59 carry over, and the most is 999:59:59), "Popup when
+  seconds over 59 carry over, and the most is 999:59:59), "Repeat" (not for a
+  logout or XP timer: it starts again as soon as it finishes, after its alarm
+  and popup, keeping its rhythm across logouts; ticked, it greys out Pulse and the
+  buff bar, which a repeating timer never uses), "Popup when
   finished", "Pulse when finished", "Show in buff bar" (Buff or Debuff shows next
   to it while ticked), an alarm sound
   (previewed when you pick it): the game's own sound effects and voice lines
-  (sound effects, then "Voice: ..." lines; type in the box to filter), and the
+  (sound effects, then "Voice: ..." lines; type in the box to filter), "Repeat
+  sound until dismissed" (the alarm again every 5 seconds once finished, until you restart,
+  pause, edit or delete the timer, click its speaker button (or, compact, the
+  timer), close its popup, or click the speaker after the plugin window's title; a
+  logout or XP timer also stops it by starting over; not kept past logout), and the
   bar's colours while running and once finished (each a colour picker; Default
   puts both back to the defaults, which follow the plugin window's). Editing
   keeps the time already elapsed, as Alt1 did, and a running timer whose new
   length is already used up finishes there and then (alarm and popup as
-  usual); a finished timer stays finished.
+  usual); a finished timer stays finished, unless the edit turns Repeat on,
+  which starts it.
 - **Finishing.** The alarm plays, the row turns amber (or the timer's own
   finished colour, or the plugin window's default) until restarted (with "Pulse when finished", its bar slowly
   brightens and dims, once every 2 seconds; a bright colour dims a little
@@ -69,7 +88,8 @@ it first.
   wash of the finished colour behind the icon pulses with the bar) until
   restarted, and with
   "Popup when finished" a popup shows the timer's name (names collect if
-  several finish). It starts at the top centre of the game screen; drag its
+  several finish; a repeating timer keeps one line however many rounds end
+  while it's up, and restarting or editing a timer takes its line off). It starts at the top centre of the game screen; drag its
   title bar to move it while the game's interface is unlocked (the spot is
   saved). It closes after 5 seconds by default
   (set in the plugin window; 0 keeps it until closed), not counting while the
@@ -293,7 +313,11 @@ background pulse, removal on restart or delete, switching interface mode and
 hopping worlds with one showing, logging out with one showing:
 see src/buff_bar.lua on the crash that guards against), catch-up
 for time logged out from the game clock (with the clock shown) and from chat
-timestamps (also with chat timestamps hidden). Not yet confirmed:
+timestamps (also with chat timestamps hidden), repeating timers (Repeat, and
+turning it on for a finished one), "Repeat sound until dismissed" with its ways
+to stop (the speaker buttons on rows and cards, the compact marker and click, the
+popup's X, the plugin window's speaker),
+and wide rows' own Restart button. Not yet confirmed:
 - **Loading screens.** Timers count down per `Event.Logic` tick. If ticks pause
   during loading screens, the time lost is only corrected by the game clock's next
   minute change, which needs the clock shown; with only chat access, nothing
@@ -315,6 +339,8 @@ timestamps (also with chat timestamps hidden). Not yet confirmed:
   the client with a probe; see src/monitors/activity.lua).
 - **The XP timer** beyond its restart (gaining XP resets it in the client): whether
   Event.SkillTransmit fires for every skill at login (src/monitors/xp.lua).
+- **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
+  (spec/ui_smoke.lua).
 - **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
   off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
   clock only, and the warning when the clock is hidden.

@@ -85,6 +85,8 @@ local tickCount = 0 -- Event.Logic ticks since load
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/buff_bar.lua)
 ---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/monitors/activity.lua, src/monitors/xp.lua)
+---@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
+---@field repeatSound boolean its alarm plays again every Timers.SOUND_EVERY s once finished, until dismissed
 
 if not prettyui then
 	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
@@ -96,6 +98,8 @@ local clock = Clock.new(savedAt)
 
 -- Timers running at load, waiting for the time: what the chat line reports on.
 local runningAtLoad = {}
+-- Timers that have finished since load (a repeating one never shows as finished).
+local finishedSinceLoad = {}
 for _, t in ipairs(timers) do
 	if Timers.isWaiting(t) then
 		runningAtLoad[#runningAtLoad + 1] = t
@@ -126,6 +130,12 @@ function app.ticks()
 	return tickCount
 end
 
+-- Now in Unix seconds, nil while the time isn't known (src/clock.lua; from the game
+-- clock, up to a minute behind until its next minute change).
+function app.now()
+	return clock.wall
+end
+
 -- The plugin build layer every plugin draws on; nil outside the game view.
 function app.layer()
 	return ui.Interfaces:GetComponent(id.Component.TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP)
@@ -154,6 +164,36 @@ end
 
 local chatClock -- forward: made once countDown exists (below)
 local onFinished -- forward: defined with the countdown (below); saveTimer uses it
+
+-- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
+-- plays again every SOUND_EVERY seconds, by the seconds until it next does. Not
+-- saved, so it stops at logout. Dismissed (stopSound) by restarting, pausing,
+-- editing or deleting the timer, its speaker button (a click, compact), the finish
+-- popup's X, and for a logout or XP timer, what restarts it.
+local SOUND_EVERY = Timers.SOUND_EVERY
+local soundRepeating = {}
+-- The tick each alarm (by sound number) last played: one sound plays at most once a
+-- tick, whether for a finish or a repeat.
+local playedOnTick = {}
+local function playOnce(soundID)
+	if playedOnTick[soundID] ~= tickCount then
+		playedOnTick[soundID] = tickCount
+		sound.playID(soundID)
+	end
+end
+
+local function stopSound(timer)
+	soundRepeating[timer] = nil
+end
+
+-- The overlay shows its speaker button (compact: marker) while this is true.
+function app.isSoundRepeating(timer)
+	return soundRepeating[timer] ~= nil
+end
+-- The plugin window shows "Stop sound" while this is true.
+function app.isAnySoundRepeating()
+	return next(soundRepeating) ~= nil
+end
 local overlay = Overlay.create(app)
 local editor = Editor.create(app)
 -- Whether the overlay is on screen (built): the plugin window's "Auto-fit width"
@@ -200,6 +240,10 @@ end
 function actions.saveTimer(timer, fields)
 	local finished = false
 	if timer and indexOf(timer) then
+		-- Editing it is seeing it: its sound stops and its popup line goes (the
+		-- popup too, if that was its only line).
+		stopSound(timer)
+		popup.remove({ timer })
 		-- Shortened below the time already run: it finishes now.
 		finished = Timers.applyEdit(timer, fields)
 	else
@@ -212,6 +256,8 @@ function actions.saveTimer(timer, fields)
 		t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
 		-- A preset (actions.openEditor's `adding`) keeps its kind.
 		t.restartOn = timer and timer.restartOn or nil
+		t.repeats = fields.repeats == true and not t.restartOn
+		t.repeatSound = fields.repeatSound == true
 		timers[#timers + 1] = t
 	end
 	if finished then
@@ -225,6 +271,7 @@ function actions.saveTimer(timer, fields)
 end
 
 function actions.togglePause(timer)
+	stopSound(timer)
 	if Timers.isPaused(timer) then
 		Timers.resume(timer)
 	else
@@ -232,6 +279,7 @@ function actions.togglePause(timer)
 	end
 	persist()
 	overlay.refresh()
+	ribbon.refresh()
 end
 
 -- The plugin window's "Add logout timer": a timer that restarts on any activity
@@ -257,6 +305,8 @@ function actions.addXpTimer()
 end
 
 function actions.restart(timer)
+	stopSound(timer)
+	popup.remove({ timer }) -- no longer finished
 	Timers.restart(timer)
 	persist()
 	overlay.refresh()
@@ -269,6 +319,8 @@ function actions.deleteTimer(timer)
 		return
 	end
 	table.remove(timers, i)
+	stopSound(timer)
+	popup.remove({ timer })
 	if editor.isEditing(timer) then
 		editor.destroy() -- its Save would otherwise write into a deleted timer
 	end
@@ -517,12 +569,15 @@ end
 -- built once with all their names.
 function onFinished(list)
 	-- By sound number, so several missing alarms' fallback plays once.
-	local played, names, shown = {}, {}, {}
+	local names, shown = {}, {}
 	for _, timer in ipairs(list) do
+		finishedSinceLoad[timer] = true
 		local soundID = sound.alarmID(timer.sound) -- the fallback for a missing sound
-		if soundID and not played[soundID] then
-			played[soundID] = true
-			sound.playID(soundID)
+		if soundID then
+			playOnce(soundID)
+		end
+		if timer.repeatSound and soundID then
+			soundRepeating[timer] = SOUND_EVERY
 		end
 		if timer.notify then
 			-- Alt1 showed an OS notification; our popup is the in-game equivalent.
@@ -539,6 +594,48 @@ function onFinished(list)
 	persist()
 	overlay.refresh()
 	ribbon.refresh()
+end
+
+-- "Stop sound": a full cell's speaker button, or a click on a compact one, while
+-- the alarm keeps playing.
+function actions.stopSound(timer)
+	stopSound(timer)
+	overlay.refresh() -- the main button is restart or pause again
+	ribbon.refresh()
+end
+
+-- The plugin window's "Stop sound": every timer's.
+function actions.stopAllSounds()
+	soundRepeating = {}
+	overlay.refresh()
+	ribbon.refresh()
+end
+
+-- The finish popup closed with its X: its timers' alarms stop.
+function actions.dismissSounds(list)
+	for _, timer in ipairs(list) do
+		if timer then -- false for a line that isn't a timer's (the test popup)
+			stopSound(timer)
+		end
+	end
+	overlay.refresh()
+	ribbon.refresh()
+end
+
+-- Per tick: play each alarm that's due again (5 s give or take a tick). A sound
+-- already played this tick (for another timer, or a finish) isn't played again.
+local function repeatSounds()
+	for timer, left in pairs(soundRepeating) do
+		left = left - DT
+		if left <= 0 then
+			left = SOUND_EVERY
+			local soundID = sound.alarmID(timer.sound)
+			if soundID then
+				playOnce(soundID)
+			end
+		end
+		soundRepeating[timer] = left -- an existing key: allowed while traversing
+	end
 end
 
 -- The time just became known: what's left of the timers that waited for it is
@@ -648,7 +745,7 @@ local function onChatTime(seconds)
 	local away = clock.saved and math.max(0, seconds - clock.saved) or 0
 	local finished = 0
 	for _, t in ipairs(runningAtLoad) do
-		if t.remaining <= 0 then
+		if finishedSinceLoad[t] then
 			finished = finished + 1
 		end
 	end
@@ -690,10 +787,11 @@ local function updateTimeStatus()
 end
 
 Event.Logic.Subscribe(LOGIC_SUB, function()
+	-- First: everything this handler does is one tick (playOnce counts on it).
+	tickCount = tickCount + 1
 	runDeferred()
 	Clock.advance(clock, DT)
 	countDown(DT)
-	tickCount = tickCount + 1
 	ticksSinceChange = ticksSinceChange + 1
 	local refreshDue = tickCount % REFRESH_TICKS == 0
 	-- Every tick until the first reading lands (so stale times never show), for at
@@ -722,6 +820,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	overlay.onTick(refreshDue)
 	ribbon.onTick()
 	popup.onTick(DT)
+	repeatSounds()
 	buffBar.onTick(tickCount)
 	-- Activity (or an XP gain) restarts the timers that restart on it; one that had
 	-- finished shows at once (and leaves the popup), the others at the next
@@ -730,6 +829,9 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 		if source.take() then
 			local wereDone = Timers.restartAllOn(timers, trigger)
 			if #wereDone > 0 then
+				for _, t in ipairs(wereDone) do
+					stopSound(t)
+				end
 				popup.remove(wereDone)
 				overlay.refresh()
 				ribbon.refresh()

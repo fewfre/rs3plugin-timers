@@ -79,7 +79,7 @@ function M.loadTimers()
 	if type(stored) ~= "table" then
 		return {}, nil
 	end
-	return Timers.normalise(stored.timers), tonumber(stored.savedAt)
+	return Timers.normalise(stored.timers), Timers.finite(stored.savedAt)
 end
 
 -- Save the timers: running ones by their end time, `now` + what's left (wall
