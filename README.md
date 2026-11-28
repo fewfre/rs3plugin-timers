@@ -127,22 +127,26 @@ it first.
   - **Chat access** (optional permission `chatAccess`): exact. At login, when a
     timer was running, the plugin adds one line to your chat (seen only by you),
     reads the time from it, and turns it into a summary such as "Away 10m 15s:
-    2 timers counted down, 1 finished."
+    2 timers counted down, 1 finished." Allowed while timers still wait for the
+    time, the line goes out then.
   - **The game clock** (Settings > Interfaces > Game Clock), shown: at once, up
-    to a minute late. While it's hidden the game doesn't update its time, and a
+    to a minute late; the timers that waited catch up on that minute when it next
+    changes (timers started or restarted meanwhile don't, and until then their end
+    times, saved or in tooltips, are the latest they can be). While it's hidden the game doesn't update its time, and a
     reading from before the last save shows it's hidden. A reading in the save's
     own minute can't tell, so timers wait for the next minute (up to a minute,
     unless chat gives the time first).
-  - **Neither**: the overlay says "Time unknown: show the game clock" and running
-    timers wait until it's shown. If the clock stops changing for over 75
+  - **Neither**: the overlay says "Time unknown: show clock / allow chat" and
+    running timers wait until the clock is shown or chat access is allowed. If the clock stops changing for over 75
     seconds of play (and chat access isn't allowed), the overlay shows a warning
     line: at the next login, timers will wait until it's shown.
 
 ## Permissions
 
-- **`chatAccess` (optional).** Used only to read the current time at login: the
-  plugin adds one local chat line (never sent anywhere), reads its timestamp,
-  and rewrites it into the catch-up summary. It reads no other chat. Chat lines
+- **`chatAccess` (optional).** Used only to read the current time at login (or
+  when allowed later, while timers wait for the time): the plugin adds one local
+  chat line (never sent anywhere), reads its timestamp, and rewrites it into the
+  catch-up summary. It reads no other chat. Chat lines
   can't be removed, so the line stays in your chat. The mod.io description has
   to state this.
 
@@ -342,9 +346,13 @@ and wide rows' own Restart button. Not yet confirmed:
   Event.SkillTransmit fires for every skill at login (src/monitors/xp.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
-- **The no-chat fallback since the chat clock landed**: with `chatAccess` turned
-  off (`ppd persistent-timers chatAccess`), no chat line, catch-up from the game
-  clock only, and the warning when the clock is hidden.
+- **Chat access allowed in the Plugin Hub mid-session** (while timers wait for
+  the time): whether the client grants it without a reload. Granted from a dev
+  plugin's "Chat access" checkbox (Dev section) instead, the line goes out and
+  the timers settle (seen in the client, Nov 2026).
+- **The no-chat fallback since the chat clock landed**: with that checkbox
+  unticked (it revokes `chatAccess` with `ppd`), no chat line, catch-up from the
+  game clock only, and the warning when the clock is hidden.
 - Things inferred from PrettyUI's source (1.3.x; each also found in 1.4.0) rather than its docs (the
   `dockResize` handles, `panel.dock.scroll` (with its `scrollbarVisible` and the
   `_onScrollWheel` handler wheel turns are forwarded to), `panel.dock.container` and

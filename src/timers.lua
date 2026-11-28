@@ -483,7 +483,9 @@ end
 -- seconds, as a string: PersistentDB keeps numbers as 32-bit floats, 128-s steps
 -- near today's Unix time), or a waiting one's own; paused and finished ones by
 -- what's left. `now` nil (the time isn't known): running ones by what's left.
-function Timers.toStored(list, now)
+-- `nowFor(t)` (optional) gives a timer's own `now` instead: main.lua errs late on
+-- the end times of timers that counted real ticks while the clock isn't exact.
+function Timers.toStored(list, now, nowFor)
 	local out = {}
 	for i, t in ipairs(list) do
 		local entry = {
@@ -500,7 +502,8 @@ function Timers.toStored(list, now)
 			repeats = t.repeats == true,
 			repeatSound = t.repeatSound == true,
 		}
-		local endsAt = t.endsAt or (now and Timers.isRunning(t) and now + t.remaining) or nil
+		local at = now and nowFor and nowFor(t) or now
+		local endsAt = t.endsAt or (at and Timers.isRunning(t) and at + t.remaining) or nil
 		if endsAt then
 			entry.endsAt = string.format("%.3f", endsAt)
 		else

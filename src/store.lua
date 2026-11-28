@@ -13,7 +13,7 @@ local M = {}
 -- "persistent-timers-clock", no longer read.)
 local TIMERS_KEY = "persistent-timers-saved"
 local OVERLAY_KEY = "persistent-timers-overlay"
-local DEV_GRANT_KEY = "persistent-timers-dev-chat-grant"
+local DEV_CHAT_KEY = "persistent-timers-dev-chat-access"
 
 -- Default overlay placement, in plugin-layer interface units (top-left area,
 -- clear of the minimap/ribbon on the right).
@@ -87,23 +87,24 @@ end
 -- them. PersistentDB keeps numbers as 32-bit floats (seen in the client's store:
 -- 34.86 comes back as 34.86000061035156), which near today's Unix time (~1.8e9 s)
 -- can only hold multiples of 128 s, so times are stored as strings, which are exact.
-function M.saveTimers(list, now, savedAt)
+-- `nowFor(t)` (optional): a timer's own `now` (Timers.toStored).
+function M.saveTimers(list, now, savedAt, nowFor)
 	PersistentDB:SetStructuredData(TIMERS_KEY, {
 		savedAt = savedAt and string.format("%.3f", savedAt) or nil,
-		timers = Timers.toStored(list, now),
+		timers = Timers.toStored(list, now, nowFor),
 	})
 end
 
--- Dev plugins only (src/monitors/chat_clock.lua): whether chatAccess was self-granted once.
-function M.devChatGrantDone()
-	local stored = PersistentDB:GetStructuredData(DEV_GRANT_KEY)
-	return type(stored) == "table" and stored.done == true
+-- Dev plugins only (src/monitors/chat_clock.lua): the plugin window's "Chat access"
+-- checkbox, whether chatAccess is granted at every load (else revoked). On until
+-- unticked. Not one of the overlay settings: "Reset all settings" keeps it.
+function M.devChatAccess()
+	local stored = PersistentDB:GetStructuredData(DEV_CHAT_KEY)
+	return not (type(stored) == "table" and stored.on == false)
 end
 
-function M.markDevChatGrantDone()
-	if not M.devChatGrantDone() then
-		PersistentDB:SetStructuredData(DEV_GRANT_KEY, { done = true })
-	end
+function M.setDevChatAccess(on)
+	PersistentDB:SetStructuredData(DEV_CHAT_KEY, { on = on == true })
 end
 
 -- { x, y, width, visible, showHeader, showBorder, layout, compact, columns, opacity, manualHeight, height?,

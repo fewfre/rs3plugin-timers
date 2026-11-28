@@ -100,6 +100,8 @@ local clock = Clock.new(savedAt)
 local runningAtLoad = {}
 -- Timers that have finished since load (a repeating one never shows as finished).
 local finishedSinceLoad = {}
+-- Timers restarted since load: they no longer count the time away.
+local restartedSinceLoad = {}
 for _, t in ipairs(timers) do
 	if Timers.isWaiting(t) then
 		runningAtLoad[#runningAtLoad + 1] = t
@@ -121,6 +123,7 @@ local app = {
 	overlaySettings = store.loadOverlay(),
 	actions = {},
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
+	devChatAccess = store.devChatAccess(), -- dev plugins: chat access granted at load (plugin window)
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
 sound.masterBus = app.overlaySettings.masterAlarms
@@ -163,6 +166,9 @@ local function runDeferred()
 end
 
 local chatClock -- forward: made once countDown exists (below)
+-- Whether chat access is granted: read at load, with the refresh and when the dev
+-- checkbox changes it (not every tick).
+local chatAllowed = false
 local onFinished -- forward: defined with the countdown (below); saveTimer uses it
 
 -- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
@@ -186,6 +192,17 @@ local function stopSound(timer)
 	soundRepeating[timer] = nil
 end
 
+-- Timers whose time left came from their saved end time (settle()), while the time
+-- isn't exact. Settled from a game clock reading, the start of its minute, that's
+-- up to a minute too much (from a chat line, whole seconds, up to a second): the
+-- first catch-up (the next minute change, or the chat line) takes it off them. Only them: the others counted real ticks, and it
+-- would end them early (a timer started or restarted in that minute, or while the
+-- time was unknown). A repeating one stays in it through its rounds (each carries
+-- the excess on); a restart leaves it. nil when nothing is owed: once the first
+-- catch-up is done (later ones, ticks missed mid-session, count for every timer),
+-- or once the minute changes with nothing missed. Weak keys: a deleted timer just drops out.
+local owesCatchUp ---@type table<Timer, true>?
+
 -- The overlay shows its speaker button (compact: marker) while this is true.
 function app.isSoundRepeating(timer)
 	return soundRepeating[timer] ~= nil
@@ -208,8 +225,24 @@ local buffBar = BuffBar.create(app)
 local confirmDialog ---@type PrettyUI.Dialog?
 
 -- Save the timers: running ones by their end time, with the time of the save.
+-- A timer's `now` for its end time: the latest the time can be (src/clock.lua),
+-- so one that counted real ticks errs late while the clock isn't exact; `wall` for
+-- one that owes the catch-up, whose time left already has the excess.
+local function endNow(t)
+	if owesCatchUp and owesCatchUp[t] then
+		return clock.wall
+	end
+	return Clock.latest(clock)
+end
+
+-- When a running timer ends (wall seconds), nil while the time isn't known (the
+-- compact tooltip's end time).
+function app.endsAt(t)
+	return clock.wall and endNow(t) + t.remaining
+end
+
 local function persist()
-	store.saveTimers(timers, clock.wall, Clock.saveValue(clock))
+	store.saveTimers(timers, clock.wall, Clock.saveValue(clock), endNow)
 end
 
 local function indexOf(timer)
@@ -244,8 +277,13 @@ function actions.saveTimer(timer, fields)
 		-- popup too, if that was its only line).
 		stopSound(timer)
 		popup.remove({ timer })
+		local wasDone = timer.remaining <= 0
 		-- Shortened below the time already run: it finishes now.
 		finished = Timers.applyEdit(timer, fields)
+		if wasDone and owesCatchUp then
+			-- Repeat turned on for it: a fresh round, counted on real ticks.
+			owesCatchUp[timer] = nil
+		end
 	else
 		local t = Timers.new(fields.name, fields.length)
 		t.notify = fields.notify == true
@@ -307,6 +345,10 @@ end
 function actions.restart(timer)
 	stopSound(timer)
 	popup.remove({ timer }) -- no longer finished
+	if owesCatchUp then
+		owesCatchUp[timer] = nil -- starts over on real ticks
+	end
+	restartedSinceLoad[timer] = true
 	Timers.restart(timer)
 	persist()
 	overlay.refresh()
@@ -551,6 +593,15 @@ function actions.resetSettings()
 	ribbon.remount() -- every control shows its default
 end
 
+-- Dev plugins: the plugin window's "Chat access" checkbox. Granted while timers
+-- wait for the time, the chat line goes out at the next refresh.
+function actions.setDevChatAccess(on)
+	app.devChatAccess = on == true
+	store.setDevChatAccess(app.devChatAccess)
+	chatClock.devSetAccess(app.devChatAccess)
+	chatAllowed = chatClock.available()
+end
+
 function actions.resetOverlayPosition()
 	local d = store.OVERLAY_DEFAULTS
 	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
@@ -641,6 +692,15 @@ end
 -- The time just became known: what's left of the timers that waited for it is
 -- their end less now. Those that ran out while away finish now, together; save.
 local function settle()
+	owesCatchUp = nil
+	if clock.slack > 0 then -- up to a minute behind (game clock), or a second (chat)
+		owesCatchUp = setmetatable({}, { __mode = "k" })
+		for _, t in ipairs(timers) do
+			if Timers.isWaiting(t) then
+				owesCatchUp[t] = true
+			end
+		end
+	end
 	local finished = Timers.settle(timers, clock.wall)
 	if #finished > 0 then
 		onFinished(finished) -- saves
@@ -694,16 +754,23 @@ Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
 
 
 -- Count every timer down by `seconds`, firing finishes (together). `catchUp`: time
--- the clock says was missed, not ticked here (after load, or the chat line's exact
--- time); timers that restart on something (`restartOn`) skip it, since they count
--- from login (for activity, the game's idle timer starts there), so it would only
--- end them early.
+-- the clock says was missed, not ticked here (once the minute changes after a game
+-- clock reading, or the chat line's exact time, or ticks missed later): the first
+-- one only for the timers that owe it (owesCatchUp), and never for one that
+-- restarts on something (`restartOn`), which counts from login (for activity, the
+-- game's idle timer starts there), so it would only end it early. After it, the
+-- time is exact: nothing is owed any more.
 local function countDown(seconds, catchUp)
 	local finished = {}
+	local owed = catchUp and owesCatchUp
 	for _, t in ipairs(timers) do
-		if not (catchUp and t.restartOn) and Timers.tick(t, seconds) then
+		local counts = not catchUp or (not t.restartOn and (not owed or owed[t]))
+		if counts and Timers.tick(t, seconds) then
 			finished[#finished + 1] = t
 		end
+	end
+	if catchUp then
+		owesCatchUp = nil
 	end
 	if #finished > 0 then
 		onFinished(finished)
@@ -713,6 +780,7 @@ end
 -- Read the game clock and count down whatever it says we missed: the time away
 -- on the first reading, missed ticks after that.
 local lastMinute -- the last clock value read, to notice it changing
+local lastRealMinute -- the same, leaving out failed reads (nil or 0)
 local ticksSinceChange = 0 -- logic ticks since it last changed (or since load)
 
 local function syncClock()
@@ -721,11 +789,22 @@ local function syncClock()
 		lastMinute = minute
 		ticksSinceChange = 0
 	end
+	-- A new minute, compared with the last real reading: a failed read (nil, or 0
+	-- before it's sent) and the same minute back again aren't one.
+	local real = (tonumber(minute) or 0) > 0
+	local newMinute = real and minute ~= lastRealMinute
+	if real then
+		lastRealMinute = minute
+	end
 	local behind, known = Clock.observe(clock, minute)
 	if known then
 		settle()
 	elseif behind > 0 then
 		countDown(behind, true)
+	elseif newMinute then
+		-- The minute changed with nothing missed (read late, or `wall` was already
+		-- past its start): the time is as exact as it gets, nothing is owed.
+		owesCatchUp = nil
 	end
 end
 
@@ -738,18 +817,25 @@ local function onChatTime(seconds)
 	else
 		if behind > 0 then
 			countDown(behind, true)
+		else
+			owesCatchUp = nil -- nothing missed: as exact as it gets
 		end
 		persist()
 		overlay.refresh()
 	end
-	local away = clock.saved and math.max(0, seconds - clock.saved) or 0
-	local finished = 0
+	-- Away: from the save to the load (the line may come later, once chat access
+	-- is allowed). The timers that were running then and still are in the list, not
+	-- restarted since.
+	local away = clock.saved and math.max(0, seconds - tickCount * DT - clock.saved) or 0
+	local n, finished = 0, 0
 	for _, t in ipairs(runningAtLoad) do
-		if finishedSinceLoad[t] then
-			finished = finished + 1
+		if indexOf(t) and not restartedSinceLoad[t] then
+			n = n + 1
+			if finishedSinceLoad[t] then
+				finished = finished + 1
+			end
 		end
 	end
-	local n = #runningAtLoad
 	return string.format("[Persistent Timers] Away %s: %d timer%s counted down%s.",
 		Timers.initialLabel(away), n, n == 1 and "" or "s",
 		finished > 0 and string.format(", %d finished", finished) or "")
@@ -757,19 +843,25 @@ end
 
 chatClock = ChatClock.create(onChatTime)
 
--- At load only (the summary is about the time away), and only when something was
--- running and there's a saved time. Chat access granted mid-session is used from
--- the next login.
+-- Once a load, and only when something was running and there's a saved time: at
+-- load, or later while timers still wait for the time, as soon as chat access is
+-- granted (checked with the refresh). Not once the time is known: the summary is
+-- about the time away.
+-- Seen in the client (Nov 2026) with the dev plugin's "Chat access" checkbox: the
+-- line goes out and the timers settle. ponytail: granting it in the Plugin Hub
+-- (a published plugin) mid-session, without a reload, isn't seen yet.
+local chatAskedAt = 0 -- the tick the chat line was posted
 local function requestChatTime()
-	if #runningAtLoad > 0 and clock.saved then
-		chatClock.request()
+	if #runningAtLoad > 0 and clock.saved and chatClock.request() then
+		chatAskedAt = tickCount
 	end
 end
 
 -- The overlay's notice while any timer waits for the time (not once all that waited
 -- were restarted or deleted): "checking" for the first
 -- second (the game clock is read every tick), or while the chat line is on its way
--- (a few seconds at most); then "unknown", until the game clock gives it.
+-- (a few seconds at most); then "unknown" ("noChat" while chat access isn't
+-- granted, to suggest it), until the game clock or a chat line gives it.
 -- Seen in the client: settled at login from the game clock alone and from chat
 -- alone; "unknown" with neither, settling as soon as the clock is shown.
 local function updateTimeStatus()
@@ -777,8 +869,8 @@ local function updateTimeStatus()
 	if not Clock.known(clock) and Timers.anyWaiting(timers) then
 		local checking = (tickCount <= FAST_CLOCK_TICKS and not clock.hidden)
 			or (clock.confirming and tickCount <= CONFIRM_TICKS)
-			or (chatClock.pending() and tickCount <= CHAT_WAIT_TICKS)
-		status = checking and "checking" or "unknown"
+			or (chatClock.pending() and tickCount <= chatAskedAt + CHAT_WAIT_TICKS)
+		status = checking and "checking" or chatAllowed and "unknown" or "noChat"
 	end
 	if status ~= app.timeStatus then
 		app.timeStatus = status
@@ -796,11 +888,14 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	local refreshDue = tickCount % REFRESH_TICKS == 0
 	-- Every tick until the first reading lands (so stale times never show), for at
 	-- most a second; then, and after it lands, with the refresh.
+	if refreshDue then
+		chatAllowed = chatClock.available()
+	end
 	if refreshDue or (not clock.wall and tickCount <= FAST_CLOCK_TICKS) then
 		syncClock()
 		-- Warn while the game clock looks hidden, unless chat gives the exact time at
 		-- login instead; clear as soon as it changes again.
-		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not chatClock.available()
+		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not chatAllowed
 		if stale ~= app.clockStale then
 			app.clockStale = stale
 			overlay.invalidate()
@@ -842,13 +937,17 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 		ribbon.refresh()
 		buffBar.sync()
 		listenForRestarts()
+		if not Clock.known(clock) and Timers.anyWaiting(timers) then
+			requestChatTime() -- chat access may have been granted since (once a load)
+		end
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
 end)
 
 syncClock() -- the time before the overlay first draws (the clock is usually readable at load)
-chatClock.devSelfGrant(store)
+chatClock.devSetAccess(app.devChatAccess)
+chatAllowed = chatClock.available()
 requestChatTime()
 updateTimeStatus()
 overlay.build()

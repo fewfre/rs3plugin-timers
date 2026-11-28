@@ -200,6 +200,15 @@ function M.create(app)
 		end
 		sprite = sprite or spriteID()
 		local ok, handle = pcall(want.kind == "buff" and bar.addBuff or bar.addDebuff, {
+			-- PrettyUI's automatic component IDs for the entry (and its tooltip), as for
+			-- our roots: without it, its legacy allocation, which logs a notice to the
+			-- console (seen in the client, Nov 2026) and goes in PrettyUI v2. Read from
+			-- these options in PrettyUI 1.3.3's buff_bar.lua (Components.policyOf); the
+			-- Buff Bar docs don't list it. With it, the notice no longer shows (seen in
+			-- the client, Nov 2026).
+			-- ponytail: that the entries, their tooltips and the pulse look as before
+			-- isn't checked yet.
+			categoryID = "auto",
 			spriteID = sprite,
 			label = LABEL,
 			labelRgba = LABEL_RGBA,

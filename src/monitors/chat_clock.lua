@@ -30,22 +30,23 @@ local function granted()
 end
 
 -- A dev plugin (loaded from dev_plugins) has no Plugin Hub to grant permissions,
--- and `ppe` typed in the console didn't take; requesting then enabling from the
--- plugin's own load did (as for UberMouse/rsplugins' dev-bridge). Done once per
--- install (remembered in the store), so turning it off later with
--- `ppd persistent-timers chatAccess` sticks, e.g. to test without chat.
+-- `ppe` typed in the console didn't take, and `prl` clears what was granted (seen
+-- in the client, Nov 2026); requesting then enabling from the plugin itself did
+-- (as for UberMouse/rsplugins' dev-bridge). So the plugin window's dev-only "Chat
+-- access" checkbox (store.devChatAccess) sets it at every load and when ticked:
+-- on grants it, off revokes it, to test without chat.
+-- ponytail: `ppd` run from the plugin isn't seen in the client yet.
 -- Published (not a dev plugin), this does nothing.
-local function devSelfGrant(store)
+local function devSetAccess(on)
 	if not dev.isDevPlugin() then
 		return
 	end
-	if store.devChatGrantDone() or granted() then
-		store.markDevChatGrantDone()
-		return
+	if on and not granted() then
+		pcall(ExecuteConsoleCommand, "ppr persistent-timers")
+		pcall(ExecuteConsoleCommand, "ppe persistent-timers chatAccess")
+	elseif not on and granted() then
+		pcall(ExecuteConsoleCommand, "ppd persistent-timers chatAccess")
 	end
-	pcall(ExecuteConsoleCommand, "ppr persistent-timers")
-	pcall(ExecuteConsoleCommand, "ppe persistent-timers chatAccess")
-	store.markDevChatGrantDone()
 end
 
 -- onTime(seconds) is called with the exact Unix time; it returns the text to put
@@ -110,7 +111,7 @@ function M.create(onTime)
 	end
 
 	return {
-		devSelfGrant = devSelfGrant,
+		devSetAccess = devSetAccess,
 		request = request,
 		-- True when chat can give the exact time (the permission is granted).
 		available = granted,

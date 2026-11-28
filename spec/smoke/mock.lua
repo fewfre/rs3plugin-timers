@@ -147,7 +147,7 @@ setmetatable(db, {
 local TimersModule = require("src/timers")
 local realToStored = TimersModule.toStored
 ---@diagnostic disable-next-line: duplicate-set-field
-TimersModule.toStored = function(list, now) LIVE["persistent-timers"] = list; return realToStored(list, now) end
+TimersModule.toStored = function(list, ...) LIVE["persistent-timers"] = list; return realToStored(list, ...) end
 PersistentDB = { GetStructuredData=function(_,k) return db[k] end,
   Delete=function(_,k)
     if inPrettyUI then error("Unable to delete persistent DB value - missing local plugin information") end
@@ -345,6 +345,9 @@ BUFFBAR_MISSING = false
 do
   local function adder(kind) return function(o)
     if BUFFBAR_MISSING then return nil end
+    -- PrettyUI 1.3.3 allocates the entry's components by these options' policy:
+    -- without "auto", legacy (and its console notice)
+    assert(o.categoryID == "auto", "a buff bar entry without categoryID = \"auto\"")
     -- like PrettyUI 1.3.0's handles: its entry (with its background) by id, in its bar
     local h = { kind = kind, o = o, live = true, _id = #BUFFS + 1000 * (MOCK_BUFF_IDS or 0),
       _bar = { entriesByID = {} } }

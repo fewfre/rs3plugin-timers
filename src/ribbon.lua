@@ -34,10 +34,10 @@ local function flipCaret(button, up)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings, isAnySoundRepeating()
+--   timers, Timers, overlaySettings, isAnySoundRepeating(), devChatAccess (dev plugins)
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
 --            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
---            addLogoutTimer(), addXpTimer(), stopAllSounds(), ...
+--            addLogoutTimer(), addXpTimer(), stopAllSounds(), setDevChatAccess(bool), ...
 --   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
@@ -470,6 +470,14 @@ function M.create(app)
 				actions.resetSettings()
 			end))
 			addHint(v, "Dev plugins only. Every setting in this window back to its default, as after a fresh install; timers are kept.")
+			v:AddCheckboxButton({
+				{ text = "Chat access", value = "chat", selected = app.devChatAccess },
+			}, {
+				onChange = app.defer(function(_, _, _, selected)
+					actions.setDevChatAccess(selected)
+				end),
+			})
+			addHint(v, "Dev plugins only. Grants the chatAccess permission at every load (prl clears it), or revokes it to test without chat. Ticked while timers wait for the time, the chat line goes out then.")
 		end
 	end
 

@@ -51,6 +51,7 @@
 
 local store = require("src/store") -- the default width and the narrowest column
 local textfit = require("src/textfit")
+local InfoIcon = require("src/info_icon") -- the notice line's (i), carrying its tooltip
 local Pulse = require("src/pulse")
 local TimerColours = require("src/timers") -- fillOf / doneOf (app.Timers in create)
 
@@ -88,19 +89,30 @@ local function timeWidth(text)
 	return w
 end
 local WARN_H = 20 -- the notice line under the rows (the time, or the game clock hidden)
+local WARN_ICON_GAP = 4 -- between the notice and its (i)
 -- While main.lua doesn't know the time yet (app.timeStatus), in place of the
 -- "game clock hidden" warning: timers that were running wait for it.
 local TIME_NOTICES = {
 	checking = {
 		text = "Checking the time...",
-		tip = "Timers that were running wait for the time, from the game clock or the chat line"
-			.. " at login, to count the time you were away.",
+		tip = "Timers that were running wait for the time, to count the time you were away."
+			.. " The game clock gives only whole minutes, and right after a relog its reading may"
+			.. " be an old one, so they can wait until its minute next changes (up to a minute)."
+			.. " With chat access allowed (Plugin Hub), the exact time comes from a chat line"
+			.. " instead, without the wait.",
 	},
 	unknown = {
 		text = "Time unknown: show the game clock",
 		tip = "Timers that were running can't count the time you were away until the plugin"
-			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock); for"
-			.. " the next login, chat access (Plugin Hub) gives it too.",
+			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock).",
+	},
+	-- The same, while chat access isn't granted: it gives the time too (from a chat line).
+	noChat = {
+		text = "Time unknown: show clock / allow chat",
+		tip = "Timers that were running can't count the time you were away until the plugin"
+			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock), or"
+			.. " allow this plugin chat access in the Plugin Hub: it then reads the time from"
+			.. " a chat line it posts.",
 	},
 }
 local WARN_TEXT = "Game clock hidden: timers will wait at login"
@@ -488,10 +500,11 @@ end
 --   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columns,
 --     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
---   timeStatus: nil (the time is known), "checking" or "unknown": a notice instead
+--   timeStatus: nil (the time is known), "checking", "unknown" or "noChat": a notice instead
 --   defer(fn), ticks() -> Event.Logic ticks since load
 --   isSoundRepeating(t): its alarm keeps playing (the speaker button, or marker, shows)
 --   now() -> the wall-clock time in Unix seconds, nil while unknown (end times)
+--   endsAt(t) -> when a running timer ends (Unix seconds; late rather than early)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
 --            moveTimer(t, delta), setOverlayVisible(bool), setOverlayLayout(key),
 --            saveOverlay(), stopSound(t)
@@ -851,8 +864,14 @@ function M.create(app)
 		if header.warning then
 			-- Under the last line: a width drag can change the number of lines.
 			header.warning:SetPos(PAD, listTop + linesHeight(layoutName, lines) + ROW_GAP)
-			header.warning:SetSize(innerWidth, WARN_H)
-			header.warning.content = textfit.fit(header.warningText or WARN_TEXT, innerWidth)
+			-- Its (i) right after the text, which is cut to leave room for it.
+			local textW = innerWidth - InfoIcon.SIZE - WARN_ICON_GAP
+			local fitted = textfit.fit(header.warningText or WARN_TEXT, textW)
+			header.warning:SetSize(textW, WARN_H)
+			header.warning.content = fitted
+			local y = listTop + linesHeight(layoutName, lines) + ROW_GAP
+			local shownW = math.min(textW, textfit.width(fitted) or textW)
+			header.warningIcon:SetPos(PAD + shownW + WARN_ICON_GAP, y + (WARN_H - InfoIcon.SIZE) // 2)
 		end
 		local cellW, h = per and cellWidth(innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
@@ -1515,11 +1534,20 @@ function M.create(app)
 		if shown then
 			-- main.lua sets timeStatus and clockStale, and asks for a rebuild when they change.
 			local warn = text(content, PAD, listTop + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
-			warn.enabled = true -- receive hover, for the tooltip
-			closesMenu(warn) -- the tooltip makes it take clicks
+			warn.enabled = true -- a click on it closes a menu, as anywhere on the overlay
+			closesMenu(warn)
 			forwardsWheel(warn)
-			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(warn, content, { text = shown.tip, placement = "above" })
+			-- The tooltip goes on an (i) after the text (placed by layout()), as in the
+			-- plugin window: hovering plain text for one isn't obvious.
+			local icon = native(ui.Sprite, content)
+			icon.spriteID = InfoIcon.SPRITE
+			icon:SetSize(InfoIcon.SIZE, InfoIcon.SIZE)
+			icon.enabled = true -- receive hover, for the tooltip
+			closesMenu(icon) -- the tooltip makes it take clicks
+			forwardsWheel(icon)
+			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(icon, content, { text = shown.tip, placement = "above" })
 			header.warning = warn
+			header.warningIcon = icon
 			header.warningText = shown.text
 		end
 		layout()
@@ -1817,7 +1845,7 @@ function M.create(app)
 						or display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
 						or paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
 						or done and "done" or Timers.countdownLabel(t.remaining) .. " left"
-						.. (now and ", " .. Timers.endTimeLabel(now + t.remaining, now) or ""))
+						.. (now and ", " .. Timers.endTimeLabel(app.endsAt(t), now) or ""))
 					if row.tipShown ~= tipText then
 						row.tip:SetText(tipText)
 						row.tipShown = tipText

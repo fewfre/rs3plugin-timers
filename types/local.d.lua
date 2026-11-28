@@ -30,6 +30,9 @@ function audio.SoundPlaybackParams.new() end
 ---@class PrettyUI.WindowOptions
 ---@field categoryID? "auto"
 
+---@class PrettyUI.BuffBarOptions
+---@field categoryID? "auto" The entry's component IDs (source: 1.3.x and 1.4.0 buff_bar.lua, Components.policyOf).
+
 ---@class PrettyUI.Sprite
 ---@field root ui.Sprite Its sprite (source).
 

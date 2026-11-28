@@ -134,6 +134,11 @@
   icon, tooltip and visibility; the font, border and background are set when adding.
   src/buff_bar.lua pulses the background through the internal entry lookup the handle
   methods use, guarded: without it, no pulse there.
+  Pass `categoryID = "auto"` in `addBuff`/`addDebuff`'s options too (read via
+  `Components.policyOf` in its source; its docs don't list it): without it the entry
+  takes the legacy allocation and PrettyUI logs its "legacy category allocation"
+  notice to the console (seen in the client, Nov 2026). The smoke mock's BuffBar
+  checks for it.
 
 ## API gotchas (confirmed)
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026). Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
@@ -166,8 +171,11 @@
   before it's drawn; blanking it leaves an empty line (with its time prefix). Lines
   can't be removed. For a dev plugin, `ppe` typed in the console didn't grant the
   permission; `ExecuteConsoleCommand("ppr <plugin>")` then `("ppe <plugin> chatAccess")`
-  from the plugin's load did (src/monitors/chat_clock.lua does this only for dev plugins, once per
-  install, so a later `ppd persistent-timers chatAccess` sticks for testing without chat).
+  from the plugin's load did, and `prl` clears it again (seen in the client, Nov 2026). So a dev
+  plugin's window has a "Chat access" checkbox (Dev section, on by default, kept by "Reset all
+  settings"): ticked, src/monitors/chat_clock.lua grants it at every load and at once;
+  unticked, it revokes it (`ppd`) to test without chat. Ticking it while timers wait for the
+  time stands in for allowing it in the Plugin Hub mid-session.
 - `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
   Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
   strings.

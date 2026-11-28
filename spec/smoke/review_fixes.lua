@@ -20,6 +20,16 @@ local function warnLine()
   end
 end
 assert(warnLine() and warnLine().y == 2 * 44 + 4 + 4, "warning under two lines of cards: " .. tostring(warnLine() and warnLine().y))
+-- its tooltip is on an (i) right after the text, not on the text
+local function warnIcon()
+  for _, k in ipairs(PANEL.content.kids) do if k.spriteID == 503 then return k end end
+end
+local warnTip; for _, t in ipairs(TIPS) do if objs[t] and t.target == warnIcon() then warnTip = t end end
+assert(warnIcon() and warnIcon().enabled and warnTip and warnTip.text.text:find("only updates its clock"), "the (i) carries the tooltip")
+assert(warnIcon().x == 4 + #warnLine().content * 7 + 4 and warnIcon().y == warnLine().y + 1,
+  "...placed after the text: " .. tostring(warnIcon().x) .. ", " .. tostring(warnIcon().y))
+for _, t in ipairs(TIPS) do assert(not (objs[t] and t.target == warnLine()), "no tooltip on the text itself") end
+assert(warnLine().enabled, "the text still takes clicks (closing a menu)")
 PANEL.dockResize.dragState = {}
 PANEL:SetSize(600, PANEL.height); logic()
 assert(warnLine().y == 44 + 4, "...and under the one line left after widening: " .. warnLine().y)
