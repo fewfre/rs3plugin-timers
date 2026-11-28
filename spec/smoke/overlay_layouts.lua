@@ -10,13 +10,13 @@ db["persistent-timers"] = {
   { name = "four", length = 3600, remaining = 2400 },
   { name = "five", length = 3600, remaining = 3000 },
 }
-db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "multi" } -- old name: not supported
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "multi" } -- not a layout: the default
 db["persistent-timers-clock"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
 local layoutRadio; for _, a in ipairs(VIEW.added) do if a.GetSelectedValue then layoutRadio = a end end
 local compactBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.compact ~= nil then compactBox = a end end
-assert(layoutRadio and layoutRadio:GetSelectedValue() == "list", "layout choice in the plugin window: the old 'multi' falls back to List")
+assert(layoutRadio and layoutRadio:GetSelectedValue() == "list", "layout choice in the plugin window: an unknown layout falls back to List")
 assert(layoutRadio.o.inline and #layoutRadio.choices == 2 and layoutRadio.choices[1].text == "List"
   and layoutRadio.choices[2].text == "Cards", "two radio buttons side by side")
 assert(compactBox and compactBox:IsSelected("compact") == false and db["persistent-timers-settings"].overlayCompact ~= true, "not compact by default")

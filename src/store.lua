@@ -27,12 +27,10 @@ function M.loadTimers()
 	return Timers.normalise(stored.timers), Timers.finite(stored.savedAt)
 end
 
--- Save the timers: running ones by their end time, `now` + what's left (wall
--- seconds; nil if the time isn't known), and `savedAt` (wall seconds, or nil) with
--- them. PersistentDB keeps numbers as 32-bit floats (seen in the client's store:
--- 34.86 comes back as 34.86000061035156), which near today's Unix time (~1.8e9 s)
--- can only hold multiples of 128 s, so times are stored as strings, which are exact.
--- `nowFor(t)` (optional): a timer's own `now` (Timers.toStored).
+-- Save the timers (Timers.toStored: running ones by their end time) with `savedAt`.
+-- `now` and `savedAt` are wall seconds, nil while the time isn't known; `nowFor(t)`
+-- (optional) gives a timer's own `now`. Times are stored as strings: PersistentDB
+-- keeps numbers as 32-bit floats, only multiples of 128 s near today's Unix time.
 function M.saveTimers(list, now, savedAt, nowFor)
 	PersistentDB:SetStructuredData(TIMERS_KEY, {
 		savedAt = savedAt and string.format("%.3f", savedAt) or nil,
@@ -40,10 +38,10 @@ function M.saveTimers(list, now, savedAt, nowFor)
 	})
 end
 
--- Dev plugins only (src/time/chat_clock.lua): the plugin window's "Chat access"
--- checkbox, whether chatAccess is granted at every load (else revoked). On until
--- unticked. Not one of the settings (src/settings.lua): "Reset all settings" keeps it.
--- DORMANT with the chat fallback (src/time/chat_clock.lua).
+-- Dev plugins only: the plugin window's "Chat access" checkbox, whether chatAccess
+-- is granted at every load (else revoked; src/time/chat_clock.lua). On until
+-- unticked, and not one of the settings, so "Reset all settings" keeps it.
+-- DORMANT with the chat fallback.
 function M.devChatAccess()
 	local stored = PersistentDB:GetStructuredData(DEV_CHAT_KEY)
 	return not (type(stored) == "table" and stored.on == false)
@@ -53,9 +51,9 @@ function M.setDevChatAccess(on)
 	PersistentDB:SetStructuredData(DEV_CHAT_KEY, { on = on == true })
 end
 
--- Dev plugins only (src/time/sync.lua readSystemTime): the plugin window's "Use PC clock"
--- checkbox. Unticked, the PC's clock is skipped at load, to test the fallbacks (the
--- game clock, the chat line). On until unticked; "Reset all settings" keeps it.
+-- Dev plugins only: the plugin window's "Use PC clock" checkbox. Unticked, the PC's
+-- clock is skipped at load (src/time/sync.lua), to test the game clock and the chat
+-- line. On until unticked; "Reset all settings" keeps it.
 function M.devPcClock()
 	local stored = PersistentDB:GetStructuredData(DEV_PC_CLOCK_KEY)
 	return not (type(stored) == "table" and stored.on == false)

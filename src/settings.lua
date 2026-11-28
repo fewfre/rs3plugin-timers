@@ -26,9 +26,9 @@ local M = {}
 ---@field popupX number? the finish popup's spot (nil: the default, top centre)
 ---@field popupY number?
 ---@field popupSeconds integer how long the finish popup stays (0: until closed)
----@field useMasterAudioBus boolean alarms (and previews) on the master bus, past the game's sound sliders
----@field defaultFillColour string? the running bar colour of timers without their own, "RRGGBB" (nil: src/ui/colour.lua's DEFAULT_FILL)
----@field defaultDoneColour string? the finished bar colour of timers without their own (nil: DEFAULT_DONE)
+---@field useMasterAudioBus boolean alarms and previews on the master bus, past the game's sliders
+---@field defaultFillColour string? "RRGGBB", running timers without their own (nil: Colour.DEFAULT_FILL)
+---@field defaultDoneColour string? "RRGGBB", finished timers without their own (nil: Colour.DEFAULT_DONE)
 
 -- The defaults. The overlay's spot is in plugin-layer interface units: the top-left
 -- area, clear of the minimap/ribbon on the right.

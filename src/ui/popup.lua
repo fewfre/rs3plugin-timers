@@ -102,8 +102,8 @@ function M.create(app)
 			y = y,
 			width = WIDTH,
 			height = height,
-			-- PrettyUI windows are at least 140 tall, which left a one-name popup with
-			-- 50 px spare under the name; it's exactly as tall as its lines instead.
+			-- PrettyUI windows are at least 140 tall, which would leave a one-name popup
+			-- 50 px spare under the name: this makes it exactly as tall as its lines.
 			minHeight = height,
 			scrollable = false,
 			destroyOnClose = true,

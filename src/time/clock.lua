@@ -95,11 +95,11 @@ local function observeAt(c, seconds, saveAhead)
 	return 0, false
 end
 
--- Feed a reading that it is now at least `seconds` (Unix seconds): the time from the
--- PC's clock or a chat line's timestamp, to the second (observe() for the game clock's minutes). Returns
--- the seconds running timers should count down for what the ticks didn't cover
--- (0 the first time), and true when this reading made the time known. Never moves
--- `wall` back, so readings can come in any order.
+-- Feed a reading that it is now at least `seconds` (Unix seconds): the PC's clock or
+-- a chat line's timestamp, to the second (observe() takes the game clock's minutes).
+-- Returns the seconds running timers should count down for what the ticks didn't
+-- cover (0 the first time), and true when this reading made the time known. Never
+-- moves `wall` back, so readings can come in any order.
 ---@param c Clock
 ---@param seconds number?
 ---@return number behind, boolean known
@@ -120,18 +120,18 @@ function M.observeSeconds(c, seconds)
 	return behind, known
 end
 
--- Feed a game clock reading (epoch minutes): it is now at least the minute's start,
--- unless the minute ended before the last save (the clock is hidden: ignored), or
--- is the save's own minute (maybe hidden: ignored until it changes). Once the
--- reading has changed this load, the clock is shown and live: the save's own
--- minute is then current (the save is a floor, as usual), and a minute that ended
--- before the save means the save came from a clock that was ahead (the PC's, set
--- back since): the clock is taken over the save, or the time would stay unknown
--- until real time passed the save.
+-- Feed a game clock reading (epoch minutes): it is now at least the minute's start.
+-- Ignored while it may be a hidden clock's old minute: one that ended before the
+-- last save, or the save's own minute (until it changes). Once the reading has
+-- changed this load, the clock is shown and live: the save's own minute is then
+-- current (the save is a floor, as usual), and a minute that ended before the save
+-- means the save came from a clock that was ahead (the PC's, set back since), so
+-- the game clock wins over the save; otherwise the time would stay unknown until
+-- real time passed the save.
 -- The first reading this load isn't a minute change: with the time already known
--- (the PC's clock), now is somewhere in that minute, so it only narrows `slack`
--- (or, ahead of `wall`, moves `wall` up to the minute's start, with the rest of
--- the minute as slack).
+-- (the PC's clock), now is somewhere in that minute, so it only narrows `slack` (or,
+-- if it's ahead of `wall`, moves `wall` up to the minute's start, the rest of the
+-- minute as slack).
 ---@param c Clock
 ---@param minute number?
 ---@return number behind, boolean known

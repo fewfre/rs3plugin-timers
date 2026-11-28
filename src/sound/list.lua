@@ -3,16 +3,16 @@
 -- Data only; src/sound/controller.lua looks the names up and plays them. Edit the lists here.
 
 -- Display label -> sound. Every alarm is one of the game's own sounds: `name` is
--- its name, looked up in id.Sound when played, so a game update that renumbers
--- sounds can't make it play the wrong one; it is also the key stored with a timer. Names come from the game's sound name table (README,
--- "Game sound IDs"). Sound effects come first, then voice lines ("Voice: ...").
--- Labels say where a sound is from (minigame, skill) and voice lines who says
--- them, where that's known (for the Croesus lines the speaker isn't clear from
--- the name). No sound files are bundled: Jagex's guidelines put custom resources
--- such as sounds under extra review.
+-- its name, the key stored with a timer, and looked up in id.Sound when played, so
+-- a game update that renumbers sounds can't make it play the wrong one. Names come
+-- from the game's sound name table (README "Game sound IDs"). Sound effects come
+-- first, then voice lines ("Voice: ..."). Labels say where a sound is from
+-- (minigame, skill), and voice lines who says them where that's known (the Croesus
+-- lines' names don't make the speaker clear). No sound files are bundled: Jagex's
+-- guidelines put custom resources such as sounds under extra review.
 -- "" is None (silent). Stored timers keep the key, so reordering is safe. A key
--- that is no longer here, or whose name the game no longer knows, is missing:
--- the first of FALLBACK_SOUNDS the game has plays instead, and the editor says so.
+-- that's no longer here, or whose name the game no longer knows, is missing: the
+-- first of FALLBACK_SOUNDS the game has plays instead, and the editor says so.
 local SOUNDS = {
 	{ label = "None", key = "" },
 	{ label = "Achievement", name = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" },

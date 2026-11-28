@@ -130,18 +130,16 @@ function M.create(app, clock, host)
 		chatAllowed = now
 	end
 
-	-- The time at load from the PC's clock (src/time/system_clock.lua: Lua's
-	-- os.time() if the sandbox has it, else math.randomseed()), if it can be trusted
-	-- (Clock.plausibleNow): then the timers settle at once, to the second, without the
-	-- game clock or chat access. Read once (each read reseeds math.random).
-	-- Otherwise, the game clock and the chat line as before.
-	-- The game clock's reading is what can tell a PC clock that's wrong (Clock.plausibleNow),
-	-- so while it isn't sent yet (nil or 0) the read waits for it, up to
-	-- FAST_CLOCK_TICKS (onTick calls this again while `pcPending`), and then goes
-	-- ahead unchecked against it.
-	-- Seen in the client (a dev plugin with temporary logging, Nov 2026): loaded at
-	-- client start, the game clock was already sent and nothing waited. The wait
-	-- stays as a guard: it costs nothing when the clock is there.
+	-- The time at load from the PC's clock (src/time/system_clock.lua: os.time() if
+	-- the sandbox has it, else math.randomseed()), if it can be trusted
+	-- (Clock.plausibleNow): then the timers settle at once, to the second. Read once,
+	-- as each read reseeds math.random. Otherwise the game clock and the chat line
+	-- give the time.
+	-- The game clock's reading is what can tell a wrong PC clock, so while it isn't
+	-- sent yet (nil or 0) the read waits for it, up to FAST_CLOCK_TICKS (onTick calls
+	-- this again while `pcPending`), then goes ahead unchecked against it. In the
+	-- client the game clock was already sent at load (dev logging, Nov 2026), so
+	-- nothing waited; the wait costs nothing then.
 	-- ponytail: a load where the game clock isn't sent yet isn't seen in the client.
 	local pcPending = false
 	-- The PC's time was refused for being before the last save: the save may be the
@@ -190,11 +188,11 @@ function M.create(app, clock, host)
 		end
 	end
 
-	-- The overlay's notice while any timer waits for the time (not once all that waited
-	-- were restarted or deleted): "checking" for the first
-	-- second (the game clock is read every tick), or while the chat line is on its way
-	-- (a few seconds at most); then "unknown" ("noChat" while chat access isn't
-	-- granted, to suggest it), until the game clock or a chat line gives it.
+	-- The overlay's notice while any timer waits for the time (not once all that
+	-- waited were restarted or deleted): "checking" for the first second (the game
+	-- clock is read every tick), or while the chat line is on its way (a few seconds
+	-- at most); then "unknown" ("noChat" while chat access isn't granted, to suggest
+	-- it), until the game clock or a chat line gives it.
 	-- Seen in the client: settled at login from the game clock alone and from chat
 	-- alone; "unknown" with neither, settling as soon as the clock is shown.
 	-- With the PC's time refused for being before the save (pcBeforeSave), a game

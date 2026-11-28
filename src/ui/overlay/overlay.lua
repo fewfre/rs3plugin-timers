@@ -3,14 +3,14 @@
 -- A semi-transparent PrettyUI Panel on the plugin build layer. It follows the
 -- game's interface lock, like the game's own interfaces: locked, it can't be
 -- moved or resized; unlocked, drag its header (or, with the header hidden, the
--- thin bar it then shows along its top) or hold Alt and drag anywhere to move it, and drag its
--- left or right edge to resize it. Its height fits its timers, up to the game
--- window's height, then it scrolls; with settings.overlayManualHeight its top and
--- bottom edges set the height instead. Position, width and that height are saved.
--- The header (which the plugin window can hide) holds the title and Add / Hide
--- buttons and stays put while the timers below it scroll; one cell per timer,
--- laid out as the plugin window chooses (settings.overlayLayout, and .overlayCompact for
--- the smaller version of either):
+-- thin bar it then shows along its top) to move it, and its left or right edge to
+-- resize it. Alt-drag moves it either way. Its height fits its timers, up to the
+-- game window's height, then it scrolls; with settings.overlayManualHeight its top
+-- and bottom edges set the height instead. Position, width and that height are
+-- saved. The header (which the plugin window can hide) holds the title and the
+-- Add / Hide buttons, and stays put while the timers below it scroll. One cell per
+-- timer, laid out as the plugin window chooses (settings.overlayLayout, and
+-- .overlayCompact for the smaller version of either):
 --
 --   list     one row each, countdown centred as in Alt1:
 --              [fill....] Name ...        12:34              (||) (:)
@@ -113,11 +113,11 @@ local TITLE = 0xD2A84EFF -- the header's TIMERS
 
 -- Width-only resizing. PrettyUI places all twelve resize handles (edges and both
 -- arms of each corner) whatever the min/max sizes, so the top, bottom and corners
--- showed resize cursors that couldn't do anything. PrettyUI's handle geometry is
+-- would show resize cursors that can't do anything. PrettyUI's handle geometry is
 -- kept (it re-places handles every tick); only what each handle does changes:
 --   * top/bottom edges and their corner arms ("n", "s", "*_h"): hidden and
 --     clickthrough, so they show no cursor and can't be grabbed (clickthrough alone
---     still showed the vertical cursor in the client). PrettyUI shows an enabled
+--     still shows the vertical cursor in the client). PrettyUI shows an enabled
 --     handle again on every refresh, so they're hidden again after each;
 --   * the corner arms on the left/right edges ("*_v"): the horizontal cursor. With
 --     the height fixed, dragging one only changes the width, like the side edges.
@@ -838,8 +838,8 @@ function M.create(app)
 		-- destroyed and re-adds them for the next; we rebuild inside our own Logic
 		-- tick, and a subscription dropped and re-added under the same name during
 		-- one dispatch is lost for good (UberMouse/rsplugins docs/api-concepts.md,
-		-- "Dispatch edge cases"). Lost, the resize edges stayed hidden and Alt-drag
-		-- stopped after a rebuild.
+		-- "Dispatch edge cases"): the resize edges would stay hidden and Alt-drag
+		-- would stop after a rebuild.
 		if drag and panel and interfaceLoaded(builtInterfaceID) then
 			stopDrag() -- save where a drag in progress got to, rather than snap back
 		end

@@ -1,31 +1,20 @@
 -- main.lua — Persistent Timers plugin entry point.
 --
--- Wires the modules together, owns the timers' actions (every change to a timer
--- goes through one; the settings' are src/settings_actions.lua), and drives the
--- 50 Hz Event.Logic loop that counts timers down and fires finish events (alarm
--- sound + optional popup).
+-- Wires the modules together (README "Layout"), owns the timers' actions (every
+-- change to a timer goes through one; the settings' are in src/settings_actions.lua),
+-- and runs the 50 Hz Event.Logic loop that counts timers down and fires their
+-- finishes (alarm, popup).
 --
--- Layout (pure core vs. client-facing shell, as in Chore Tracker; README "Layout"):
---   * src/timers.lua, src/settings.lua – pure: the timer model and the settings' rules.
---   * src/settings_actions.lua – the actions that change the settings.
---   * src/store.lua – PersistentDB: the timers (+ save time) and the settings.
---   * src/time/   – the wall-clock time: clock.lua (pure), and sync.lua reading it from
---                   the PC's clock, the game clock and (DORMANT) a chat line.
---   * src/triggers/ – what restarts timers: player activity, XP gains.
---   * src/sound/  – alarm sounds: the list, and playing them (controller.lua).
---   * src/ui/     – the overlay, the add/edit window, the plugin window,
---                   the finish popup, buff bar entries, and their helpers.
+-- Requires PrettyUI (mod.io 6398181): plugin.json lists it in requiredDependencies,
+-- so the client loads it first, as the global `prettyui`.
 --
--- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
--- requiredDependencies; the client loads it first as the global `prettyui`.
+-- Saving: on every change, when a timer finishes, and at shutdown (logging out
+-- too), in one write. A running timer is saved by its end time, which doesn't
+-- change while it runs, so nothing needs saving in between.
 --
--- Persistence: on every change, when a timer finishes, and on shutdown (logging
--- out too), in one write; a running timer by its end time, which doesn't change
--- while it runs, so nothing needs saving in between.
---
--- Time away: timers count down by Event.Logic ticks while logged in, and are saved
--- with their end times; at load, src/time/sync.lua finds the time, and what's left
--- of each is its end less now (src/time/clock.lua). Errs late, never early.
+-- Time away: at load, src/time/sync.lua finds the time, and what's left of each
+-- running timer is its end less now (src/time/clock.lua). Timers err late, never
+-- early.
 
 local Timers = require("src/timers")
 local Clock = require("src/time/clock")
@@ -81,12 +70,12 @@ local app = {
 	timers = timers,
 	settings = store.loadSettings(),
 	actions = {},
-	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
+	clockStale = false, -- the game clock looks hidden (the overlay's notice line)
 	devChatAccess = store.devChatAccess(), -- dev plugins: chat access granted at load (plugin window)
 	devPcClock = store.devPcClock(), -- dev plugins: the PC's clock used at load (plugin window)
 	-- The time came from the PC's clock at load (src/time/sync.lua): then the game
-	-- clock's "hidden" warning, the plugin window's advice on chat access and the
-	-- game clock, and the chat line are moot.
+	-- clock's "hidden" notice, the plugin window's advice about the time, and the
+	-- chat line don't apply.
 	usesSystemTime = false,
 	-- Whether plugin.json offers chat access (src/time/chat_clock.lua OFFERED;
 	-- DORMANT while false): the plugin window suggests allowing it only then.
@@ -113,10 +102,9 @@ function app.layer()
 end
 
 -- Callbacks PrettyUI fires (clicks, onChange, onConfirm, drags) run as the PrettyUI
--- plugin, not as us: there `prettyui` is nil and PersistentDB fails with "missing
--- local plugin information" (seen in the client). So every callback we hand to
--- PrettyUI goes through app.defer, which queues it to run at the start of our
--- next Event.Logic tick (~20 ms), in our own context.
+-- plugin, where `prettyui` is nil and PersistentDB writes fail (seen in the client).
+-- So every callback handed to PrettyUI goes through app.defer, which queues it to
+-- run as us, at the start of our next Event.Logic tick (~20 ms).
 local deferred = {}
 
 function app.defer(fn)
@@ -136,16 +124,15 @@ end
 local sync -- forward: made once the countdown exists (below)
 local onFinished -- forward: defined with the countdown (below); saveTimer uses it
 
--- Timers whose time left came from their saved end time (settle()), while the time
--- isn't exact. Settled from a game clock reading, the start of its minute, that's
--- up to a minute too much (from a chat line, whole seconds, up to a second): the
--- first catch-up (the next minute change, or the chat line) takes it off them.
--- Only them: the others counted real ticks, and it would end them early (a timer
--- started or restarted in that minute, or while the time was unknown). A repeating
--- one stays in it through its rounds (each carries the excess on); a restart leaves
--- it. nil when nothing is owed: once the first catch-up is done (later ones, ticks
+-- The timers whose time left came from their saved end time (settle()) while the
+-- time isn't exact. A game clock reading gives the start of its minute, so they got
+-- up to a minute too much (a chat line's whole seconds: up to a second); the first
+-- catch-up (the next minute change, or the chat line) takes it off them. Only them:
+-- the others counted real ticks, so it would end them early. A repeating timer
+-- stays in it through its rounds (each carries the excess on); a restart takes it
+-- out. nil when nothing is owed: after that first catch-up (later ones, for ticks
 -- missed mid-session, count for every timer), or once the minute changes with
--- nothing missed. Weak keys: a deleted timer just drops out.
+-- nothing missed. Weak keys, so a deleted timer drops out.
 local owesCatchUp ---@type table<Timer, true>?
 
 -- "Repeat sound until dismissed": the overlay shows its speaker button (compact:
@@ -341,8 +328,8 @@ function actions.moveTimer(timer, delta)
 	return true
 end
 
--- Dev plugins: the plugin window's "Use PC clock" checkbox. From the next load (prl):
--- the time is read once, at load.
+-- Dev plugins: the plugin window's "Use PC clock" checkbox. It applies from the next
+-- load (prl), when the time is read.
 function actions.setDevPcClock(on)
 	app.devPcClock = on == true
 	store.setDevPcClock(app.devPcClock)
@@ -435,12 +422,11 @@ end
 
 ------------------------------------------------------------ lifecycle ----
 
--- Called by the client on disable or reload (`prl`). Defined before any UI is
--- built. Unsubscribes directly (not via pcall: that aborted the client on
--- self-reload, per UberMouse/rsplugins docs/api-concepts.md), saves, and
--- destroys everything this plugin created.
--- The client calls it on `prl` and when logging out, and it runs to the end (seen
--- in the client with the start and end lines dev plugins log, src/dev.lua).
+-- Called by the client on `prl`, on disable and when logging out; it runs to the
+-- end (seen in the client, by the lines dev plugins log). Defined before any UI is
+-- built. Unsubscribes directly (not via pcall, which aborted the client on
+-- self-reload: UberMouse/rsplugins docs/api-concepts.md), saves, and destroys
+-- everything this plugin created.
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
@@ -474,14 +460,15 @@ end
 
 Event.ContentLayerReady.Subscribe(LAYER_SUB, pluginWindow.mount)
 
--- Count every timer down by `seconds`, firing finishes (together). `catchUp`: time
--- the clock says was missed, not ticked here (once the minute changes after a game
--- clock reading, or the chat line's exact time, or ticks missed later): the first
--- one only for the timers that owe it (owesCatchUp), and never for one that
--- restarts on something (`restartOn`), which counts from login (for activity, the
--- game's idle timer starts there), so it would only end it early. The callers
--- clear owesCatchUp once the time is exact (a minute change, or the chat line):
--- a game clock's first reading at load can catch up without being that.
+-- Count every timer down by `seconds`, firing finishes together. With `catchUp`,
+-- the seconds are time the clock says was missed rather than ticked: a minute
+-- change after a game clock reading, the chat line's exact time, or ticks missed
+-- later. The first catch-up counts only for the timers that owe it (owesCatchUp),
+-- and none counts for a timer that restarts on something (`restartOn`): that one
+-- counts from login (the game's idle timer starts there), so it would only end it
+-- early. The callers clear owesCatchUp once the time is exact (a minute change, or
+-- the chat line), as a game clock's first reading at load can catch up without
+-- being exact.
 local function countDown(seconds, catchUp)
 	local finished = {}
 	local owed = catchUp and owesCatchUp

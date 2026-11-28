@@ -20,8 +20,8 @@
 -- stop working in production (a Lua 5.5 client, a changed sandbox, moderation
 -- refusing it). To bring it back: add "optionalPermissions": ["chatAccess"] to
 -- plugin.json, set M.OFFERED to true (the overlay notice and the plugin window's
--- hint then suggest allowing it), restore the README's permission note (the mod.io
--- description must state the chat line), and check it in the client. Everything
+-- hint then suggest allowing it), update the README's Permissions section (the
+-- mod.io description must state the chat line), and check it in the client. Everything
 -- that uses chat access says DORMANT where it does.
 -- Dev plugins can still grant it with the plugin window's "Chat access" checkbox
 -- (below), though the manifest doesn't list it: the console said "chat access:

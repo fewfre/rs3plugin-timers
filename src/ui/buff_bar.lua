@@ -20,9 +20,9 @@
 -- removeBuff/removeDebuff destroy the entry's components without checking, so an
 -- entry is only removed, and its background only pulsed, while its bar's interface
 -- is loaded (checked by number, from its component id); otherwise it is forgotten,
--- its components gone with the interface. Added after a crash on logging out with
--- an entry showing; with it, logging out so no longer crashes (seen in the client,
--- Nov 2026; the crash wasn't reproduced without it, so its cause isn't proven).
+-- its components gone with the interface. Logging out with an entry showing once
+-- crashed the client; with this check it doesn't (seen in the client, Nov 2026),
+-- though the crash wasn't reproduced without it, so its cause isn't proven.
 -- PrettyUI's own per-tick layout (while any entry exists) and its BuffBar.Shutdown
 -- also touch the bar without that check; nothing here can change those.
 --
@@ -202,13 +202,12 @@ function M.create(app)
 		sprite = sprite or spriteID()
 		local ok, handle = pcall(want.kind == "buff" and bar.addBuff or bar.addDebuff, {
 			-- PrettyUI's automatic component IDs for the entry (and its tooltip), as for
-			-- our roots: without it, its legacy allocation, which logs a notice to the
-			-- console (seen in the client, Nov 2026) and goes in PrettyUI v2. Read from
-			-- these options in PrettyUI 1.3.3's buff_bar.lua (Components.policyOf); the
-			-- Buff Bar docs don't list it. With it, the notice no longer shows (seen in
-			-- the client, Nov 2026).
-			-- ponytail: that the entries, their tooltips and the pulse look as before
-			-- isn't checked yet.
+			-- our roots. Without it, the entry takes the legacy allocation, which goes in
+			-- PrettyUI v2 and logs a notice to the console; with it, no notice (both seen
+			-- in the client, Nov 2026). Read from these options in PrettyUI 1.3.3's
+			-- buff_bar.lua (Components.policyOf); the Buff Bar docs don't list it.
+			-- ponytail: that the entries, their tooltips and the pulse look the same with
+			-- it isn't checked yet.
 			categoryID = "auto",
 			spriteID = sprite,
 			label = LABEL,

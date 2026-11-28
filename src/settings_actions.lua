@@ -21,8 +21,8 @@ local DEFAULT_COLOURS = { defaultFillColour = Colour.DEFAULT_FILL, defaultDoneCo
 
 -- Adds the settings' actions to app.actions. `ui`: { overlay, pluginWindow, popup },
 -- what they bring in line.
--- app fields used: settings (read at each call, as everything else reads it),
--- actions, layer() -> the plugin layer (Auto-fit width keeps the overlay on it)
+-- app fields used: settings (read at each call), actions, layer() -> the plugin
+-- layer (Auto-fit width keeps the overlay on it)
 -- Returns { onTick() }: per Event.Logic tick, for a slider's pending save.
 function M.create(app, ui)
 	local actions = app.actions
@@ -33,9 +33,9 @@ function M.create(app, ui)
 		store.saveSettings(app.settings)
 	end
 
-	-- Change one overlay setting: saved, the overlay rebuilt (or `apply` instead, for
-	-- what it can change in place), and the plugin window's control following, for a
-	-- change made from the overlay. Nothing happens if it's unchanged.
+	-- Change one overlay setting: save it, rebuild the overlay (or call `apply`, for
+	-- what it can change in place), and bring the plugin window's control in line
+	-- (for a change made from the overlay). Does nothing if it's unchanged.
 	local function setOverlay(key, value, apply)
 		if app.settings[key] == value then
 			return
@@ -174,8 +174,8 @@ function M.create(app, ui)
 	end
 
 	-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
-	-- default), keyed "defaultFillColour" (running) and "defaultDoneColour" (finished); a key left
-	-- out is unchanged. One save and one rebuild for both.
+	-- default), keyed "defaultFillColour" (running) and "defaultDoneColour"
+	-- (finished); a key left out is unchanged. One save and one rebuild for both.
 	function actions.setDefaultColours(colours)
 		local changed = false
 		for which, builtIn in pairs(DEFAULT_COLOURS) do
@@ -200,8 +200,8 @@ function M.create(app, ui)
 	------------------------------------------------------------------ dev ----
 
 	-- The plugin window's dev-only "Reset all settings": every setting back to its
-	-- default, as a fresh install has them (nothing saved until the next change), to
-	-- test the defaults. Timers are kept.
+	-- default, as on a fresh install (nothing saved until the next change). Timers
+	-- are kept.
 	function actions.resetSettings()
 		-- Saves still pending (a slider's, or the overlay's after a resize) would write
 		-- the settings back before anything has changed.

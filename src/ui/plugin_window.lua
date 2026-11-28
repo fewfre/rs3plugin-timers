@@ -37,12 +37,11 @@ local function flipCaret(button, up)
 end
 
 -- app fields used:
---   timers, settings, isAnySoundRepeating(), devChatAccess and devPcClock
---   (dev plugins),
---   usesSystemTime (the time came from the PC's clock at load), chatOffered (plugin.json
---   offers chat access)
---   overlayShown() (Auto-fit width needs the overlay built), defer(fn)
---   layer() -> the plugin layer (the colour pickers' windows)
+--   timers, settings, isAnySoundRepeating(), defer(fn), overlayShown() (Auto-fit
+--   width needs the overlay built), layer() -> the plugin layer (the colour
+--   pickers' windows)
+--   usesSystemTime (the time came from the PC's clock at load), chatOffered
+--   (plugin.json offers chat access), devChatAccess and devPcClock (dev plugins)
 --   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(), and the
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
@@ -143,8 +142,8 @@ function M.create(app)
 	end
 
 	-- The columns icon's tooltip (the other info icons are the view's own, from
-	-- src/ui/info_icon.lua). Tooltip:Destroy only touches its target while its window is
-	-- loaded, so it's safe after the client has closed the window too.
+	-- src/ui/info_icon.lua). Tooltip:Destroy only touches its target while its window
+	-- is loaded, so it's safe after the client has closed the window too.
 	local function dropTips()
 		if columnTip then
 			columnTip:Destroy()
@@ -278,9 +277,9 @@ function M.create(app)
 				.. " have gone its length without any, say when AFK skilling stops.",
 				InfoIcon.BUTTON_ROW)
 		end
-		-- With the time from the PC's clock (src/time/sync.lua), chat access and the game clock
-		-- aren't needed for it: only the first sentence. Chat access is suggested only
-		-- while plugin.json offers it (DORMANT: src/time/chat_clock.lua).
+		-- With the time from the PC's clock (src/time/sync.lua), neither chat access
+		-- nor the game clock is needed for it: only the first sentence. Chat access is
+		-- suggested only while plugin.json offers it (DORMANT: src/time/chat_clock.lua).
 		addHint(v, app.usesSystemTime and "Timers keep counting while you are logged out."
 			or app.chatOffered and ("Timers keep counting while you are logged out. Allow chat access"
 				.. " for an exact catch-up (one line in chat at login); without it, the game clock must"

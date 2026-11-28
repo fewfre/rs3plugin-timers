@@ -1,22 +1,21 @@
--- src/timers.lua — pure timer model + math for Persistent Timers (ported from Alt1Timers).
+-- src/timers.lua — The timer model: counting down, pausing, restarting, edits,
+-- formatting and parsing (ported from Alt1Timers).
 --
--- No RuneScape API dependencies here on purpose: every function below works on
--- plain tables and strings, so spec/timers_spec.lua can run it on plain Lua 5.4
--- offline. Persistence lives in src/store.lua; UI in src/ui/overlay/overlay.lua etc.
+-- No API calls: every function works on plain tables and strings, so
+-- spec/timers_spec.lua runs it on plain Lua 5.4. Saving is src/store.lua's.
 --
--- Model divergence from the original (intentional):
---   * Alt1 stored {start, length, paused} as wall-clock epoch ms and computed
---     progress from Date.now(). The plugin sandbox has no `os` clock: the real time
---     comes from the PC's clock at load, else from the game clock (or the dormant
---     chat line), through src/time/sync.lua. So in a session
---     `remaining` (seconds) counts down per logic tick (pause stops it), and a save
---     stores a running timer's end time instead (Timers.toStored), the wall-clock
---     second it finishes. Loaded, a running timer waits with that `endsAt` until the
---     time is known (Timers.isWaiting), then Timers.settle works out what's left.
---   * Alt1's web-only features (OS title-bar text, cursor tooltip) have no RS3
---     equivalent and are dropped. `notify` becomes an in-game popup, and
---     `sound` is a src/sound/list.lua key (a game sound, by name).
--- `remaining` decrements by a fixed 1/50 s per Event.Logic tick: Logic keeps real
+-- How it differs from Alt1's model:
+--   * Alt1 stored {start, length, paused} as wall-clock epoch ms and worked out
+--     progress from Date.now(). The plugin sandbox has no `os` clock: the time comes
+--     from the PC's clock at load, else the game clock (or the dormant chat line),
+--     through src/time/sync.lua. So in a session `remaining` (seconds) counts down
+--     per logic tick (pause stops it), and a save stores a running timer's end time
+--     (Timers.toStored), the wall-clock second it finishes. Loaded, a running timer
+--     waits with that `endsAt` until the time is known (Timers.isWaiting), then
+--     Timers.settle works out what's left.
+--   * `notify` is an in-game popup, and `sound` a src/sound/list.lua key (a game
+--     sound, by name).
+-- `remaining` goes down by a fixed 1/50 s per Event.Logic tick: Logic keeps real
 -- time, 3,000 ticks a minute through loading screens, lag, high graphics and the
 -- game minimised (checked in the client against the game clock, Nov 2026).
 
@@ -24,9 +23,8 @@ local Timers = {}
 
 local HOUR, MIN, SEC = 3600, 60, 1
 
--- The sound a freshly created (or loaded-with-no-sound) timer carries. Empty
--- string == "None", so new timers are silent by default, as in Alt1. Single
--- source of truth so the model (Timers.new/load) and the UI combo agree.
+-- A new timer's sound, and a loaded one's without any: "" is "None", so new timers
+-- are silent, as in Alt1. The model and the editor's sound list both use it.
 Timers.DEFAULT_SOUND = ""
 
 ---@class Timer
@@ -41,9 +39,9 @@ Timers.DEFAULT_SOUND = ""
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
----@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/activity.lua, src/triggers/xp.lua)
+---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/)
 ---@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
----@field repeatSound boolean its alarm plays again every Timers.SOUND_EVERY s once finished, until dismissed
+---@field repeatSound boolean once finished, its alarm plays every Timers.SOUND_EVERY s until dismissed
 
 -- Create a fresh timer. `length` is the total duration in seconds.
 -- A blank name is kept blank: Timers.displayName shows the duration instead.
@@ -89,8 +87,9 @@ Timers.BUFF_BARS = { buff = true, debuff = true }
 -- needs its module in main.lua's restartSources (checked at load).
 Timers.RESTART_ON = { activity = true, xp = true }
 
--- A bar colour as stored (src/ui/colour.lua): six hex digits, upper case ("2F5F7F"), or nil for none
--- (anything else). Strings, as PersistentDB keeps numbers as 32-bit floats.
+-- A bar colour as stored (src/ui/colour.lua): six hex digits, upper case ("2F5F7F"),
+-- or nil for none (anything else). Strings, as PersistentDB keeps numbers as 32-bit
+-- floats.
 function Timers.cleanColour(value)
 	if type(value) ~= "string" or not value:match("^%x%x%x%x%x%x$") then
 		return nil
@@ -474,12 +473,12 @@ function Timers.normalise(list)
 	return out
 end
 
--- The list as stored: a running timer by its end time, `now` + what's left (wall
+-- The list as stored. A running timer by its end time: `now` plus what's left (wall
 -- seconds, as a string: PersistentDB keeps numbers as 32-bit floats, 128-s steps
--- near today's Unix time), or a waiting one's own; paused and finished ones by
--- what's left. `now` nil (the time isn't known): running ones by what's left.
--- `nowFor(t)` (optional) gives a timer's own `now` instead: main.lua errs late on
--- the end times of timers that counted real ticks while the clock isn't exact.
+-- near today's Unix time), or a waiting one's own end time. Paused and finished
+-- ones, and every one while `now` is nil (the time unknown), by what's left.
+-- `nowFor(t)` (optional) gives a timer's own `now`: main.lua errs late on the end
+-- times of timers that counted real ticks while the clock isn't exact.
 function Timers.toStored(list, now, nowFor)
 	local out = {}
 	for i, t in ipairs(list) do

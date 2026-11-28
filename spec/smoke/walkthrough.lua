@@ -202,7 +202,7 @@ POPUP.root.hooks[ui.Hook.ONMOUSELEAVE](); ticks(5 * 50 - 2)
 assert(objs[POPUP], "still up just before 5 s")
 ticks(3)
 assert(not objs[POPUP], "closed after 5 s")
--- no Alt-held arrows any more
+-- reordering is only in the action menu: holding Alt shows no arrows
 ALT = true; logic()
 assert(not btn("ARROW_UP") and not btn("ARROW_DOWN"), "no reorder arrows on the overlay")
 ALT = false

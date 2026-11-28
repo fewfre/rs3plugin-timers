@@ -127,12 +127,11 @@ function M.alarmID(key)
 	return entry and entry.name and gameSoundID(entry.name) or (name and gameSoundID(name))
 end
 
--- Play alarms and previews on the master bus (the plugin window's "at master
--- volume" option; main.lua and src/settings_actions.lua keep it in step with the
--- saved setting). There they
--- skip the game's Sound effects and Voice over sliders, and may play louder than those
--- channels even at 100% (checked in the client). `volume` can't make them quieter
--- (AGENTS.md), so this on/off is the only level control.
+-- Play alarms and previews on the master bus (the plugin window's "Use master
+-- volume"; main.lua and src/settings_actions.lua keep it in step with the setting).
+-- There they skip the game's Sound effects and Voice over sliders, and may play
+-- louder than those channels even at 100% (checked in the client). `volume` can't
+-- make them quieter (AGENTS.md), so this on/off is the only level control.
 M.masterBus = false
 
 -- Play a sound by number (nil: nothing). By default game sounds play with no

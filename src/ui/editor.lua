@@ -1,9 +1,10 @@
 -- src/ui/editor.lua — The add/edit timer window (PrettyUI Window).
 --
--- A titled, draggable PrettyUI Window centred on the plugin build layer. Mirrors
--- Alt1's TimerEditForm: name, time (hours, minutes, seconds), notify, alarm sound (previewed
--- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
--- so each open builds a fresh window and closing destroys it.
+-- A titled, draggable PrettyUI Window centred on the plugin build layer, based on
+-- Alt1's TimerEditForm: the name, the time (hours, minutes, seconds), what happens
+-- at the finish, the alarm (previewed when picked), the bar colours, and Save /
+-- Cancel. PrettyUI has no way to clear a window's content, so each open builds a
+-- fresh window and closing destroys it.
 
 local Timers = require("src/timers")
 local sound = require("src/sound/controller")
@@ -86,9 +87,9 @@ local function addTimeRow(w, timer)
 			maxLength = maxLength,
 		})
 		-- The placeholder centred: it follows the text's alignment, but the typed
-		-- value and caret stay left (seen in the client, Nov 2026); centring those
-		-- by hand (margins kept up while typing) wasn't worth its glitches. They'll
-		-- follow if PrettyUI or the client ever centres them. Guarded.
+		-- value and caret stay left (seen in the client, Nov 2026). Centring those by
+		-- hand (margins kept up while typing) is glitchy; they'll follow if PrettyUI
+		-- or the client ever centres them. Guarded.
 		local input = field.root
 		if input then
 			pcall(function()
@@ -161,7 +162,7 @@ local function keepOpenAfterPick(combo, list)
 		return
 	end
 	-- Runs as PrettyUI: only upvalues. Select fires onChange (deferred) with its
-	-- default event type, SELECTED, as the original did.
+	-- default event type, SELECTED, as PrettyUI's own handler does.
 	list._onEntryClick = function(_, entryID)
 		combo:Select(entryID, true)
 	end
@@ -304,10 +305,9 @@ function M.create(app)
 		-- One checkbox per row, each with the game's info icon just after its label
 		-- carrying what it does (not on the checkbox: hovering to toggle it would show
 		-- the tooltip in the way). The window owns the icons and their tooltips.
-		-- src/ui/popup.lua: movable, position saved.
-		-- Not for a logout or XP timer: what it watches restarts it. A repeating
-		-- timer never stays finished, so ticked, it greys out Pulse and the buff bar
-		-- (their ticks kept, for if it's unticked). Made below.
+		-- Repeat (made below) isn't offered for a logout or XP timer: what it watches
+		-- restarts it. A repeating timer never stays finished, so ticking Repeat greys
+		-- out Pulse and the buff bar (their ticks kept, for if it's unticked).
 		local pulse, buffBox, buffRadio ---@type PrettyUI.CheckboxButton?, PrettyUI.CheckboxButton?, PrettyUI.RadioButton?
 		local repeatBox ---@type PrettyUI.CheckboxButton|false
 		local function greyForRepeat()
@@ -405,9 +405,9 @@ function M.create(app)
 				.. " timer), close its popup, or click the speaker by the plugin window's title. A logout or XP timer also stops it by starting over. It stops at logout.",
 			true)
 		-- Bar colours, while running and once finished; Default puts both back to the
-		-- defaults (the plugin window's, else the built-in ones). Each
-		-- picker opens its own window on the plugin layer; destroying the editor's
-		-- window destroys the pickers, and their windows with them (PrettyUI 1.3.0).
+		-- defaults (the plugin window's, else the built-in ones). Each picker opens its
+		-- own window on the plugin layer; destroying the editor's window destroys the
+		-- pickers, and their windows with them (PrettyUI 1.3.0).
 		-- What each picker started at, and the colour of the timer's own then (nil:
 		-- it follows the defaults). Saved untouched, a picker keeps that, so a default
 		-- changed while this window is open doesn't become the timer's own colour.

@@ -1,14 +1,14 @@
 -- src/time/system_clock.lua — The time at load from the PC's clock, through Lua.
 --
--- The primary time source. Lua's own way is os.time(), used if it's there, but the
--- client's sandbox has no `os` (nil, Nov 2026; Jagex's docs don't mention it).
--- So, in its place, Lua 5.4's math.randomseed(), called with no arguments, which
--- reseeds the random generator from the C library's time(NULL), the Unix time in
--- whole seconds, and returns the seeds it used: the first is that time.
--- os.time() is checked first in case the client ever offers it: the manual
+-- The primary time source. Lua's own os.time() isn't there: the client's sandbox
+-- has no `os` (nil, Nov 2026; Jagex's docs don't mention it). In its place, Lua
+-- 5.4's math.randomseed(), called with no arguments, reseeds the random generator
+-- from the C library's time(NULL), the Unix time in whole seconds, and returns the
+-- seeds it used, the first being that time.
+-- os.time() is still tried first, should the client ever offer it: the manual
 -- promises it's the current time, it would survive a move to Lua 5.5 (below), and
--- it doesn't reseed anything. Only a plausible Unix time from it is taken (a stub
--- giving 0 or milliseconds falls through to math.randomseed()).
+-- it reseeds nothing. Only a plausible Unix time from it is taken (a stub giving 0
+-- or milliseconds falls through to math.randomseed()).
 -- ponytail: the os.time() route is never seen in the client (it has no `os`).
 --
 -- Where this comes from (all checked, Nov 2026):
@@ -31,8 +31,8 @@
 --   * Lua 5.5 (Dec 2025) changed it: the seed is luaL_makeseed(), a 32-bit hash of
 --     the time and an address, so the value is no longer the time. Should the
 --     client move to 5.5, this must not be trusted, and read()'s `_VERSION` check
---     is what stops it. src/time/sync.lua's check of the value (Clock.plausibleNow) is only
---     a backstop: a hash is anywhere from 0 to about 4.29e9, and it's refused when
+--     is what stops it. src/time/sync.lua's check of the value (Clock.plausibleNow)
+--     is only a backstop: a hash is anywhere from 0 to about 4.29e9, and it's refused when
 --     it's before 2020, before the last save, over a year after it, or off a shown,
 --     current game clock; with no save and the game clock hidden, a hash after 2020
 --     could pass. (A 5.5 build that redefines luai_makeseed as plain time(NULL)
