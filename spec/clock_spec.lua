@@ -174,5 +174,69 @@ run(c, 4)
 near(C.saveValue(c), 504, "unknown: saved + ticked")
 eq(C.saveValue(C.new(nil)), nil, "unknown, never saved: nil")
 
+-- plausibleNow(): a reading of the PC's clock (src/monitors/system_clock.lua)
+local T = 1795833247 -- as read in the client (Nov 2026)
+eq(C.plausibleNow(T, nil, nil), true, "plausible: a time, nothing to compare")
+eq(C.plausibleNow(T, T - 3600, math.floor(T / 60)), true, "plausible: after the save, in the clock's minute")
+eq(C.plausibleNow(T, T + 100, nil), true, "plausible: within the tolerance before the save")
+eq(C.plausibleNow(T, T + 121, nil), false, "refused: over 2 minutes before the save (a PC clock set back)")
+eq(C.plausibleNow(T, nil, math.floor(T / 60) - 600), true, "plausible: past an old (hidden) game clock minute")
+eq(C.plausibleNow(T, nil, math.floor(T / 60) + 3), false, "refused: over 2 minutes behind the game clock")
+eq(C.plausibleNow(T, nil, 0), true, "plausible: a clock not sent yet (0) isn't compared")
+eq(C.plausibleNow(1234567, nil, nil), false, "refused: before 2020 (as a third or so of Lua 5.5's hashes are)")
+-- Lua 5.5's hash in range (2020 to 2096), with the game clock hidden (an old minute):
+-- only the save can tell
+eq(C.plausibleNow(3500000000, T - 600, math.floor(T / 60) - 600), false, "refused: an in-range hash, years after the save")
+eq(C.plausibleNow(T + 365 * 86400, T, nil), true, "plausible: a year after the save")
+eq(select(2, C.plausibleNow(T + 367 * 86400, T, nil)), "367 days after the last save",
+  "refused: over a year after the save")
+eq(C.plausibleNow(3500000000, nil, nil), true,
+  "with no save and no game clock, an in-range hash passes: read()'s _VERSION check is the guard")
+eq(C.plausibleNow(T + 86400 * 400, T - 600, math.floor(T / 60)), false,
+  "refused: in range but far ahead of a current game clock (a hash, or a PC clock running ahead)")
+eq(C.plausibleNow(T + 100, T - 600, math.floor(T / 60)), true, "plausible: within the tolerance ahead of the clock's minute")
+eq(C.plausibleNow(T + 3600, T + 3600 + 600, math.floor(T / 60)), false,
+  "refused: ahead of the clock, the clock's minute before the save (can't tell it's current): before the save")
+eq(C.plausibleNow(T, T + 3600, math.floor(T / 60)), false,
+  "refused: before the save, even when the game clock's minute agrees (it may be a hidden one)")
+eq(C.plausibleNow(T, T + 3600, nil), false, "refused: before the save, no game clock to agree")
+eq(C.plausibleNow(0 / 0, nil, nil), false, "refused: NaN")
+eq(select(2, C.plausibleNow(T, 1e30, nil)), "1000000000000000019884624838656 s before the last save",
+  "a huge (corrupt) save time doesn't throw")
+eq(C.plausibleNow(4100000000, nil, nil), false, "refused: past 2096")
+eq(C.plausibleNow(nil, nil, nil), false, "refused: no reading")
+c = C.new(T - 600)
+C.observeSeconds(c, T)
+eq(c.wall, T, "a PC clock reading makes the time known at once")
+eq(C.latest(c), T + 1, "...to the second")
+-- the game clock's first reading after it isn't a minute change
+local M = math.floor(T / 60) -- T is 7 s into minute M
+c = C.new(T - 600)
+C.observeSeconds(c, T)
+eq((C.observe(c, M)), 0, "first reading, its minute started before now: nothing missed")
+eq(C.latest(c), T + 1, "...and the slack stays the PC's second")
+c = C.new(T - 600)
+C.observeSeconds(c, T - 30) -- the PC's clock 30 s slow
+eq((C.observe(c, M)), 23, "first reading ahead of the PC's time: wall moves to the minute's start")
+eq(C.latest(c), (M + 1) * 60, "...and now is somewhere in that minute (not slack 0)")
+c = C.new(T - 600)
+C.observeSeconds(c, T)
+C.observe(c, M - 5) -- an old (hidden) minute
+eq(C.latest(c), T + 1, "an old first reading doesn't narrow the slack")
+-- the game clock alone: a reading that changes this load is live, even before the save
+c = C.new(T + 3600)
+C.observe(c, M)
+eq(C.known(c), false, "before the save: maybe hidden")
+C.observe(c, M + 1)
+eq(c.wall, (M + 1) * 60, "it changed: live, so taken over the save")
+-- a stale first reading, then the save's own minute: live and current, the save a floor
+c = C.new(M * 60 + 50)
+C.observe(c, M - 3)
+eq(C.known(c), false, "an old minute: hidden")
+C.advance(c, 2)
+C.observe(c, M)
+eq(c.wall, M * 60 + 52, "changed to the save's own minute: known, from the save plus the ticks")
+eq(C.latest(c), (M + 1) * 60, "...somewhere in that minute")
+
 print(string.format("clock_spec: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

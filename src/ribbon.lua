@@ -34,10 +34,13 @@ local function flipCaret(button, up)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings, isAnySoundRepeating(), devChatAccess (dev plugins)
+--   timers, Timers, overlaySettings, isAnySoundRepeating(), devChatAccess and devPcClock
+--   (dev plugins),
+--   usesSystemTime (the time came from the PC's clock at load), chatOffered (plugin.json
+--   offers chat access)
 --   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
 --            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
---            addLogoutTimer(), addXpTimer(), stopAllSounds(), setDevChatAccess(bool), ...
+--            addLogoutTimer(), addXpTimer(), stopAllSounds(), setDevChatAccess(bool), setDevPcClock(bool), ...
 --   layer() -> the plugin layer (the colour pickers' windows)
 function M.create(app)
 	local Timers = app.Timers
@@ -277,9 +280,15 @@ function M.create(app)
 				.. " have gone its length without any, say when AFK skilling stops.",
 				InfoIcon.BUTTON_ROW)
 		end
-		addHint(v, "Timers keep counting while you are logged out. Allow chat access for an exact"
-			.. " catch-up (one line in chat at login); without it, the game clock must be shown"
-			.. " (Settings > Interfaces > Game Clock).")
+		-- With the time from the PC's clock (main.lua), chat access and the game clock
+		-- aren't needed for it: only the first sentence. Chat access is suggested only
+		-- while plugin.json offers it (DORMANT: src/monitors/chat_clock.lua).
+		addHint(v, app.usesSystemTime and "Timers keep counting while you are logged out."
+			or app.chatOffered and ("Timers keep counting while you are logged out. Allow chat access"
+				.. " for an exact catch-up (one line in chat at login); without it, the game clock must"
+				.. " be shown (Settings > Interfaces > Game Clock).")
+			or ("Timers keep counting while you are logged out. To catch up after a login, the game"
+				.. " clock must be shown (Settings > Interfaces > Game Clock)."))
 
 		v:AddTitle("Overlay")
 		-- One checkbox per row, so an info icon can follow a label and carry what it
@@ -477,7 +486,17 @@ function M.create(app)
 					actions.setDevChatAccess(selected)
 				end),
 			})
-			addHint(v, "Dev plugins only. Grants the chatAccess permission at every load (prl clears it), or revokes it to test without chat. Ticked while timers wait for the time, the chat line goes out then.")
+			-- DORMANT with the chat fallback (src/monitors/chat_clock.lua): its only use is
+			-- testing that fallback.
+			addHint(v, "Dev plugins only. Grants the chatAccess permission at every load (prl clears it), or revokes it to test without chat. Ticked while timers wait for the time, the chat line goes out then. The chat line is a fallback, used only when the PC's clock can't be.")
+			v:AddCheckboxButton({
+				{ text = "Use PC clock", value = "pcClock", selected = app.devPcClock },
+			}, {
+				onChange = app.defer(function(_, _, _, selected)
+					actions.setDevPcClock(selected)
+				end),
+			})
+			addHint(v, "Dev plugins only. Unticked, the PC's clock is skipped at load, so the time comes from the fallbacks (the chat line, the game clock), to test them. Takes effect at the next load (prl).")
 		end
 	end
 

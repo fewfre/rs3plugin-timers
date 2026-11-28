@@ -1,7 +1,9 @@
 -- src/monitors/chat_clock.lua — The exact time at load, from a chat line's timestamp.
 --
--- The game clock variable gives whole minutes, and only while the game clock is
--- shown. A chat line's Event.ChatMessage carries `timestamp` in Unix seconds, and a
+-- A fallback: usually the time is already known at load from the PC's clock
+-- (src/monitors/system_clock.lua), and then main.lua posts no line. When that
+-- can't be used, this is the exact source. The game clock variable gives whole
+-- minutes, and only while the game clock is shown. A chat line's Event.ChatMessage carries `timestamp` in Unix seconds, and a
 -- line the plugin adds itself (Chat.AddMessage) comes back with the current time
 -- one logic tick later (checked in the client: same second as the chat box shows).
 -- So at load, when there's something to catch up, this posts one line, reads its
@@ -10,17 +12,35 @@
 --
 -- Needs the optional `chatAccess` permission. Without it, or with an unusable
 -- timestamp, main.lua keeps using the game clock.
+--
+-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` in optionalPermissions,
+-- so the Plugin Hub doesn't offer it, and a published plugin never posts the line.
+-- The PC's clock gives the time instead; this stays as the fallback should that
+-- stop working in production (a Lua 5.5 client, a changed sandbox, moderation
+-- refusing it). To bring it back: add "optionalPermissions": ["chatAccess"] to
+-- plugin.json, set M.OFFERED to true (the overlay notice and the plugin window's
+-- hint then suggest allowing it), restore the README's permission note (the mod.io
+-- description must state the chat line), and check it in the client. Everything
+-- that uses chat access says DORMANT where it does.
+-- Dev plugins can still grant it with the plugin window's "Chat access" checkbox
+-- (below), though the manifest doesn't list it: the console said "chat access:
+-- granted" once ticked (seen in the client, Nov 2026). To test the fallback there,
+-- untick "Use PC clock" too.
 
 local dev = require("src/dev")
+local Clock = require("src/clock") -- EPOCH_MIN / EPOCH_MAX (pure)
 
 local M = {}
+
+-- Whether plugin.json offers `chatAccess` (optionalPermissions). Keep the two in
+-- step: the plugin can't read its own manifest. False: the overlay notice and the
+-- plugin window don't suggest allowing chat, which players couldn't do.
+M.OFFERED = false
 
 local SUB = "persistenttimers-chatclock"
 local PLACEHOLDER = "[Persistent Timers] Checking the time..."
 local FALLBACK = "[Persistent Timers] Couldn't read the time from chat; using the game clock."
 local FAILED = "[Persistent Timers] The catch-up hit an error; timers may be behind."
--- A plausible Unix time: 2020 to 2096. Anything else is treated as missing.
-local MIN_EPOCH, MAX_EPOCH = 1577836800, 4000000000
 
 local function granted()
 	local ok, yes = pcall(function()
@@ -69,7 +89,7 @@ function M.create(onTime)
 		pending = false
 		local seconds = tonumber(stamp)
 		local text
-		if seconds and seconds > MIN_EPOCH and seconds < MAX_EPOCH then
+		if seconds and seconds >= Clock.EPOCH_MIN and seconds <= Clock.EPOCH_MAX then
 			-- Protected: an error here would go into the client's chat dispatch and
 			-- leave the placeholder line in chat for good.
 			local caught, result = pcall(onTime, seconds)

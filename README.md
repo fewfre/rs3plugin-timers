@@ -121,14 +121,39 @@ it first.
 - **Saving.** Timers are saved on every change, when one finishes, and on
   shutdown (logging out included): a running timer by the time it ends, a paused
   one by what's left, with the time of the save, all in one write. Timers keep
-  running while you are logged out: at login, running timers show WAITING until
-  the plugin knows the time, then what's left is their end less now, and any
-  that finished meanwhile alarm then. Never early. The time comes from:
-  - **Chat access** (optional permission `chatAccess`): exact. At login, when a
-    timer was running, the plugin adds one line to your chat (seen only by you),
-    reads the time from it, and turns it into a summary such as "Away 10m 15s:
-    2 timers counted down, 1 finished." Allowed while timers still wait for the
-    time, the line goes out then.
+  running while you are logged out: at login, what's left of a running timer is
+  its end less now, and any that finished meanwhile alarm then (until the plugin
+  knows the time, running timers show WAITING). Never early. The time comes from:
+  - **Your PC's clock**, at once and to the second, with no permission or setting.
+    The plugin sandbox has no `os.time`, but Lua 5.4's `math.randomseed()`, called
+    with no arguments, reseeds Lua's random numbers from the C clock (`time(NULL)`)
+    and returns that seed, the Unix time. This is how the reference Lua works
+    (lmathlib.c, the same since Lua 5.4.0), but the Lua manual promises only "a weak
+    attempt for randomness", not the time, and Lua 5.5 hashes it. So the plugin
+    reads it once at load, only under Lua 5.4 (the client runs 5.4.8), and uses it
+    only if it's a plausible time (`os.time()` comes first, should the client ever
+    offer it: no reseed, and it would survive Lua 5.5): no more than 2 minutes
+    behind the game clock, or ahead of it when the clock is current, or before
+    the last save, and no more than a year after it; otherwise the sources below
+    (a save from a PC clock that was ahead, since corrected: the game clock's next
+    minute change, and timers err late once). If the game clock isn't sent yet at
+    load, the read waits for it, up to a second. The `_VERSION`
+    check is what guards against Lua 5.5; the value checks are a backstop. Seen in the client (Nov
+    2026): it matched a chat line's timestamp to the second. Side effects: it
+    reseeds `math.random` once per load (randomness unchanged; only a plugin
+    replaying a fixed seed would notice), and it's only as right as the PC's clock,
+    like the chat timestamp (only the time between a save and the next load
+    matters, so a steady error does nothing; a clock changed while logged out moves
+    timers by as much).
+  - **Chat access** (permission `chatAccess`): **dormant, not offered.** plugin.json
+    doesn't ask for it, so the Plugin Hub doesn't show it; the code stays as a
+    fallback in case the PC's clock can't be used in production (a Lua 5.5 client,
+    a changed sandbox, moderation refusing it), and src/monitors/chat_clock.lua
+    says how to bring it back. Offered, it's exact: at login, when a timer was
+    running and the PC's clock couldn't be used, the plugin adds one line to your
+    chat (seen only by you), reads the time from it, and turns it into a summary
+    such as "Away 10m 15s: 2 timers counted down, 1 finished." Allowed while
+    timers still wait for the time, the line goes out then.
   - **The game clock** (Settings > Interfaces > Game Clock), shown: at once, up
     to a minute late; the timers that waited catch up on that minute when it next
     changes (timers started or restarted meanwhile don't, and until then their end
@@ -136,19 +161,25 @@ it first.
     reading from before the last save shows it's hidden. A reading in the save's
     own minute can't tell, so timers wait for the next minute (up to a minute,
     unless chat gives the time first).
-  - **Neither**: the overlay says "Time unknown: show clock / allow chat" and
-    running timers wait until the clock is shown or chat access is allowed. If the clock stops changing for over 75
-    seconds of play (and chat access isn't allowed), the overlay shows a warning
-    line: at the next login, timers will wait until it's shown.
+  - **None of these**: the overlay says "Time unknown: show the game clock" (with
+    chat access offered: "Time unknown: show clock / allow chat") and running
+    timers wait until the clock is shown. If the clock stops changing for over 75
+    seconds of play (and neither the PC's clock nor chat access gives the time),
+    the overlay shows a warning line: at the next login, timers will wait until
+    it's shown.
 
 ## Permissions
 
-- **`chatAccess` (optional).** Used only to read the current time at login (or
-  when allowed later, while timers wait for the time): the plugin adds one local
-  chat line (never sent anywhere), reads its timestamp, and rewrites it into the
-  catch-up summary. It reads no other chat. Chat lines
-  can't be removed, so the line stays in your chat. The mod.io description has
-  to state this.
+None. plugin.json asks for no permissions.
+
+- **`chatAccess`: dormant, not requested** (Nov 2026; see "Chat access" above).
+  Should it come back (src/monitors/chat_clock.lua says how), as an optional
+  permission it would be used only at login when the PC's clock can't be used
+  (or when allowed later, while timers wait for the time): the plugin adds one
+  local chat line (never sent anywhere), reads its timestamp, and rewrites it
+  into the catch-up summary. It reads no other chat. Chat lines can't be
+  removed, so the line stays in your chat. The mod.io description would then
+  have to state this.
 
 ## Layout
 
@@ -173,7 +204,8 @@ persistent-timers/
     monitors/          # what the plugin reads from the game, for the rest to use:
       activity.lua     #   player activity (keys, clicks, mouse) and the idle logout length
       xp.lua           #   XP gains (Event.SkillTransmit), for the XP timer
-      chat_clock.lua   #   exact time at login from a chat line (chatAccess)
+      system_clock.lua #   the time at load from the PC's clock (Lua's math.randomseed())
+      chat_clock.lua   #   exact time at login from a chat line (chatAccess; dormant)
     dev.lua            # tells a dev plugin from a published one
     textfit.lua        # cut labels to a pixel width with "..."
     info_icon.lua      # the game's info icon after a control, carrying its tooltip
@@ -270,8 +302,9 @@ lua spec/ui_smoke.lua
   master channel past them (louder than those channels even at 100%). There is
   no volume slider: the client doesn't scale game sounds by volume.
 - **Model:** Alt1 stored `{start,length,paused}` as wall-clock ms. The plugin
-  sandbox has no `os` library, so the time is only known from a chat line's
-  timestamp (with `chatAccess`) or the game's `var.VarPlayer.CLOCK_TIME_DATE_MINUTES`
+  sandbox has no `os` library, so the time is known from the PC's clock through
+  Lua's `math.randomseed()` (above), else a chat line's timestamp (with
+  `chatAccess`, dormant) or the game's `var.VarPlayer.CLOCK_TIME_DATE_MINUTES`
   (whole minutes, only while the game clock is shown; `src/clock.lua` pins the
   seconds at the next minute change). A running timer is stored by its end time;
   in a session `remaining` counts down per logic tick (Event.Logic keeps real
@@ -346,13 +379,15 @@ and wide rows' own Restart button. Not yet confirmed:
   Event.SkillTransmit fires for every skill at login (src/monitors/xp.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
-- **Chat access allowed in the Plugin Hub mid-session** (while timers wait for
-  the time): whether the client grants it without a reload. Granted from a dev
+- **Chat access allowed in the Plugin Hub mid-session** (dormant: only should it
+  be offered again; while timers wait for the time): whether the client grants it
+  without a reload. Granted from a dev
   plugin's "Chat access" checkbox (Dev section) instead, the line goes out and
   the timers settle (seen in the client, Nov 2026).
-- **The no-chat fallback since the chat clock landed**: with that checkbox
-  unticked (it revokes `chatAccess` with `ppd`), no chat line, catch-up from the
-  game clock only, and the warning when the clock is hidden.
+- **The no-chat fallback since the chat clock landed**: with "Use PC clock" and
+  "Chat access" both unticked (the latter revokes `chatAccess` with `ppd`), no
+  chat line, catch-up from the game clock only, and the warning when the clock is
+  hidden.
 - Things inferred from PrettyUI's source (1.3.x; each also found in 1.4.0) rather than its docs (the
   `dockResize` handles, `panel.dock.scroll` (with its `scrollbarVisible` and the
   `_onScrollWheel` handler wheel turns are forwarded to), `panel.dock.container` and

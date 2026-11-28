@@ -15,7 +15,9 @@
 --   * src/editor.lua  – PrettyUI add/edit window.
 --   * src/ribbon.lua  – the ribbon icon's plugin window (Event.ContentLayerReady).
 --   * src/popup.lua   – the movable "timer finished" popup.
---   * src/monitors/chat_clock.lua – the exact time at load from a chat line (chatAccess).
+--   * src/monitors/system_clock.lua – the time at load from the PC's clock (the main source).
+--   * src/monitors/chat_clock.lua – the exact time at load from a chat line (chatAccess;
+--                       DORMANT: plugin.json doesn't offer it).
 --   * src/textfit.lua – cut labels to a pixel width.
 --
 -- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
@@ -26,12 +28,13 @@
 -- while it runs, so nothing needs saving in between.
 --
 -- Time away: timers count down by Event.Logic ticks while logged in, and are saved
--- with their end times. At load, running timers wait (overlay: WAITING, and a
--- notice) until the time is known: from the game's minute clock
--- (CLOCK_TIME_DATE_MINUTES, which only updates while the game clock is shown), or
--- the exact time from a chat line's timestamp with the optional chatAccess
--- permission (src/monitors/chat_clock.lua). Then what's left of each is its end less now
--- (src/clock.lua). Errs late, never early.
+-- with their end times. At load, the time comes from the PC's clock
+-- (src/monitors/system_clock.lua, readSystemTime), if it can be trusted. Otherwise
+-- running timers wait (overlay: WAITING, and a notice) until it's known: from the
+-- game's minute clock (CLOCK_TIME_DATE_MINUTES, which only updates while the game
+-- clock is shown), or the exact time from a chat line's timestamp with the
+-- chatAccess permission (src/monitors/chat_clock.lua; DORMANT). Then what's left of
+-- each is its end less now (src/clock.lua). Errs late, never early.
 
 local Timers = require("src/timers")
 local Clock = require("src/clock")
@@ -46,6 +49,7 @@ local ChatClock = require("src/monitors/chat_clock")
 local dev = require("src/dev")
 local activity = require("src/monitors/activity")
 local xp = require("src/monitors/xp")
+local systemClock = require("src/monitors/system_clock")
 -- What restarts timers, by Timers.RESTART_ON key; each listens only while some
 -- timer restarts on it (setActive), and take() says whether it happened this tick.
 local restartSources = { activity = activity, xp = xp }
@@ -124,6 +128,14 @@ local app = {
 	actions = {},
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
 	devChatAccess = store.devChatAccess(), -- dev plugins: chat access granted at load (plugin window)
+	devPcClock = store.devPcClock(), -- dev plugins: the PC's clock used at load (plugin window)
+	-- The time came from the PC's clock at load (readSystemTime): then the game
+	-- clock's "hidden" warning, the plugin window's advice on chat access and the
+	-- game clock, and the chat line are moot.
+	usesSystemTime = false,
+	-- Whether plugin.json offers chat access (src/monitors/chat_clock.lua OFFERED;
+	-- DORMANT while false): the plugin window suggests allowing it only then.
+	chatOffered = ChatClock.OFFERED,
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
 sound.masterBus = app.overlaySettings.masterAlarms
@@ -168,7 +180,22 @@ end
 local chatClock -- forward: made once countDown exists (below)
 -- Whether chat access is granted: read at load, with the refresh and when the dev
 -- checkbox changes it (not every tick).
+-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
+-- so a published plugin is never granted it and this never runs there; see
+-- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
+-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
 local chatAllowed = false
+local chatLogged = false -- whether its value went to the console yet
+-- Read it again; dev plugins log it at load and whenever it changes (the dev
+-- "Chat access" checkbox reports nothing else while the PC's clock gives the time).
+local function updateChatAllowed()
+	local now = chatClock.available()
+	if now ~= chatAllowed or not chatLogged then
+		dev.log("chat access: " .. (now and "granted" or "not granted"))
+		chatLogged = true
+	end
+	chatAllowed = now
+end
 local onFinished -- forward: defined with the countdown (below); saveTimer uses it
 
 -- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
@@ -593,13 +620,24 @@ function actions.resetSettings()
 	ribbon.remount() -- every control shows its default
 end
 
+-- Dev plugins: the plugin window's "Use PC clock" checkbox. From the next load (prl):
+-- the time is read once, at load.
+function actions.setDevPcClock(on)
+	app.devPcClock = on == true
+	store.setDevPcClock(app.devPcClock)
+end
+
 -- Dev plugins: the plugin window's "Chat access" checkbox. Granted while timers
 -- wait for the time, the chat line goes out at the next refresh.
+-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
+-- so a published plugin is never granted it and this never runs there; see
+-- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
+-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
 function actions.setDevChatAccess(on)
 	app.devChatAccess = on == true
 	store.setDevChatAccess(app.devChatAccess)
 	chatClock.devSetAccess(app.devChatAccess)
-	chatAllowed = chatClock.available()
+	updateChatAllowed()
 end
 
 function actions.resetOverlayPosition()
@@ -758,8 +796,9 @@ Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
 -- clock reading, or the chat line's exact time, or ticks missed later): the first
 -- one only for the timers that owe it (owesCatchUp), and never for one that
 -- restarts on something (`restartOn`), which counts from login (for activity, the
--- game's idle timer starts there), so it would only end it early. After it, the
--- time is exact: nothing is owed any more.
+-- game's idle timer starts there), so it would only end it early. The callers
+-- clear owesCatchUp once the time is exact (a minute change, or the chat line):
+-- a game clock's first reading at load can catch up without being that.
 local function countDown(seconds, catchUp)
 	local finished = {}
 	local owed = catchUp and owesCatchUp
@@ -768,9 +807,6 @@ local function countDown(seconds, catchUp)
 		if counts and Timers.tick(t, seconds) then
 			finished[#finished + 1] = t
 		end
-	end
-	if catchUp then
-		owesCatchUp = nil
 	end
 	if #finished > 0 then
 		onFinished(finished)
@@ -790,26 +826,35 @@ local function syncClock()
 		ticksSinceChange = 0
 	end
 	-- A new minute, compared with the last real reading: a failed read (nil, or 0
-	-- before it's sent) and the same minute back again aren't one.
+	-- before it's sent) and the same minute back again aren't one, and nor is the
+	-- first reading this load (with the time already known from the PC's clock, it
+	-- only says now is somewhere in that minute: src/clock.lua observe).
 	local real = (tonumber(minute) or 0) > 0
-	local newMinute = real and minute ~= lastRealMinute
+	local newMinute = real and lastRealMinute ~= nil and minute ~= lastRealMinute
 	if real then
 		lastRealMinute = minute
 	end
 	local behind, known = Clock.observe(clock, minute)
 	if known then
 		settle()
-	elseif behind > 0 then
+		return
+	end
+	if behind > 0 then
 		countDown(behind, true)
-	elseif newMinute then
-		-- The minute changed with nothing missed (read late, or `wall` was already
-		-- past its start): the time is as exact as it gets, nothing is owed.
+	end
+	if newMinute then
+		-- The minute changed: now is its start (what was missed is counted down), so
+		-- the time is as exact as it gets, and nothing more is owed.
 		owesCatchUp = nil
 	end
 end
 
 -- The exact time from the chat line (src/monitors/chat_clock.lua): catch up to it, and
 -- return the line's text, a summary of what happened while away.
+-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
+-- so a published plugin is never granted it and this never runs there; see
+-- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
+-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
 local function onChatTime(seconds)
 	local behind, known = Clock.observeSeconds(clock, seconds)
 	if known then
@@ -817,9 +862,8 @@ local function onChatTime(seconds)
 	else
 		if behind > 0 then
 			countDown(behind, true)
-		else
-			owesCatchUp = nil -- nothing missed: as exact as it gets
 		end
+		owesCatchUp = nil -- the exact time: nothing more is owed
 		persist()
 		overlay.refresh()
 	end
@@ -843,16 +887,65 @@ end
 
 chatClock = ChatClock.create(onChatTime)
 
+-- The time at load from the PC's clock (src/monitors/system_clock.lua: Lua's
+-- os.time() if the sandbox has it, else math.randomseed()), if it can be trusted (Clock.plausibleNow): then the timers
+-- settle at once, to the second, without the game clock or chat access. Read once
+-- (each read reseeds math.random). Otherwise, the game clock and the chat line as
+-- before.
+-- The game clock's reading is what can tell a PC clock that's wrong (Clock.plausibleNow),
+-- so while it isn't sent yet (nil or 0) the read waits for it, up to
+-- FAST_CLOCK_TICKS (the Logic handler calls this again while `pcPending`), and
+-- then goes ahead unchecked against it.
+-- Seen in the client (a dev plugin with temporary logging, Nov 2026): loaded at
+-- client start, the game clock was already sent and nothing waited. The wait
+-- stays as a guard: it costs nothing when the clock is there.
+-- ponytail: a load where the game clock isn't sent yet isn't seen in the client.
+local pcPending = false
+-- The PC's time was refused for being before the last save: the save may be the
+-- one that's ahead (a PC clock that was ahead, since corrected), so a game clock
+-- reading before the save may be live, not hidden (updateTimeStatus).
+local pcBeforeSave = false
+local function readSystemTime()
+	if dev.isDevPlugin() and not app.devPcClock then
+		dev.log("PC clock not used: \"Use PC clock\" is off (plugin window, Dev)")
+		return
+	end
+	local minute = clockMinute()
+	pcPending = (tonumber(minute) or 0) <= 0 and tickCount < FAST_CLOCK_TICKS
+	if pcPending then
+		return
+	end
+	local seconds, why = systemClock.read()
+	local ok, note = Clock.plausibleNow(seconds, clock.saved, minute)
+	if not seconds or not ok then
+		dev.log("PC clock not used: " .. tostring(why or note))
+		-- Plausible but for the save (checked without it), and before it.
+		pcBeforeSave = Clock.plausibleNow(seconds, nil, minute) and clock.saved ~= nil
+			and seconds < clock.saved - Clock.PC_TOLERANCE
+		return
+	end
+	app.usesSystemTime = true
+	local _, known = Clock.observeSeconds(clock, seconds)
+	if known then
+		settle()
+	end
+end
+
 -- Once a load, and only when something was running and there's a saved time: at
 -- load, or later while timers still wait for the time, as soon as chat access is
 -- granted (checked with the refresh). Not once the time is known: the summary is
--- about the time away.
+-- about the time away. Never when the PC's clock gave the time (readSystemTime):
+-- then the line would be only the summary, not worth a line in chat.
 -- Seen in the client (Nov 2026) with the dev plugin's "Chat access" checkbox: the
 -- line goes out and the timers settle. ponytail: granting it in the Plugin Hub
 -- (a published plugin) mid-session, without a reload, isn't seen yet.
+-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
+-- so a published plugin is never granted it and this never runs there; see
+-- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
+-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
 local chatAskedAt = 0 -- the tick the chat line was posted
 local function requestChatTime()
-	if #runningAtLoad > 0 and clock.saved and chatClock.request() then
+	if #runningAtLoad > 0 and clock.saved and not app.usesSystemTime and not pcPending and chatClock.request() then
 		chatAskedAt = tickCount
 	end
 end
@@ -864,13 +957,17 @@ end
 -- granted, to suggest it), until the game clock or a chat line gives it.
 -- Seen in the client: settled at login from the game clock alone and from chat
 -- alone; "unknown" with neither, settling as soon as the clock is shown.
+-- With the PC's time refused for being before the save (pcBeforeSave), a game
+-- clock reading before the save may be live (the save ahead): "checking" until its
+-- minute could have changed, as for the save's own minute, not "show the clock".
 local function updateTimeStatus()
 	local status
 	if not Clock.known(clock) and Timers.anyWaiting(timers) then
 		local checking = (tickCount <= FAST_CLOCK_TICKS and not clock.hidden)
-			or (clock.confirming and tickCount <= CONFIRM_TICKS)
+			or ((clock.confirming or pcBeforeSave) and tickCount <= CONFIRM_TICKS)
 			or (chatClock.pending() and tickCount <= chatAskedAt + CHAT_WAIT_TICKS)
-		status = checking and "checking" or chatAllowed and "unknown" or "noChat"
+		-- "noChat" suggests allowing chat: only while plugin.json offers it (DORMANT).
+		status = checking and "checking" or (chatAllowed or not ChatClock.OFFERED) and "unknown" or "noChat"
 	end
 	if status ~= app.timeStatus then
 		app.timeStatus = status
@@ -889,13 +986,16 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- Every tick until the first reading lands (so stale times never show), for at
 	-- most a second; then, and after it lands, with the refresh.
 	if refreshDue then
-		chatAllowed = chatClock.available()
+		updateChatAllowed()
 	end
 	if refreshDue or (not clock.wall and tickCount <= FAST_CLOCK_TICKS) then
+		if pcPending then
+			readSystemTime() -- before the game clock's first reading: checked against it
+		end
 		syncClock()
-		-- Warn while the game clock looks hidden, unless chat gives the exact time at
-		-- login instead; clear as soon as it changes again.
-		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not chatAllowed
+		-- Warn while the game clock looks hidden, unless the PC's clock or chat gives
+		-- the time at login instead; clear as soon as it changes again.
+		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not app.usesSystemTime and not chatAllowed
 		if stale ~= app.clockStale then
 			app.clockStale = stale
 			overlay.invalidate()
@@ -945,9 +1045,10 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
 end)
 
-syncClock() -- the time before the overlay first draws (the clock is usually readable at load)
+readSystemTime() -- the primary source: the time at once, before the overlay first draws
+syncClock() -- and the game clock (the time from it, if the PC's clock couldn't be used)
 chatClock.devSetAccess(app.devChatAccess)
-chatAllowed = chatClock.available()
+updateChatAllowed()
 requestChatTime()
 updateTimeStatus()
 overlay.build()

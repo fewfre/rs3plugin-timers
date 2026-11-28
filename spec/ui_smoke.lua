@@ -14,6 +14,7 @@ for _, area in ipairs({
 	"catch_up", -- time logged out, from the game clock
 	"missing_alarms",
 	"chat_clock", -- the exact catch-up from the chat line
+	"pc_clock", -- the time at load from the PC's clock (math.randomseed)
 	"overlay_layouts", -- layouts, scrollbar, height
 	"master_alarms",
 	"overlay_lock_opacity", -- the interface lock, dragging, opacity and border

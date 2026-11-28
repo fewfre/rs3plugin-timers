@@ -2,6 +2,11 @@
 -- Run by spec/ui_smoke.lua, in its order, after spec/smoke/mock.lua.
 ---@diagnostic disable: need-check-nil, lowercase-global, redundant-parameter
 
+-- The chat fallback is DORMANT (plugin.json doesn't offer chatAccess): these checks
+-- run it as if offered, so the notice suggests allowing chat. Off again at the end.
+local ChatClockModule = require("src/monitors/chat_clock")
+ChatClockModule.OFFERED = true
+
 -- a popup with alarm None is silent: the popup plays no sound of its own
 db["persistent-timers"] = { { name = "hush", length = 600, remaining = 1, sound = "", notify = true } }
 db["persistent-timers-clock"] = { wall = M0 * 60 }
@@ -92,7 +97,12 @@ end
 db["persistent-timers-dev-chat-access"] = nil
 CHAT_TS = M0 * 60 + 20 + 100
 logBefore = #CHATLOG
+-- the developer console (dev.log): chat access is logged at load and when it changes
+local devLog = {}
+log = function(m) devLog[#devLog + 1] = m end
+local function logged(text) for _, m in ipairs(devLog) do if m == text then return true end end return false end
 waitingLoad(); logic()
+assert(logged("chat access: granted"), "the console says it's granted")
 assert(#consoleCalls == 2 and consoleCalls[1] == "ppr persistent-timers" and consoleCalls[2] == "ppe persistent-timers chatAccess",
   "dev grant at load: request, then enable")
 assert(#CHATLOG == logBefore + 1, "granted at load, so the chat line goes out the same load")
@@ -104,6 +114,7 @@ assert(#consoleCalls == 4 and CHAT_OK, "granted again at the next load")
 -- unticked: revoked, and stays off at the next load
 chatToggle():click("chat"); logic()
 assert(consoleCalls[#consoleCalls] == "ppd persistent-timers chatAccess" and not CHAT_OK, "unticked: revoked")
+assert(devLog[#devLog] == "chat access: not granted", "...and the console says so: " .. tostring(devLog[#devLog]))
 PluginShutdown()
 local callsBefore = #consoleCalls
 logBefore = #CHATLOG
@@ -133,6 +144,7 @@ db["persistent-timers-dev-chat-access"] = nil
 
 Plugin.RemoteID = nil
 ExecuteConsoleCommand = nil
+log = nil
 CHAT_OK = false
 print("OK: exact catch-up from a chat line")
 
@@ -197,3 +209,14 @@ assert(overlayText("03:54") and not overlayText("WAITING"), "settled: the save p
 assert(summary() == "1 timer: 1 running, 0 finished.", "running once settled: " .. tostring(summary()))
 PluginShutdown()
 print("OK: a reading in the save's own minute waits")
+
+ChatClockModule.OFFERED = false
+-- not offered (as released): the time unknown without suggesting chat
+db["persistent-timers"] = { { name = "a", length = 3600, remaining = 1000 } }
+db["persistent-timers-clock"] = { wall = tostring(M0 * 60 + 20) }
+setMinute(M0 - 1) -- hidden
+dofile("main.lua"); ticks(60)
+assert(overlayText("WAITING") and overlayText("Time unknown: show the game clock")
+  and not overlayText("Time unknown: show clock / allow chat"), "chat not offered: not suggested")
+PluginShutdown()
+print("OK: chat not suggested while plugin.json doesn't offer it")

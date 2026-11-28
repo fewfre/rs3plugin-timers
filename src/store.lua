@@ -14,6 +14,7 @@ local M = {}
 local TIMERS_KEY = "persistent-timers-saved"
 local OVERLAY_KEY = "persistent-timers-overlay"
 local DEV_CHAT_KEY = "persistent-timers-dev-chat-access"
+local DEV_PC_CLOCK_KEY = "persistent-timers-dev-pc-clock"
 
 -- Default overlay placement, in plugin-layer interface units (top-left area,
 -- clear of the minimap/ribbon on the right).
@@ -98,6 +99,7 @@ end
 -- Dev plugins only (src/monitors/chat_clock.lua): the plugin window's "Chat access"
 -- checkbox, whether chatAccess is granted at every load (else revoked). On until
 -- unticked. Not one of the overlay settings: "Reset all settings" keeps it.
+-- DORMANT with the chat fallback (src/monitors/chat_clock.lua).
 function M.devChatAccess()
 	local stored = PersistentDB:GetStructuredData(DEV_CHAT_KEY)
 	return not (type(stored) == "table" and stored.on == false)
@@ -105,6 +107,18 @@ end
 
 function M.setDevChatAccess(on)
 	PersistentDB:SetStructuredData(DEV_CHAT_KEY, { on = on == true })
+end
+
+-- Dev plugins only (main.lua readSystemTime): the plugin window's "Use PC clock"
+-- checkbox. Unticked, the PC's clock is skipped at load, to test the fallbacks (the
+-- game clock, the chat line). On until unticked; "Reset all settings" keeps it.
+function M.devPcClock()
+	local stored = PersistentDB:GetStructuredData(DEV_PC_CLOCK_KEY)
+	return not (type(stored) == "table" and stored.on == false)
+end
+
+function M.setDevPcClock(on)
+	PersistentDB:SetStructuredData(DEV_PC_CLOCK_KEY, { on = on == true })
 end
 
 -- { x, y, width, visible, showHeader, showBorder, layout, compact, columns, opacity, manualHeight, height?,

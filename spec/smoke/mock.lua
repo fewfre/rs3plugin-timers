@@ -166,6 +166,23 @@ local function asPrettyUI(fn)
     return table.unpack(res, 2, res.n)
   end
 end
+-- The PC's clock through Lua (src/monitors/system_clock.lua): as in the client,
+-- math.randomseed() with no arguments returns the Unix time (SYS_TIME), then a
+-- second seed. SYS_TIME nil (the default) fails it, as if it couldn't be used, so
+-- the checks below get the game clock and the chat line unless they set it.
+SYS_TIME, SYS_READS = nil, 0
+_VERSION = "Lua 5.4" -- the client's (src/monitors/system_clock.lua reads it), whatever runs the specs
+-- No `os` in the client: hidden here too (plain Lua's os.time would give the real
+-- time). A check that sets `os = { time = ... }` gets that instead.
+os = nil
+local realRandomseed = math.randomseed
+---@diagnostic disable-next-line: duplicate-set-field
+math.randomseed = function(...)
+  if select("#", ...) > 0 then return realRandomseed(...) end
+  SYS_READS = SYS_READS + 1
+  if SYS_TIME == nil then error("mock: no PC clock") end
+  return SYS_TIME, 12345
+end
 -- Chat as seen in the client: Chat.AddMessage queues the line; the next logic
 -- update delivers it to ChatMessage subscribers with a Unix-seconds timestamp, and
 -- whatever text they leave is what the chat box shows (CHATLOG).

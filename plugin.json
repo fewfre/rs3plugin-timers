@@ -3,6 +3,5 @@
     "version": "0.1.0",
     "contactEmailAddress": "rs3plugins@fewfre.com",
     "hasRibbonIcon": true,
-    "requiredDependencies": { "prettyui": 6398181 },
-    "optionalPermissions": ["chatAccess"]
+    "requiredDependencies": { "prettyui": 6398181 }
 }

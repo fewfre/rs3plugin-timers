@@ -97,8 +97,10 @@ local TIME_NOTICES = {
 		text = "Checking the time...",
 		tip = "Timers that were running wait for the time, to count the time you were away."
 			.. " The game clock gives only whole minutes, and right after a relog its reading may"
-			.. " be an old one, so they can wait until its minute next changes (up to a minute)."
-			.. " With chat access allowed (Plugin Hub), the exact time comes from a chat line"
+			.. " be an old one, so they can wait until its minute next changes (up to a minute).",
+		-- Added only while plugin.json offers chat access (app.chatOffered; DORMANT:
+		-- src/monitors/chat_clock.lua OFFERED).
+		chatTip = " With chat access allowed (Plugin Hub), the exact time comes from a chat line"
 			.. " instead, without the wait.",
 	},
 	unknown = {
@@ -107,6 +109,7 @@ local TIME_NOTICES = {
 			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock).",
 	},
 	-- The same, while chat access isn't granted: it gives the time too (from a chat line).
+	-- Only while plugin.json offers it (DORMANT: src/monitors/chat_clock.lua OFFERED).
 	noChat = {
 		text = "Time unknown: show clock / allow chat",
 		tip = "Timers that were running can't count the time you were away until the plugin"
@@ -501,6 +504,7 @@ end
 --     opacity, manualHeight, height? }), layer() -> parent
 --   clockStale: show the "game clock hidden" warning
 --   timeStatus: nil (the time is known), "checking", "unknown" or "noChat": a notice instead
+--   chatOffered: plugin.json offers chat access (the "checking" tip suggests it only then)
 --   defer(fn), ticks() -> Event.Logic ticks since load
 --   isSoundRepeating(t): its alarm keeps playing (the speaker button, or marker, shows)
 --   now() -> the wall-clock time in Unix seconds, nil while unknown (end times)
@@ -764,7 +768,11 @@ function M.create(app)
 	-- known, else the game clock hidden.
 	local function notice()
 		if app.timeStatus then
-			return TIME_NOTICES[app.timeStatus]
+			local shown = TIME_NOTICES[app.timeStatus]
+			if shown and shown.chatTip and app.chatOffered then
+				return { text = shown.text, tip = shown.tip .. shown.chatTip }
+			end
+			return shown
 		end
 		if app.clockStale then
 			return { text = WARN_TEXT, tip = WARN_TIP }

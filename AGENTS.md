@@ -141,11 +141,22 @@
   checks for it.
 
 ## API gotchas (confirmed)
-- No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026). Wall clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
+- No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026).
+  The time to the second, without permissions: `math.randomseed()` with no arguments
+  returns the Unix time under Lua 5.4 (not 5.5), seen in the client (Nov 2026). Its
+  sources, limits, side effects and moderation risk are in src/monitors/system_clock.lua's
+  header; the checks on the value are `Clock.plausibleNow` (src/clock.lua). `os.time()` is
+  tried first in case the client ever offers it (the smoke mock hides `os`, as the
+  client does). Key events'
+  `timestamp` (ms) isn't wall time: it was about 7.7 days, a steady ms clock with
+  another start (probably the PC's uptime).
+  Game clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole
   minutes). It only updates while the game clock is shown (Settings > Interfaces > Game
   Clock): hidden, it keeps an old minute across sessions; shown again, it's current at once,
   not only at the next minute change (seen in the client, Nov 2026).
-  No other variable tells the time: the cache's var name table (js5-67.jcache entry 61,
+  No other variable tells the time now, to better than the minute: FriendlyDevelopment's
+  name lists (62,360 VarPlayer, 7,802 VarClient) have only past dates, RuneDays and
+  minute counters. The cache's var name table (js5-67.jcache entry 61,
   same format as the sound names; VarPlayer names) has `LOBBY_DATE_MINUTES`,
   `LOBBYSCREEN_CURRENT_MINUTE`, `LOBBY_RUNEDAY` and `CLOCKCORRECT`, but in game all read 0
   (the lobby ones are probably set only in the lobby, where plugins don't run), and
@@ -176,6 +187,16 @@
   settings"): ticked, src/monitors/chat_clock.lua grants it at every load and at once;
   unticked, it revokes it (`ppd`) to test without chat. Ticking it while timers wait for the
   time stands in for allowing it in the Plugin Hub mid-session.
+  The chat fallback is DORMANT (Nov 2026): plugin.json doesn't request `chatAccess`, since the
+  PC's clock gives the time. `ChatClock.OFFERED` (src/monitors/chat_clock.lua) mirrors
+  plugin.json and gates the copy suggesting chat; its header says how to bring it back, and
+  every use of chat access is marked DORMANT. The dev checkbox still grants it though the
+  manifest doesn't list it (seen in the client, Nov 2026): a dev plugin logs "chat access:
+  granted" or "not granted" to the developer console at load and whenever it changes.
+- Testing the time fallbacks in the client: the PC's clock always wins, so a dev plugin's
+  window has "Use PC clock" (Dev section, on by default, kept by "Reset all settings"):
+  unticked, the next load (`prl`) skips it, and the time comes from the chat line or the game
+  clock. The console says "PC clock not used: ..." with the reason, whenever it isn't used.
 - `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
   Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
   strings.
