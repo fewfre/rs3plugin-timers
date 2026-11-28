@@ -4,7 +4,7 @@
 
 -- The chat fallback is DORMANT (plugin.json doesn't offer chatAccess): these checks
 -- run it as if offered, so the notice suggests allowing chat. Off again at the end.
-local ChatClockModule = require("src/monitors/chat_clock")
+local ChatClockModule = require("src/time/chat_clock")
 ChatClockModule.OFFERED = true
 
 -- a popup with alarm None is silent: the popup plays no sound of its own

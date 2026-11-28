@@ -15,10 +15,12 @@ for _, area in ipairs({
 	"missing_alarms",
 	"chat_clock", -- the exact catch-up from the chat line
 	"pc_clock", -- the time at load from the PC's clock (math.randomseed)
-	"overlay_layouts", -- layouts, scrollbar, height
+	"overlay_layouts", -- layouts, scrollbar, height, the countdown's width
 	"master_alarms",
 	"overlay_lock_opacity", -- the interface lock, dragging, opacity and border
-	"review_fixes", -- assorted fixes, and the dev reset
+	"overlay_layer", -- the clock warning's place, an unloaded plugin layer
+	"popup", -- the finish popup across reloads
+	"dev", -- dev logging and "Reset all settings"
 	"colours", -- bar colours and the buff bar
 	"timer_kinds", -- logout and XP timers
 	"editor",

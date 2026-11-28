@@ -457,3 +457,34 @@ heightToggle():click("height"); logic()
 assert(PANEL.opts.minHeight == PANEL.opts.maxHeight and PANEL.dockResize.handles.n.clickthrough, "off: fitted, width only")
 PluginShutdown()
 print("OK: overlay height")
+
+-- the countdown re-sizes when its format changes, and the name gets the room back
+db["persistent-timers"] = {
+  { name = "A rather long timer name here", length = 7200, remaining = 3600.4 },
+  { name = "week", length = 7 * 86400, remaining = 3 * 86400 + 3600 },
+}
+db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" }
+db["persistent-timers-clock"] = nil
+dofile("main.lua")
+layerSub({ component = comp() })
+local function cellOf(name)
+  for _, k in ipairs(PANEL.content.kids) do
+    local nameT, timeT
+    for _, t in ipairs(k.kids or {}) do
+      if type(t.content) == "string" and t.content:find("^" .. name:sub(1, 3)) then nameT = t end
+      if type(t.content) == "string" and (t.content:find("%d:%d") or t.content:find("%dd %dh")) then timeT = t end
+    end
+    if nameT and timeT then return nameT, timeT end
+  end
+end
+local longName, longTime = cellOf("A rather")
+assert(longTime.content == "1h 00:00" and longTime.width == 8 * 7 + 8, "hours: " .. longTime.content .. " " .. longTime.width)
+local nameBefore = longName.width
+local _, weekTime = cellOf("week")
+assert(weekTime.content == "3d 1h" and weekTime.width == 5 * 7 + 8, "over 48 hours: days and hours: " .. weekTime.content)
+ticks(50)
+longName, longTime = cellOf("A rather")
+assert(longTime.content == "59:59" and longTime.width == 5 * 7 + 8, "under an hour: narrower: " .. longTime.content .. " " .. longTime.width)
+assert(longName.width > nameBefore and longName.width == (284 // 2) - (43 // 2) - 10, "the name gets the room: " .. longName.width)
+PluginShutdown()
+print("OK: the countdown's width follows its format")

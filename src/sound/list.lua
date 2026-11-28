@@ -1,6 +1,6 @@
--- src/sound_list.lua — The alarm sounds offered in the editor, and the fallbacks.
+-- src/sound/list.lua — The alarm sounds offered in the editor, and the fallbacks.
 --
--- Data only; src/sound.lua looks the names up and plays them. Edit the lists here.
+-- Data only; src/sound/controller.lua looks the names up and plays them. Edit the lists here.
 
 -- Display label -> sound. Every alarm is one of the game's own sounds: `name` is
 -- its name, looked up in id.Sound when played, so a game update that renumbers

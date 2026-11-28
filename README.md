@@ -148,7 +148,7 @@ it first.
   - **Chat access** (permission `chatAccess`): **dormant, not offered.** plugin.json
     doesn't ask for it, so the Plugin Hub doesn't show it; the code stays as a
     fallback in case the PC's clock can't be used in production (a Lua 5.5 client,
-    a changed sandbox, moderation refusing it), and src/monitors/chat_clock.lua
+    a changed sandbox, moderation refusing it), and src/time/chat_clock.lua
     says how to bring it back. Offered, it's exact: at login, when a timer was
     running and the PC's clock couldn't be used, the plugin adds one line to your
     chat (seen only by you), reads the time from it, and turns it into a summary
@@ -173,7 +173,7 @@ it first.
 None. plugin.json asks for no permissions.
 
 - **`chatAccess`: dormant, not requested** (Nov 2026; see "Chat access" above).
-  Should it come back (src/monitors/chat_clock.lua says how), as an optional
+  Should it come back (src/time/chat_clock.lua says how), as an optional
   permission it would be used only at login when the PC's clock can't be used
   (or when allowed later, while timers wait for the time): the plugin adds one
   local chat line (never sent anywhere), reads its timestamp, and rewrites it
@@ -191,35 +191,46 @@ persistent-timers/
   main.lua             # entry: wiring, actions, Event.Logic loop, PluginShutdown
   src/
     timers.lua         # pure model: tick/pause/restart, edit rules, formatting, parsing
-    clock.lua          # pure wall-clock tracking: the time, once known
-    store.lua          # PersistentDB: timer list + overlay settings
-    sound.lua          # alarm-sound lookup + audio.Play
-    sound_list.lua     # the alarm sounds offered, and the fallbacks (data only)
-    overlay.lua        # always-visible PrettyUI Panel of timer rows
-    editor.lua         # PrettyUI add/edit Window
-    ribbon.lua         # ribbon window (Event.ContentLayerReady -> SimpleView)
-    popup.lua          # movable "timer finished" popup (PrettyUI Window)
-    pulse.lua          # the finished-timer pulse: timing and colours (pure)
-    buff_bar.lua       # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
-    monitors/          # what the plugin reads from the game, for the rest to use:
-      activity.lua     #   player activity (keys, clicks, mouse) and the idle logout length
-      xp.lua           #   XP gains (Event.SkillTransmit), for the XP timer
+    settings.lua       # pure: the settings' defaults and what's valid
+    store.lua          # PersistentDB: timer list + settings
+    dev.lua            # tells a dev plugin from a published one
+    time/              # the wall-clock time:
+      clock.lua        #   pure tracking: the time, once known
+      sync.lua         #   reads it from the sources below (and the game clock) into clock.lua
       system_clock.lua #   the time at load from the PC's clock (Lua's math.randomseed())
       chat_clock.lua   #   exact time at login from a chat line (chatAccess; dormant)
-    dev.lua            # tells a dev plugin from a published one
-    textfit.lua        # cut labels to a pixel width with "..."
-    info_icon.lua      # the game's info icon after a control, carrying its tooltip
-  spec/*_spec.lua     # offline tests of src/timers.lua and src/clock.lua
+    triggers/          # what restarts timers:
+      activity.lua     #   player activity (keys, clicks, mouse) and the idle logout length
+      xp.lua           #   XP gains (Event.SkillTransmit), for the XP timer
+    sound/
+      controller.lua   # alarm-sound lookup, audio.Play, previews, repeating alarms
+      list.lua         # the alarm sounds offered, and the fallbacks (data only)
+    ui/
+      overlay/         # the always-visible PrettyUI Panel of timers:
+        overlay.lua    #   building it, dragging, resizing, refreshing
+        layout.lua     #   its layouts, and how cells fit a width
+        notices.lua    #   the notice line (the time unknown, the game clock hidden)
+        menus.lua      #   a timer's action menu, and the layout menu
+      editor.lua       # PrettyUI add/edit Window
+      ribbon.lua       # ribbon window (Event.ContentLayerReady -> SimpleView)
+      popup.lua        # movable "timer finished" popup (PrettyUI Window)
+      buff_bar.lua     # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
+      colour.lua       # bar colours and the finished-timer pulse (pure)
+      interface.lua    # whether a game interface is still loaded
+      textfit.lua      # cut labels to a pixel width with "..."
+      info_icon.lua    # the game's info icon after a control, carrying its tooltip
+  spec/*_spec.lua     # offline tests of the pure modules (timers, settings and colours; the clock)
   spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI:
   spec/smoke/          #   the mock (mock.lua) and the checks, one file per area
   types/               # editor-only type stubs (vendored, MIT) + local.d.lua additions
   tools/sound_names.py # lists the game's sound names and numbers from the local cache
+  tools/launch-beta.cmd # starts the beta client through the Jagex Launcher
 ```
 
 The split follows [Chore Tracker](https://github.com/UberMouse/rsplugins): a
-pure core (`timers.lua`) with no API calls, tested on plain Lua, and a thin
-shell of client-facing modules. Every state change goes through the actions in
-`main.lua`.
+pure core (`timers.lua`, `settings.lua`, `time/clock.lua`, `ui/colour.lua`) with
+no API calls, tested on plain Lua, and a thin shell of client-facing modules.
+Every state change goes through the actions in `main.lua`.
 
 ### Run it in-game
 No separate download: the plugin beta is the normal client started with the
@@ -227,7 +238,7 @@ beta config (official guide: <https://developer.runescape.com/rs/tutorial/1hello
 Fully close the game and the Jagex Launcher, then open the launcher link
 `jagex:launch=runescape,args=[configURI=rs-launch://www.runescape.com/jav_config_beta.ws]`.
 Use literal `[` `]`: the launcher does not decode `%5B`/`%5D`, and with them it
-silently starts the live game. On Windows, run `launch-beta.cmd` (it first checks
+silently starts the live game. On Windows, run `tools/launch-beta.cmd` (it first checks
 the launcher is closed), which does:
 
 ```powershell
@@ -291,7 +302,7 @@ lua spec/ui_smoke.lua
   not included: the alarms are the game's own sounds and voice lines, played by
   name (below), so the plugin bundles no sound files. Jagex's plugin guidelines
   put "custom resources like images or sounds" under extra review. New timers
-  default to None, as in Alt1. Add more by name to `SOUNDS` in `src/sound_list.lua`.
+  default to None, as in Alt1. Add more by name to `SOUNDS` in `src/sound/list.lua`.
   A timer whose alarm is gone (dropped from that list, or a name the game no
   longer has) plays the first of `FALLBACK_SOUNDS` (same file) the game still has
   (Achievement, Info popup, Gem challenge win) instead, and its editor shows
@@ -305,7 +316,7 @@ lua spec/ui_smoke.lua
   sandbox has no `os` library, so the time is known from the PC's clock through
   Lua's `math.randomseed()` (above), else a chat line's timestamp (with
   `chatAccess`, dormant) or the game's `var.VarPlayer.CLOCK_TIME_DATE_MINUTES`
-  (whole minutes, only while the game clock is shown; `src/clock.lua` pins the
+  (whole minutes, only while the game clock is shown; `src/time/clock.lua` pins the
   seconds at the next minute change). A running timer is stored by its end time;
   in a session `remaining` counts down per logic tick (Event.Logic keeps real
   time). Either way timers err towards finishing late, never early.
@@ -335,7 +346,7 @@ The names are in the client's local cache:
 - Voice lines are sounds too, named after what is said (`..._HURRY_UP_1`).
 
 `python -I tools/sound_names.py out.csv` writes the list as `id,name`. It is
-Jagex's data, so keep the CSV out of the repo. `src/sound_list.lua` lists game sounds
+Jagex's data, so keep the CSV out of the repo. `src/sound/list.lua` lists game sounds
 by **name** and looks the number up in `id.Sound` when playing, so renumbering in
 a game update can't make it play the wrong sound; a name the client doesn't know
 plays the fallback sound instead (see Audio above). Use the list to find names (voice lines are named after what is
@@ -349,7 +360,7 @@ bar colours and their in-step pulse (not yet the plugin window's default
 colours), buff bar entries (font per icon size,
 background pulse, removal on restart or delete, switching interface mode and
 hopping worlds with one showing, logging out with one showing:
-see src/buff_bar.lua on the crash that guards against), catch-up
+see src/ui/buff_bar.lua on the crash that guards against), catch-up
 for time logged out from the game clock (with the clock shown) and from chat
 timestamps (also with chat timestamps hidden), repeating timers (Repeat, and
 turning it on for a finished one), "Repeat sound until dismissed" with its ways
@@ -374,9 +385,9 @@ and wide rows' own Restart button. Not yet confirmed:
   mode" setting is on (Alt-drag and resizing included). The overlay's header drag,
   thin bar and resize edges follow the game's lock in either mode. Not tested.
 - **The logout timer** as a whole (what it sees of your activity was checked in
-  the client with a probe; see src/monitors/activity.lua).
+  the client with a probe; see src/triggers/activity.lua).
 - **The XP timer** beyond its restart (gaining XP resets it in the client): whether
-  Event.SkillTransmit fires for every skill at login (src/monitors/xp.lua).
+  Event.SkillTransmit fires for every skill at login (src/triggers/xp.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
 - **Chat access allowed in the Plugin Hub mid-session** (dormant: only should it
@@ -399,4 +410,4 @@ and wide rows' own Restart button. Not yet confirmed:
   `handle._bar.entriesByID[handle._id]`, as PrettyUI's own handle methods find it);
   a PrettyUI update could change them. They are declared, marked internal, in
   `types/local.d.lua` (except the BuffBar entry, read through checks in
-  src/buff_bar.lua: without it the buff bar entry doesn't pulse).
+  src/ui/buff_bar.lua: without it the buff bar entry doesn't pulse).

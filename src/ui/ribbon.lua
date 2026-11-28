@@ -1,4 +1,4 @@
--- src/ribbon.lua — Content for the client's plugin window (ribbon icon).
+-- src/ui/ribbon.lua — Content for the client's plugin window (ribbon icon).
 --
 -- "hasRibbonIcon": true gives the plugin a ribbon icon; clicking it opens the
 -- client's Plugins window and fires Event.ContentLayerReady with the layer to
@@ -6,10 +6,12 @@
 -- event.component (destroying the previous one on each remount). It is the
 -- way back to a hidden overlay, and a second place to add timers.
 
-local Overlay = require("src/overlay") -- for the layout choices and their tooltip
-local store = require("src/store") -- the sliders' ranges and steps, and the default columns
-local textfit = require("src/textfit") -- to size the columns label
-local InfoIcon = require("src/info_icon") -- info icons after controls, and their sprite and size
+local Layout = require("src/ui/overlay/layout") -- the layout choices and their tooltips
+local Settings = require("src/settings") -- the sliders' ranges and steps, and the default columns
+local textfit = require("src/ui/textfit") -- to size the columns label
+local InfoIcon = require("src/ui/info_icon") -- info icons after controls, and their sprite and size
+local Colour = require("src/ui/colour") -- the default bar colours, and picker values
+local Interface = require("src/ui/interface") -- whether the window is still loaded
 local dev = require("src/dev") -- the dev-only reset button
 
 local M = {}
@@ -77,7 +79,7 @@ function M.create(app)
 	end
 
 	local function columnStop()
-		return store.columns(app.overlaySettings.columns) or store.OVERLAY_DEFAULTS.columns
+		return Settings.columns(app.overlaySettings.columns) or Settings.DEFAULTS.columns
 	end
 	local function columnLabel()
 		return "Max columns: " .. tostring(columnStop())
@@ -136,7 +138,7 @@ function M.create(app)
 	end
 
 	-- The columns icon's tooltip (the other info icons are the view's own, from
-	-- src/info_icon.lua). Tooltip:Destroy only touches its target while its window is
+	-- src/ui/info_icon.lua). Tooltip:Destroy only touches its target while its window is
 	-- loaded, so it's safe after the client has closed the window too.
 	local function dropTips()
 		if columnTip then
@@ -148,7 +150,7 @@ function M.create(app)
 	-- The info icon sits just after the columns label's text, which changes
 	-- as the slider moves: placed by hand (not by PrettyUI's flow, which places an
 	-- inline control once, after the text as it was then). The others follow their
-	-- controls in the flow (src/info_icon.lua).
+	-- controls in the flow (src/ui/info_icon.lua).
 	local ICON_SIZE = InfoIcon.SIZE
 	local function placeColumnIcon()
 		if not (columnIcon and columnText) then
@@ -178,19 +180,10 @@ function M.create(app)
 
 	-- True while the client still has the plugin window's interface loaded. Closing
 	-- the window unloads it, and its components must not be touched after that, not
-	-- even to read their id (PrettyUI's rule): so the id is read at mount and
+	-- even to read their id (src/ui/interface.lua): so the id is read at mount and
 	-- checked by number.
 	local function loaded()
-		if not view then
-			return false
-		end
-		if viewInterfaceID == nil then
-			return true
-		end
-		local ok, iface = pcall(function()
-			return ui.Interfaces:GetInterface(viewInterfaceID)
-		end)
-		return ok and iface ~= nil
+		return view ~= nil and Interface.loaded(viewInterfaceID)
 	end
 
 	local function destroy()
@@ -282,7 +275,7 @@ function M.create(app)
 		end
 		-- With the time from the PC's clock (main.lua), chat access and the game clock
 		-- aren't needed for it: only the first sentence. Chat access is suggested only
-		-- while plugin.json offers it (DORMANT: src/monitors/chat_clock.lua).
+		-- while plugin.json offers it (DORMANT: src/time/chat_clock.lua).
 		addHint(v, app.usesSystemTime and "Timers keep counting while you are logged out."
 			or app.chatOffered and ("Timers keep counting while you are logged out. Allow chat access"
 				.. " for an exact catch-up (one line in chat at login); without it, the game clock must"
@@ -292,7 +285,7 @@ function M.create(app)
 
 		v:AddTitle("Overlay")
 		-- One checkbox per row, so an info icon can follow a label and carry what it
-		-- does (src/info_icon.lua). No gap between them, as one group would have.
+		-- does (src/ui/info_icon.lua). No gap between them, as one group would have.
 		local function toggle(text, value, selected, onChange, tip, last)
 			return InfoIcon.checkbox(v, { text = text, value = value, selected = selected }, tip, last, {
 				onChange = app.defer(function(_, _, _, isSelected)
@@ -323,9 +316,9 @@ function M.create(app)
 		-- A smaller gap before the icon than the flow's 8 (PrettyUI already adds 4
 		-- past the text), so it sits as close as the icons after checkbox labels.
 		v:AddText({ text = "Layout:", columnGap = 4 })
-		InfoIcon.add(v, Overlay.LAYOUT_TIP, InfoIcon.TEXT_ROW)
+		InfoIcon.add(v, Layout.LAYOUT_TIP, InfoIcon.TEXT_ROW)
 		local choices = {}
-		for i, choice in ipairs(Overlay.LAYOUT_CHOICES) do
+		for i, choice in ipairs(Layout.LAYOUT_CHOICES) do
 			choices[i] = { text = choice.label, value = choice.key }
 		end
 		layoutRadio = v:AddRadioButton(choices, {
@@ -337,7 +330,7 @@ function M.create(app)
 			end),
 		})
 		compactToggle = toggle("Compact", "compact", app.overlaySettings.compact == true,
-			actions.setOverlayCompact, Overlay.COMPACT_TIP, true)
+			actions.setOverlayCompact, Layout.COMPACT_TIP, true)
 		-- The list's columns. Applied as the slider moves (the overlay rebuilds),
 		-- saved once it stops.
 		local columnHelp = "List only. Timers fill each line left to right, then the next, and the columns share"
@@ -355,7 +348,7 @@ function M.create(app)
 		columnTip = prettyui.Tooltip.attach(columnIcon, v.content, columnHelp)
 		columnSlider = v:AddSlider({
 			min = 1,
-			max = store.COLUMNS_MAX,
+			max = Settings.COLUMNS_MAX,
 			step = 1,
 			value = columnStop(),
 			onChange = app.defer(function(_, value)
@@ -373,7 +366,7 @@ function M.create(app)
 		opacitySlider = v:AddSlider({
 			min = 0,
 			max = 100,
-			step = store.OPACITY_STEP,
+			step = Settings.OPACITY_STEP,
 			value = app.overlaySettings.opacity,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayOpacity(value)
@@ -449,26 +442,26 @@ function M.create(app)
 		local function colourPicker(which, default, title, inline)
 			local picker = v:AddColourPicker({
 				inline = inline,
-				value = (tonumber(default, 16) or 0) << 8 | 0xFF,
+				value = Colour.rgba(default),
 				buttonSize = 24,
 				windowTitle = title,
 				windowParent = app.layer(),
 				onChange = app.defer(function(_, value)
-					actions.setDefaultColours({ [which] = string.format("%06X", (math.tointeger(value) or 0) >> 8 & 0xFFFFFF) })
+					actions.setDefaultColours({ [which] = Colour.hex(value) })
 				end),
 			})
 			colourPickers[#colourPickers + 1] = picker
 			return picker
 		end
-		local fillPicker = colourPicker("fillColour", Timers.fillOf(nil, app.overlaySettings), "Default running colour")
+		local fillPicker = colourPicker("fillColour", Colour.fillOf(nil, app.overlaySettings), "Default running colour")
 		v:AddText({ text = "Running", inline = true, width = LABEL_W })
-		local donePicker = colourPicker("doneColour", Timers.doneOf(nil, app.overlaySettings), "Default finished colour", true)
+		local donePicker = colourPicker("doneColour", Colour.doneOf(nil, app.overlaySettings), "Default finished colour", true)
 		v:AddText({ text = "Finished", inline = true, width = LABEL_W })
 		v:AddSimpleButton("Reset", app.defer(function()
-			actions.setDefaultColours({ fillColour = Timers.DEFAULT_FILL, doneColour = Timers.DEFAULT_DONE })
+			actions.setDefaultColours({ fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE })
 			if loaded() then
-				fillPicker:SetValue((tonumber(Timers.DEFAULT_FILL, 16) or 0) << 8 | 0xFF, false)
-				donePicker:SetValue((tonumber(Timers.DEFAULT_DONE, 16) or 0) << 8 | 0xFF, false)
+				fillPicker:SetValue(Colour.rgba(Colour.DEFAULT_FILL), false)
+				donePicker:SetValue(Colour.rgba(Colour.DEFAULT_DONE), false)
 			end
 		end))
 		addHint(v, "The bar colours timers use, unless overwritten in a timer's edit window. Reset puts back the blue and amber.")
@@ -486,7 +479,7 @@ function M.create(app)
 					actions.setDevChatAccess(selected)
 				end),
 			})
-			-- DORMANT with the chat fallback (src/monitors/chat_clock.lua): its only use is
+			-- DORMANT with the chat fallback (src/time/chat_clock.lua): its only use is
 			-- testing that fallback.
 			addHint(v, "Dev plugins only. Grants the chatAccess permission at every load (prl clears it), or revokes it to test without chat. Ticked while timers wait for the time, the chat line goes out then. The chat line is a fallback, used only when the PC's clock can't be.")
 			v:AddCheckboxButton({

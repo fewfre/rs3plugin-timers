@@ -312,3 +312,22 @@ assert(LIVE["persistent-timers"][2].remaining == 0 and #played == before + 2,
   "B's finish and A's repeat in one tick: one play: " .. (#played - before))
 PluginShutdown()
 print("OK: repeat and the repeated alarm")
+
+-- a reload stops the repeated alarm: the sound module stays loaded across loads,
+-- and main.lua clears its state at load (sound.reset), so the last load's timers
+-- don't keep playing; the finished timer comes back silent
+fresh()
+add("Reload", 3, { repeatSound = true })
+ticks(3 * 50 + 5)
+before = #played
+ticks(5 * 50)
+assert(#played == before + 1, "repeating before the reload: " .. (#played - before))
+PluginShutdown()
+dofile("main.lua")
+layerSub({ component = comp() })
+before = #played
+ticks(12 * 50)
+assert(#played == before and VIEW:find("Stop sound").root.hidden and not btn("AUDIO") and overlayText("DONE"),
+  "reloaded: still done, no alarm, no Stop sound: " .. (#played - before))
+PluginShutdown()
+print("OK: a reload stops the repeated alarm")

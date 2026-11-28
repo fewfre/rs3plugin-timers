@@ -1,4 +1,5 @@
--- Offline self-check for the pure timer model. Runs on plain Lua 5.4, no client,
+-- Offline self-check for the pure timer model, and the pure settings and colour
+-- modules (src/settings.lua, src/ui/colour.lua). Runs on plain Lua 5.4, no client,
 -- no testkit:  lua5.4 spec/timers_spec.lua   (from the plugin root).
 --
 -- It exercises exactly the non-trivial logic (the finish transition, pause/
@@ -234,10 +235,13 @@ ok_(not T.isWaiting(w) and w.remaining == 900, "restart: no longer waiting")
 -- bar colours and the buff bar: per timer, optional, cleaned
 ok_(T.cleanColour("2f5f7f") == "2F5F7F" and T.cleanColour("#2F5F7F") == nil and T.cleanColour(0x2F5F7F) == nil
   and T.cleanColour("2F5F7") == nil and T.cleanColour(nil) == nil, "cleanColour: six hex digits, upper case")
-ok_(T.fillOf(nil, nil) == T.DEFAULT_FILL and T.doneOf({}, {}) == T.DEFAULT_DONE
-  and T.fillOf(nil, { fillColour = "112233" }) == "112233"
-  and T.doneOf({ doneColour = "AABBCC" }, { doneColour = "112233" }) == "AABBCC",
+local Colour = require("src/ui/colour")
+ok_(Colour.fillOf(nil, nil) == Colour.DEFAULT_FILL and Colour.doneOf({}, {}) == Colour.DEFAULT_DONE
+  and Colour.fillOf(nil, { fillColour = "112233" }) == "112233"
+  and Colour.doneOf({ doneColour = "AABBCC" }, { doneColour = "112233" }) == "AABBCC",
   "fillOf / doneOf: the timer's own, else the settings', else the built-in")
+ok_(Colour.rgba("2F5F7F") == 0x2F5F7FFF and Colour.rgba("2F5F7F", 0xCC) == 0x2F5F7FCC
+  and Colour.hex(0x2F5F7FCC) == "2F5F7F", "rgba / hex")
 -- activity timers (logout timers): restart on activity, start over at load
 do
   local a, b, c, d = T.new("a", 600), T.new("b", 600), T.new("c", 600), T.new("d", 600)
@@ -281,12 +285,11 @@ local n3 = T.normalise({ { length = 60, fillColour = 3, doneColour = "zzzzzz", b
 ok_(n3[1].fillColour == nil and n3[1].doneColour == nil and n3[1].buffBar == nil, "normalise: bad values dropped")
 
 -- the pulse: every timer in step; a dark colour brightens, a bright one is dimmed
--- at the same moments (src/pulse.lua)
-local Pulse = require("src/pulse")
-ok_(Pulse.amount(0) == 0 and math.abs(Pulse.amount(50) - 1) < 1e-9 and Pulse.amount(100) < 1e-9, "pulse: dim at 0 s, bright at 1 s")
-local dim, bright = Pulse.ends(0x2F5F7FCC)
+-- at the same moments (src/ui/colour.lua)
+ok_(Colour.amount(0) == 0 and math.abs(Colour.amount(50) - 1) < 1e-9 and Colour.amount(100) < 1e-9, "pulse: dim at 0 s, bright at 1 s")
+local dim, bright = Colour.ends(0x2F5F7FCC)
 ok_(dim == 0x2F5F7FCC and bright > dim and bright & 0xFF == 0xCC, "pulse: a dark colour is its dim end")
-dim, bright = Pulse.ends(0xFFFF00CC)
+dim, bright = Colour.ends(0xFFFF00CC)
 ok_(bright == 0xFFFF00CC and dim == 0xA6A600CC, "pulse: a bright colour is its bright end, dimmed 35%")
 
 -- repeating timers: straight into the next round, keeping the rhythm
@@ -334,6 +337,37 @@ do
   eq(T.endTimeLabel(now + 86400 * 40, now), "ends Mon 4 Jan, 14:32 UTC", "end time: into the next year")
   eq(T.endTimeLabel(1795651199, now), "ends 23:59 UTC", "end time: the day's last minute is today")
   eq(T.endTimeLabel(1795651200, now), "ends Thu 26 Nov, 00:00 UTC", "end time: midnight is tomorrow")
+end
+
+-- the settings (src/settings.lua): nothing stored gives every default (the
+-- booleans read as `~= false` / `== true` must agree with DEFAULTS), bad values fall
+-- back, numbers are held in range, and a round trip keeps them
+do
+  local S = require("src/settings")
+  local fresh = S.fromStored(nil)
+  for key, value in pairs(S.DEFAULTS) do
+    eq(fresh[key], value, "settings: nothing stored gives the default " .. key)
+  end
+  for key, value in pairs(S.DEFAULTS) do
+    eq(S.fromStored({})[key], value, "settings: an empty table gives the default " .. key)
+  end
+  local bad = S.fromStored({ x = "left", layout = "grid", columns = "many", opacity = "half",
+    popupSeconds = -1, fillColour = "blue", visible = "yes" })
+  ok_(bad.x == S.DEFAULTS.x and bad.layout == S.DEFAULTS.layout and bad.columns == S.DEFAULTS.columns
+    and bad.opacity == S.DEFAULTS.opacity and bad.popupSeconds == S.DEFAULTS.popupSeconds
+    and bad.fillColour == nil and bad.visible == true, "settings: invalid values take the defaults")
+  local held = S.fromStored({ columns = 40, opacity = 63, popupSeconds = 7.0 })
+  ok_(held.columns == S.COLUMNS_MAX and held.opacity == 65 and math.type(held.popupSeconds) == "integer"
+    and held.popupSeconds == 7, "settings: columns and opacity held in range, seconds whole")
+  local set = S.fromStored({ x = 12, y = 34, width = 400, visible = false, showHeader = false,
+    showBorder = false, layout = "cards", compact = true, columns = 3, opacity = 20, manualHeight = true,
+    height = 150, popupX = 5, popupY = 6, popupSeconds = 0, masterAlarms = true,
+    fillColour = "aabbcc", doneColour = "112233" })
+  local back = S.fromStored(S.toStored(set))
+  for key, value in pairs(set) do
+    eq(back[key], value, "settings: round trip keeps " .. key)
+  end
+  eq(set.fillColour, "AABBCC", "settings: colours upper case")
 end
 
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))

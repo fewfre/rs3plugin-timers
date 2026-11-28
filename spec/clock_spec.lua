@@ -1,8 +1,8 @@
--- Offline self-check for src/clock.lua (the wall-clock time, as far as it's known).
+-- Offline self-check for src/time/clock.lua (the wall-clock time, as far as it's known).
 -- Plain Lua 5.4:
 --   lua spec/clock_spec.lua   (from the plugin root)
 
-local C = dofile("src/clock.lua")
+local C = dofile("src/time/clock.lua")
 
 local pass, fail = 0, 0
 local function eq(a, b, msg)
@@ -174,7 +174,7 @@ run(c, 4)
 near(C.saveValue(c), 504, "unknown: saved + ticked")
 eq(C.saveValue(C.new(nil)), nil, "unknown, never saved: nil")
 
--- plausibleNow(): a reading of the PC's clock (src/monitors/system_clock.lua)
+-- plausibleNow(): a reading of the PC's clock (src/time/system_clock.lua)
 local T = 1795833247 -- as read in the client (Nov 2026)
 eq(C.plausibleNow(T, nil, nil), true, "plausible: a time, nothing to compare")
 eq(C.plausibleNow(T, T - 3600, math.floor(T / 60)), true, "plausible: after the save, in the clock's minute")

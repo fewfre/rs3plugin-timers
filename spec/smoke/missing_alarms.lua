@@ -13,7 +13,7 @@ db["persistent-timers"] = {
 db["persistent-timers-clock"] = { wall = M0 * 60 }
 setMinute(M0 + 1) -- a minute on (one in the save's own minute would wait for a change)
 dofile("main.lua")
-local Sound2 = require("src/sound")
+local Sound2 = require("src/sound/controller")
 assert(Sound2.isMissing("DOG_BARK_1") and Sound2.isMissing("LEVEL_UP_SPARKLE") and not Sound2.isMissing(""), "missing: not listed, or not in the game")
 for _, e in ipairs(Sound2.comboEntries("")) do assert(e.label ~= "Level up sparkle", "a sound the game dropped isn't offered") end
 btn("MENU").action(); logic()

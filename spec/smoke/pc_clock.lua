@@ -157,7 +157,7 @@ dofile("main.lua"); layerSub({ component = comp() }); logic()
 assert(hint() == "Timers keep counting while you are logged out. To catch up after a login, the game"
   .. " clock must be shown (Settings > Interfaces > Game Clock).", "no PC clock: the game clock hint: " .. tostring(hint()))
 PluginShutdown()
-local ChatClockModule = require("src/monitors/chat_clock")
+local ChatClockModule = require("src/time/chat_clock")
 ChatClockModule.OFFERED = true -- as if plugin.json offered chat access again
 dofile("main.lua"); layerSub({ component = comp() }); logic()
 assert(hint() and hint():find("Allow chat access for an exact catch%-up"), "no PC clock, chat offered: the chat hint: " .. tostring(hint()))

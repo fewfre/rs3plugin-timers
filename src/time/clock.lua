@@ -1,11 +1,11 @@
--- src/clock.lua — The wall-clock time, as far as the plugin can know it.
+-- src/time/clock.lua — The wall-clock time, as far as the plugin can know it.
 --
 -- Pure (no API calls) so spec/clock_spec.lua runs on plain Lua. The sandbox has
 -- no `os`. The real time comes from, in order:
 --   * the PC's clock at load, through Lua (os.time() if the sandbox has it, else
---     math.randomseed(): src/monitors/system_clock.lua), checked with
+--     math.randomseed(): src/time/system_clock.lua), checked with
 --     plausibleNow() and fed to observeSeconds(): known at once, to the second;
---   * a chat line's timestamp at login (src/monitors/chat_clock.lua), fed to
+--   * a chat line's timestamp at login (src/time/chat_clock.lua), fed to
 --     observeSeconds();
 --   * the game's var.VarPlayer.CLOCK_TIME_DATE_MINUTES (minutes since the Unix
 --     epoch; it only updates while the game clock is shown, and keeps an old
@@ -181,12 +181,12 @@ M.EPOCH_MIN, M.EPOCH_MAX = 1577836800, 4000000000
 M.PC_TOLERANCE = 120
 
 -- The longest time away plausibleNow() believes (a year and a day). Mostly against
--- Lua 5.5's hashed seed (src/monitors/system_clock.lua): about half its range is
+-- Lua 5.5's hashed seed (src/time/system_clock.lua): about half its range is
 -- after the last save, but under 1% within this of it. Someone back after longer
 -- gets the game clock's time instead, at that first load.
 M.PC_MAX_AWAY = 366 * 86400
 
--- Whether a reading of the PC's clock (src/monitors/system_clock.lua, Unix
+-- Whether a reading of the PC's clock (src/time/system_clock.lua, Unix
 -- seconds) can be trusted as now, given the last save (`saved`, wall seconds) and
 -- the game clock's reading (`minute`, epoch minutes; nil or 0 if not sent yet).
 -- Each by more than PC_TOLERANCE, it's refused:

@@ -4,21 +4,15 @@
 -- through them), and drives the 50 Hz Event.Logic loop that counts timers down
 -- and fires finish events (alarm sound + optional popup).
 --
--- Layout (pure core vs. client-facing shell, as in Chore Tracker):
---   * src/timers.lua  – pure timer model: tick/pause/restart, edit rules,
---                       formatting, input parsing. Tested by spec/timers_spec.lua.
---   * src/clock.lua   – pure wall-clock tracking: time away, missed ticks.
---                       Tested by spec/clock_spec.lua.
---   * src/store.lua   – PersistentDB: timer list (+ save time) and overlay settings.
---   * src/sound.lua   – alarm-sound lookup and audio.Play (the lists: src/sound_list.lua).
---   * src/overlay.lua – always-visible, Alt-draggable PrettyUI panel of timers.
---   * src/editor.lua  – PrettyUI add/edit window.
---   * src/ribbon.lua  – the ribbon icon's plugin window (Event.ContentLayerReady).
---   * src/popup.lua   – the movable "timer finished" popup.
---   * src/monitors/system_clock.lua – the time at load from the PC's clock (the main source).
---   * src/monitors/chat_clock.lua – the exact time at load from a chat line (chatAccess;
---                       DORMANT: plugin.json doesn't offer it).
---   * src/textfit.lua – cut labels to a pixel width.
+-- Layout (pure core vs. client-facing shell, as in Chore Tracker; README "Layout"):
+--   * src/timers.lua, src/settings.lua – pure: the timer model and the settings' rules.
+--   * src/store.lua – PersistentDB: the timers (+ save time) and the settings.
+--   * src/time/   – the wall-clock time: clock.lua (pure), and sync.lua reading it from
+--                   the PC's clock, the game clock and (DORMANT) a chat line.
+--   * src/triggers/ – what restarts timers: player activity, XP gains.
+--   * src/sound/  – alarm sounds: the list, and playing them (controller.lua).
+--   * src/ui/     – the overlay, the add/edit window, the plugin window (ribbon),
+--                   the finish popup, buff bar entries, and their helpers.
 --
 -- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
 -- requiredDependencies; the client loads it first as the global `prettyui`.
@@ -28,28 +22,25 @@
 -- while it runs, so nothing needs saving in between.
 --
 -- Time away: timers count down by Event.Logic ticks while logged in, and are saved
--- with their end times. At load, the time comes from the PC's clock
--- (src/monitors/system_clock.lua, readSystemTime), if it can be trusted. Otherwise
--- running timers wait (overlay: WAITING, and a notice) until it's known: from the
--- game's minute clock (CLOCK_TIME_DATE_MINUTES, which only updates while the game
--- clock is shown), or the exact time from a chat line's timestamp with the
--- chatAccess permission (src/monitors/chat_clock.lua; DORMANT). Then what's left of
--- each is its end less now (src/clock.lua). Errs late, never early.
+-- with their end times; at load, src/time/sync.lua finds the time, and what's left
+-- of each is its end less now (src/time/clock.lua). Errs late, never early.
 
 local Timers = require("src/timers")
-local Clock = require("src/clock")
+local Colour = require("src/ui/colour")
+local Clock = require("src/time/clock")
 local store = require("src/store")
-local sound = require("src/sound")
-local Overlay = require("src/overlay")
-local Editor = require("src/editor")
-local Ribbon = require("src/ribbon")
-local Popup = require("src/popup")
-local BuffBar = require("src/buff_bar")
-local ChatClock = require("src/monitors/chat_clock")
+local Settings = require("src/settings")
+local sound = require("src/sound/controller")
+local Overlay = require("src/ui/overlay/overlay")
+local Editor = require("src/ui/editor")
+local Ribbon = require("src/ui/ribbon")
+local Popup = require("src/ui/popup")
+local BuffBar = require("src/ui/buff_bar")
+local ChatClock = require("src/time/chat_clock")
+local TimeSync = require("src/time/sync")
 local dev = require("src/dev")
-local activity = require("src/monitors/activity")
-local xp = require("src/monitors/xp")
-local systemClock = require("src/monitors/system_clock")
+local activity = require("src/triggers/activity")
+local xp = require("src/triggers/xp")
 -- What restarts timers, by Timers.RESTART_ON key; each listens only while some
 -- timer restarts on it (setActive), and take() says whether it happened this tick.
 local restartSources = { activity = activity, xp = xp }
@@ -63,17 +54,6 @@ local LAYER_SUB = "persistenttimers"
 local LOGIC_HZ = 50
 local DT = 1 / LOGIC_HZ
 local REFRESH_TICKS = 25 -- 500 ms, matching Alt1's update cadence
-local FAST_CLOCK_TICKS = LOGIC_HZ -- read the clock every tick for this long, until it answers
--- The game clock changes every minute while it is shown; this long without a change
--- means it is hidden (its variable only updates then): at the next login, running
--- timers would wait until it's shown.
-local CLOCK_STALE_TICKS = 75 * LOGIC_HZ
--- How long running timers wait for the chat line's time before the overlay says the
--- time is unknown (it normally comes back a tick after it's posted).
-local CHAT_WAIT_TICKS = 5 * LOGIC_HZ
--- How long a game clock reading in the save's own minute waits for the minute to
--- change (src/clock.lua `confirming`) before the overlay says the time is unknown.
-local CONFIRM_TICKS = 65 * LOGIC_HZ
 local tickCount = 0 -- Event.Logic ticks since load
 
 ---@class Timer
@@ -87,8 +67,8 @@ local tickCount = 0 -- Event.Logic ticks since load
 ---@field sound string resource key, "" for none
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
----@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/buff_bar.lua)
----@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/monitors/activity.lua, src/monitors/xp.lua)
+---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
+---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/activity.lua, src/triggers/xp.lua)
 ---@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
 ---@field repeatSound boolean its alarm plays again every Timers.SOUND_EVERY s once finished, until dismissed
 
@@ -112,14 +92,6 @@ for _, t in ipairs(timers) do
 	end
 end
 
--- The game's wall clock, in minutes since the Unix epoch; nil if not available yet.
-local function clockMinute()
-	local ok, value = pcall(function()
-		return var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value
-	end)
-	return ok and value or nil
-end
-
 local app = {
 	Timers = Timers,
 	sound = sound,
@@ -129,23 +101,24 @@ local app = {
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
 	devChatAccess = store.devChatAccess(), -- dev plugins: chat access granted at load (plugin window)
 	devPcClock = store.devPcClock(), -- dev plugins: the PC's clock used at load (plugin window)
-	-- The time came from the PC's clock at load (readSystemTime): then the game
+	-- The time came from the PC's clock at load (src/time/sync.lua): then the game
 	-- clock's "hidden" warning, the plugin window's advice on chat access and the
 	-- game clock, and the chat line are moot.
 	usesSystemTime = false,
-	-- Whether plugin.json offers chat access (src/monitors/chat_clock.lua OFFERED;
+	-- Whether plugin.json offers chat access (src/time/chat_clock.lua OFFERED;
 	-- DORMANT while false): the plugin window suggests allowing it only then.
 	chatOffered = ChatClock.OFFERED,
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
 sound.masterBus = app.overlaySettings.masterAlarms
+sound.reset()
 
--- Event.Logic ticks since load: what the finished-timer pulse follows (src/pulse.lua).
+-- Event.Logic ticks since load: what the finished-timer pulse follows (src/ui/colour.lua).
 function app.ticks()
 	return tickCount
 end
 
--- Now in Unix seconds, nil while the time isn't known (src/clock.lua; from the game
+-- Now in Unix seconds, nil while the time isn't known (src/time/clock.lua; from the game
 -- clock, up to a minute behind until its next minute change).
 function app.now()
 	return clock.wall
@@ -177,47 +150,8 @@ local function runDeferred()
 	end
 end
 
-local chatClock -- forward: made once countDown exists (below)
--- Whether chat access is granted: read at load, with the refresh and when the dev
--- checkbox changes it (not every tick).
--- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
--- so a published plugin is never granted it and this never runs there; see
--- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
--- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
-local chatAllowed = false
-local chatLogged = false -- whether its value went to the console yet
--- Read it again; dev plugins log it at load and whenever it changes (the dev
--- "Chat access" checkbox reports nothing else while the PC's clock gives the time).
-local function updateChatAllowed()
-	local now = chatClock.available()
-	if now ~= chatAllowed or not chatLogged then
-		dev.log("chat access: " .. (now and "granted" or "not granted"))
-		chatLogged = true
-	end
-	chatAllowed = now
-end
+local sync -- forward: made once the countdown exists (below)
 local onFinished -- forward: defined with the countdown (below); saveTimer uses it
-
--- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
--- plays again every SOUND_EVERY seconds, by the seconds until it next does. Not
--- saved, so it stops at logout. Dismissed (stopSound) by restarting, pausing,
--- editing or deleting the timer, its speaker button (a click, compact), the finish
--- popup's X, and for a logout or XP timer, what restarts it.
-local SOUND_EVERY = Timers.SOUND_EVERY
-local soundRepeating = {}
--- The tick each alarm (by sound number) last played: one sound plays at most once a
--- tick, whether for a finish or a repeat.
-local playedOnTick = {}
-local function playOnce(soundID)
-	if playedOnTick[soundID] ~= tickCount then
-		playedOnTick[soundID] = tickCount
-		sound.playID(soundID)
-	end
-end
-
-local function stopSound(timer)
-	soundRepeating[timer] = nil
-end
 
 -- Timers whose time left came from their saved end time (settle()), while the time
 -- isn't exact. Settled from a game clock reading, the start of its minute, that's
@@ -230,14 +164,10 @@ end
 -- or once the minute changes with nothing missed. Weak keys: a deleted timer just drops out.
 local owesCatchUp ---@type table<Timer, true>?
 
--- The overlay shows its speaker button (compact: marker) while this is true.
-function app.isSoundRepeating(timer)
-	return soundRepeating[timer] ~= nil
-end
--- The plugin window shows "Stop sound" while this is true.
-function app.isAnySoundRepeating()
-	return next(soundRepeating) ~= nil
-end
+-- "Repeat sound until dismissed": the overlay shows its speaker button (compact:
+-- marker) while a timer's alarm repeats, the plugin window "Stop sound" while any does.
+app.isSoundRepeating = sound.isRepeating
+app.isAnySoundRepeating = sound.anyRepeating
 local overlay = Overlay.create(app)
 local editor = Editor.create(app)
 -- Whether the overlay is on screen (built): the plugin window's "Auto-fit width"
@@ -252,7 +182,7 @@ local buffBar = BuffBar.create(app)
 local confirmDialog ---@type PrettyUI.Dialog?
 
 -- Save the timers: running ones by their end time, with the time of the save.
--- A timer's `now` for its end time: the latest the time can be (src/clock.lua),
+-- A timer's `now` for its end time: the latest the time can be (src/time/clock.lua),
 -- so one that counted real ticks errs late while the clock isn't exact; `wall` for
 -- one that owes the catch-up, whose time left already has the excess.
 local function endNow(t)
@@ -302,7 +232,7 @@ function actions.saveTimer(timer, fields)
 	if timer and indexOf(timer) then
 		-- Editing it is seeing it: its sound stops and its popup line goes (the
 		-- popup too, if that was its only line).
-		stopSound(timer)
+		sound.stopRepeating(timer)
 		popup.remove({ timer })
 		local wasDone = timer.remaining <= 0
 		-- Shortened below the time already run: it finishes now.
@@ -336,7 +266,7 @@ function actions.saveTimer(timer, fields)
 end
 
 function actions.togglePause(timer)
-	stopSound(timer)
+	sound.stopRepeating(timer)
 	if Timers.isPaused(timer) then
 		Timers.resume(timer)
 	else
@@ -370,7 +300,7 @@ function actions.addXpTimer()
 end
 
 function actions.restart(timer)
-	stopSound(timer)
+	sound.stopRepeating(timer)
 	popup.remove({ timer }) -- no longer finished
 	if owesCatchUp then
 		owesCatchUp[timer] = nil -- starts over on real ticks
@@ -388,7 +318,7 @@ function actions.deleteTimer(timer)
 		return
 	end
 	table.remove(timers, i)
-	stopSound(timer)
+	sound.stopRepeating(timer)
 	popup.remove({ timer })
 	if editor.isEditing(timer) then
 		editor.destroy() -- its Save would otherwise write into a deleted timer
@@ -427,14 +357,25 @@ function actions.saveOverlay()
 	store.saveOverlay(app.overlaySettings)
 end
 
-function actions.setOverlayVisible(visible)
-	if app.overlaySettings.visible == visible then
+-- Change one overlay setting: saved, the overlay rebuilt (or `apply` instead, for
+-- what it can change in place), and the plugin window's control following, for a
+-- change made from the overlay. Nothing happens if it's unchanged.
+local function setOverlay(key, value, apply)
+	if app.overlaySettings[key] == value then
 		return
 	end
-	app.overlaySettings.visible = visible
+	app.overlaySettings[key] = value
 	actions.saveOverlay()
-	overlay.invalidate()
+	if apply then
+		apply()
+	else
+		overlay.invalidate()
+	end
 	ribbon.refresh()
+end
+
+function actions.setOverlayVisible(visible)
+	setOverlay("visible", visible)
 end
 
 -- Move a timer one place up (-1) or down (+1) in the list. Returns true if it moved.
@@ -450,7 +391,7 @@ end
 -- How long the popup stays, in whole seconds (0 = until closed). Returns false,
 -- changing nothing, for anything else (blank, negative, fractional).
 function actions.setPopupSeconds(value)
-	local seconds = store.popupSeconds(value)
+	local seconds = Settings.popupSeconds(value)
 	if not seconds then
 		return false
 	end
@@ -469,7 +410,7 @@ end
 -- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
 -- default), keyed "fillColour" (running) and "doneColour" (finished); a key left
 -- out is unchanged. One save and one rebuild for both.
-local DEFAULT_COLOURS = { fillColour = Timers.DEFAULT_FILL, doneColour = Timers.DEFAULT_DONE }
+local DEFAULT_COLOURS = { fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE }
 function actions.setDefaultColours(colours)
 	local changed = false
 	for which, builtIn in pairs(DEFAULT_COLOURS) do
@@ -497,7 +438,7 @@ local sliderSaveIn = 0
 
 -- The overlay's background opacity, in percent (the plugin window's slider).
 function actions.setOverlayOpacity(percent)
-	local opacity = store.opacity(percent)
+	local opacity = Settings.opacity(percent)
 	if not opacity or opacity == app.overlaySettings.opacity then
 		return
 	end
@@ -508,7 +449,7 @@ end
 
 -- The list's columns (the plugin window's slider).
 function actions.setOverlayColumns(columns)
-	local n = store.columns(columns)
+	local n = Settings.columns(columns)
 	if not n or n == app.overlaySettings.columns then
 		return
 	end
@@ -542,42 +483,24 @@ function actions.setOverlayManualHeight(on)
 end
 
 function actions.setOverlayHeader(show)
-	app.overlaySettings.showHeader = show == true
-	actions.saveOverlay()
-	overlay.invalidate()
-	ribbon.refresh()
+	setOverlay("showHeader", show == true)
 end
 
 -- The overlay's frame shown, or only while the interface is unlocked or Alt is
 -- held over the overlay.
 function actions.setOverlayBorder(show)
-	app.overlaySettings.showBorder = show == true
-	actions.saveOverlay()
-	overlay.applyBorder()
-	ribbon.refresh()
+	setOverlay("showBorder", show == true, overlay.applyBorder)
 end
 
--- "list" or "cards" (src/overlay.lua).
+-- "list" or "cards" (src/ui/overlay/layout.lua); rebuilt with it (its header icon
+-- and menu too).
 function actions.setOverlayLayout(layout)
-	if app.overlaySettings.layout == layout then
-		return
-	end
-	app.overlaySettings.layout = layout
-	actions.saveOverlay()
-	overlay.invalidate() -- rebuilt with the new layout (its header icon and menu too)
-	ribbon.refresh() -- the plugin window's choice, when picked from the overlay
+	setOverlay("layout", layout)
 end
 
--- The smaller version of the layout, without buttons (src/overlay.lua).
+-- The smaller version of the layout, without buttons (src/ui/overlay/layout.lua).
 function actions.setOverlayCompact(on)
-	on = on == true
-	if app.overlaySettings.compact == on then
-		return
-	end
-	app.overlaySettings.compact = on
-	actions.saveOverlay()
-	overlay.invalidate()
-	ribbon.refresh() -- the plugin window's checkbox, when set from the overlay
+	setOverlay("compact", on == true)
 end
 
 -- Size the overlay's width to its timers (the plugin window's "Auto-fit width"),
@@ -631,17 +554,16 @@ end
 -- wait for the time, the chat line goes out at the next refresh.
 -- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
 -- so a published plugin is never granted it and this never runs there; see
--- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
+-- src/time/chat_clock.lua. Kept for when the PC's clock can't be used in
 -- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
 function actions.setDevChatAccess(on)
 	app.devChatAccess = on == true
 	store.setDevChatAccess(app.devChatAccess)
-	chatClock.devSetAccess(app.devChatAccess)
-	updateChatAllowed()
+	sync.setDevChatAccess(app.devChatAccess)
 end
 
 function actions.resetOverlayPosition()
-	local d = store.OVERLAY_DEFAULTS
+	local d = Settings.DEFAULTS
 	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
 	app.overlaySettings.width = d.width
 	app.overlaySettings.height = nil -- by hand, start again from the timers' height
@@ -657,17 +579,11 @@ end
 -- catch-up). Each distinct alarm plays once rather than stacking, and the popup is
 -- built once with all their names.
 function onFinished(list)
-	-- By sound number, so several missing alarms' fallback plays once.
+	-- Each sound once a tick, so several missing alarms' fallback plays once.
 	local names, shown = {}, {}
 	for _, timer in ipairs(list) do
 		finishedSinceLoad[timer] = true
-		local soundID = sound.alarmID(timer.sound) -- the fallback for a missing sound
-		if soundID then
-			playOnce(soundID)
-		end
-		if timer.repeatSound and soundID then
-			soundRepeating[timer] = SOUND_EVERY
-		end
+		sound.playFinished(timer, tickCount) -- the fallback for a missing sound
 		if timer.notify then
 			-- Alt1 showed an OS notification; our popup is the in-game equivalent.
 			names[#names + 1] = Timers.displayName(timer)
@@ -688,14 +604,14 @@ end
 -- "Stop sound": a full cell's speaker button, or a click on a compact one, while
 -- the alarm keeps playing.
 function actions.stopSound(timer)
-	stopSound(timer)
+	sound.stopRepeating(timer)
 	overlay.refresh() -- the main button is restart or pause again
 	ribbon.refresh()
 end
 
 -- The plugin window's "Stop sound": every timer's.
 function actions.stopAllSounds()
-	soundRepeating = {}
+	sound.stopAllRepeating()
 	overlay.refresh()
 	ribbon.refresh()
 end
@@ -704,27 +620,11 @@ end
 function actions.dismissSounds(list)
 	for _, timer in ipairs(list) do
 		if timer then -- false for a line that isn't a timer's (the test popup)
-			stopSound(timer)
+			sound.stopRepeating(timer)
 		end
 	end
 	overlay.refresh()
 	ribbon.refresh()
-end
-
--- Per tick: play each alarm that's due again (5 s give or take a tick). A sound
--- already played this tick (for another timer, or a finish) isn't played again.
-local function repeatSounds()
-	for timer, left in pairs(soundRepeating) do
-		left = left - DT
-		if left <= 0 then
-			left = SOUND_EVERY
-			local soundID = sound.alarmID(timer.sound)
-			if soundID then
-				playOnce(soundID)
-			end
-		end
-		soundRepeating[timer] = left -- an existing key: allowed while traversing
-	end
 end
 
 -- The time just became known: what's left of the timers that waited for it is
@@ -771,8 +671,8 @@ function PluginShutdown()
 	end
 	dev.log(string.format("shutdown: start, %d timers (%d running), %.1f s since load", #timers, running,
 		tickCount / LOGIC_HZ))
-	if chatClock then -- nil if the load stopped with an error before it was made
-		chatClock.shutdown()
+	if sync then -- nil if the load stopped with an error before it was made
+		sync.shutdown()
 	end
 	persist()
 	actions.saveOverlay()
@@ -813,64 +713,9 @@ local function countDown(seconds, catchUp)
 	end
 end
 
--- Read the game clock and count down whatever it says we missed: the time away
--- on the first reading, missed ticks after that.
-local lastMinute -- the last clock value read, to notice it changing
-local lastRealMinute -- the same, leaving out failed reads (nil or 0)
-local ticksSinceChange = 0 -- logic ticks since it last changed (or since load)
-
-local function syncClock()
-	local minute = clockMinute()
-	if minute ~= lastMinute then
-		lastMinute = minute
-		ticksSinceChange = 0
-	end
-	-- A new minute, compared with the last real reading: a failed read (nil, or 0
-	-- before it's sent) and the same minute back again aren't one, and nor is the
-	-- first reading this load (with the time already known from the PC's clock, it
-	-- only says now is somewhere in that minute: src/clock.lua observe).
-	local real = (tonumber(minute) or 0) > 0
-	local newMinute = real and lastRealMinute ~= nil and minute ~= lastRealMinute
-	if real then
-		lastRealMinute = minute
-	end
-	local behind, known = Clock.observe(clock, minute)
-	if known then
-		settle()
-		return
-	end
-	if behind > 0 then
-		countDown(behind, true)
-	end
-	if newMinute then
-		-- The minute changed: now is its start (what was missed is counted down), so
-		-- the time is as exact as it gets, and nothing more is owed.
-		owesCatchUp = nil
-	end
-end
-
--- The exact time from the chat line (src/monitors/chat_clock.lua): catch up to it, and
--- return the line's text, a summary of what happened while away.
--- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
--- so a published plugin is never granted it and this never runs there; see
--- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
--- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
-local function onChatTime(seconds)
-	local behind, known = Clock.observeSeconds(clock, seconds)
-	if known then
-		settle()
-	else
-		if behind > 0 then
-			countDown(behind, true)
-		end
-		owesCatchUp = nil -- the exact time: nothing more is owed
-		persist()
-		overlay.refresh()
-	end
-	-- Away: from the save to the load (the line may come later, once chat access
-	-- is allowed). The timers that were running then and still are in the list, not
-	-- restarted since.
-	local away = clock.saved and math.max(0, seconds - tickCount * DT - clock.saved) or 0
+-- The time-away summary in the chat line (DORMANT: src/time/chat_clock.lua): the
+-- timers that were running at load and still are in the list, not restarted since.
+local function awaySummary(away)
 	local n, finished = 0, 0
 	for _, t in ipairs(runningAtLoad) do
 		if indexOf(t) and not restartedSinceLoad[t] then
@@ -885,123 +730,41 @@ local function onChatTime(seconds)
 		finished > 0 and string.format(", %d finished", finished) or "")
 end
 
-chatClock = ChatClock.create(onChatTime)
-
--- The time at load from the PC's clock (src/monitors/system_clock.lua: Lua's
--- os.time() if the sandbox has it, else math.randomseed()), if it can be trusted (Clock.plausibleNow): then the timers
--- settle at once, to the second, without the game clock or chat access. Read once
--- (each read reseeds math.random). Otherwise, the game clock and the chat line as
--- before.
--- The game clock's reading is what can tell a PC clock that's wrong (Clock.plausibleNow),
--- so while it isn't sent yet (nil or 0) the read waits for it, up to
--- FAST_CLOCK_TICKS (the Logic handler calls this again while `pcPending`), and
--- then goes ahead unchecked against it.
--- Seen in the client (a dev plugin with temporary logging, Nov 2026): loaded at
--- client start, the game clock was already sent and nothing waited. The wait
--- stays as a guard: it costs nothing when the clock is there.
--- ponytail: a load where the game clock isn't sent yet isn't seen in the client.
-local pcPending = false
--- The PC's time was refused for being before the last save: the save may be the
--- one that's ahead (a PC clock that was ahead, since corrected), so a game clock
--- reading before the save may be live, not hidden (updateTimeStatus).
-local pcBeforeSave = false
-local function readSystemTime()
-	if dev.isDevPlugin() and not app.devPcClock then
-		dev.log("PC clock not used: \"Use PC clock\" is off (plugin window, Dev)")
-		return
-	end
-	local minute = clockMinute()
-	pcPending = (tonumber(minute) or 0) <= 0 and tickCount < FAST_CLOCK_TICKS
-	if pcPending then
-		return
-	end
-	local seconds, why = systemClock.read()
-	local ok, note = Clock.plausibleNow(seconds, clock.saved, minute)
-	if not seconds or not ok then
-		dev.log("PC clock not used: " .. tostring(why or note))
-		-- Plausible but for the save (checked without it), and before it.
-		pcBeforeSave = Clock.plausibleNow(seconds, nil, minute) and clock.saved ~= nil
-			and seconds < clock.saved - Clock.PC_TOLERANCE
-		return
-	end
-	app.usesSystemTime = true
-	local _, known = Clock.observeSeconds(clock, seconds)
-	if known then
-		settle()
-	end
-end
-
--- Once a load, and only when something was running and there's a saved time: at
--- load, or later while timers still wait for the time, as soon as chat access is
--- granted (checked with the refresh). Not once the time is known: the summary is
--- about the time away. Never when the PC's clock gave the time (readSystemTime):
--- then the line would be only the summary, not worth a line in chat.
--- Seen in the client (Nov 2026) with the dev plugin's "Chat access" checkbox: the
--- line goes out and the timers settle. ponytail: granting it in the Plugin Hub
--- (a published plugin) mid-session, without a reload, isn't seen yet.
--- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
--- so a published plugin is never granted it and this never runs there; see
--- src/monitors/chat_clock.lua. Kept for when the PC's clock can't be used in
--- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
-local chatAskedAt = 0 -- the tick the chat line was posted
-local function requestChatTime()
-	if #runningAtLoad > 0 and clock.saved and not app.usesSystemTime and not pcPending and chatClock.request() then
-		chatAskedAt = tickCount
-	end
-end
-
--- The overlay's notice while any timer waits for the time (not once all that waited
--- were restarted or deleted): "checking" for the first
--- second (the game clock is read every tick), or while the chat line is on its way
--- (a few seconds at most); then "unknown" ("noChat" while chat access isn't
--- granted, to suggest it), until the game clock or a chat line gives it.
--- Seen in the client: settled at login from the game clock alone and from chat
--- alone; "unknown" with neither, settling as soon as the clock is shown.
--- With the PC's time refused for being before the save (pcBeforeSave), a game
--- clock reading before the save may be live (the save ahead): "checking" until its
--- minute could have changed, as for the save's own minute, not "show the clock".
-local function updateTimeStatus()
-	local status
-	if not Clock.known(clock) and Timers.anyWaiting(timers) then
-		local checking = (tickCount <= FAST_CLOCK_TICKS and not clock.hidden)
-			or ((clock.confirming or pcBeforeSave) and tickCount <= CONFIRM_TICKS)
-			or (chatClock.pending() and tickCount <= chatAskedAt + CHAT_WAIT_TICKS)
-		-- "noChat" suggests allowing chat: only while plugin.json offers it (DORMANT).
-		status = checking and "checking" or (chatAllowed or not ChatClock.OFFERED) and "unknown" or "noChat"
-	end
-	if status ~= app.timeStatus then
-		app.timeStatus = status
+-- Where the time comes from (src/time/sync.lua); what the timers do with it, here.
+sync = TimeSync.create(app, clock, {
+	hz = LOGIC_HZ,
+	ticks = app.ticks,
+	ranAtLoad = #runningAtLoad > 0,
+	settle = settle,
+	-- Time the clock says was missed: counted down (only for the timers that owe it).
+	catchUp = function(seconds)
+		countDown(seconds, true)
+	end,
+	-- The time is exact (a minute change, or the chat line): nothing more is owed.
+	exact = function()
+		owesCatchUp = nil
+	end,
+	changed = function()
+		persist()
+		overlay.refresh()
+	end,
+	anyWaiting = function()
+		return Timers.anyWaiting(timers)
+	end,
+	summary = awaySummary,
+	invalidate = function()
 		overlay.invalidate()
-	end
-end
+	end,
+})
 
 Event.Logic.Subscribe(LOGIC_SUB, function()
-	-- First: everything this handler does is one tick (playOnce counts on it).
+	-- First: everything this handler does is one tick (sound.playFinished counts on it).
 	tickCount = tickCount + 1
 	runDeferred()
 	Clock.advance(clock, DT)
 	countDown(DT)
-	ticksSinceChange = ticksSinceChange + 1
 	local refreshDue = tickCount % REFRESH_TICKS == 0
-	-- Every tick until the first reading lands (so stale times never show), for at
-	-- most a second; then, and after it lands, with the refresh.
-	if refreshDue then
-		updateChatAllowed()
-	end
-	if refreshDue or (not clock.wall and tickCount <= FAST_CLOCK_TICKS) then
-		if pcPending then
-			readSystemTime() -- before the game clock's first reading: checked against it
-		end
-		syncClock()
-		-- Warn while the game clock looks hidden, unless the PC's clock or chat gives
-		-- the time at login instead; clear as soon as it changes again.
-		local stale = ticksSinceChange > CLOCK_STALE_TICKS and not app.usesSystemTime and not chatAllowed
-		if stale ~= app.clockStale then
-			app.clockStale = stale
-			overlay.invalidate()
-		end
-	end
-	updateTimeStatus()
+	sync.onTick(refreshDue) -- the time's sources, the time notice and the clock warning
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
 	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
@@ -1015,7 +778,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	overlay.onTick(refreshDue)
 	ribbon.onTick()
 	popup.onTick(DT)
-	repeatSounds()
+	sound.repeatDue(tickCount, DT)
 	buffBar.onTick(tickCount)
 	-- Activity (or an XP gain) restarts the timers that restart on it; one that had
 	-- finished shows at once (and leaves the popup), the others at the next
@@ -1025,7 +788,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 			local wereDone = Timers.restartAllOn(timers, trigger)
 			if #wereDone > 0 then
 				for _, t in ipairs(wereDone) do
-					stopSound(t)
+					sound.stopRepeating(t)
 				end
 				popup.remove(wereDone)
 				overlay.refresh()
@@ -1038,19 +801,14 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 		buffBar.sync()
 		listenForRestarts()
 		if not Clock.known(clock) and Timers.anyWaiting(timers) then
-			requestChatTime() -- chat access may have been granted since (once a load)
+			sync.requestChatTime() -- chat access may have been granted since (once a load)
 		end
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
 end)
 
-readSystemTime() -- the primary source: the time at once, before the overlay first draws
-syncClock() -- and the game clock (the time from it, if the PC's clock couldn't be used)
-chatClock.devSetAccess(app.devChatAccess)
-updateChatAllowed()
-requestChatTime()
-updateTimeStatus()
+sync.start() -- the time at once from the PC's clock, before the overlay first draws
 overlay.build()
 dev.log(string.format("loaded: %d timers", #timers))
 listenForRestarts()

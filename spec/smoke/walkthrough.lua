@@ -148,7 +148,7 @@ catcher.hooks[ui.Hook.ONCLICK]()
 for _, i in ipairs(INSTANCES) do i.playing = false end
 local labels = {}; for i, e in ipairs(combo.o.entries) do labels[i] = e.label; assert(e.order == i, "ordered entry " .. i) end
 -- None first, then the catalog's own order
-local Sound = require("src/sound")
+local Sound = require("src/sound/controller")
 -- (not the dev-only test entry, last: this isn't a dev plugin)
 assert(labels[1] == "None" and #labels == #Sound.SOUNDS - 1 and Sound.SOUNDS[#Sound.SOUNDS].devTest,
   "None, then the catalog: " .. table.concat(labels, ","))

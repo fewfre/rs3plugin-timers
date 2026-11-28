@@ -1,4 +1,4 @@
--- src/monitors/activity.lua — Player activity, for timers that restart on it (the plugin
+-- src/triggers/activity.lua — Player activity, for timers that restart on it (the plugin
 -- window's "Add logout timer", under the caret button beside "Add timer"), and the
 -- game's idle logout length.
 --

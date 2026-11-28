@@ -1,4 +1,4 @@
--- src/monitors/xp.lua — XP gains, for timers that restart on them (the plugin window's
+-- src/triggers/xp.lua — XP gains, for timers that restart on them (the plugin window's
 -- "Add XP timer", under the caret button beside "Add timer"): it finishes once
 -- you've gone its length without gaining XP, say when AFK skilling stops.
 --
@@ -9,7 +9,7 @@
 -- at load anyway).
 --
 -- Listening only while some timer restarts on XP (`setActive`); the same shape as
--- src/monitors/activity.lua.
+-- src/triggers/activity.lua.
 
 local M = {}
 

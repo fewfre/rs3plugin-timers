@@ -37,7 +37,7 @@
   `log(...)`, which both probes had called: `log` writes to the developer console without a
   crash for one line, 100 lines in one tick, one 10,000-character line and 1,000 lines over
   10 s (checked with a dev probe in the client, Nov 2026).
-- Beta client: no download. `launch-beta.cmd` starts the Jagex Launcher with
+- Beta client: no download. `tools/launch-beta.cmd` starts the Jagex Launcher with
   `--config="jagex:launch=runescape,args=[configURI=rs-launch://www.runescape.com/jav_config_beta.ws]"`
   (literal brackets; `%5B`/`%5D` are not decoded and silently launch live). Launcher log:
   `%LOCALAPPDATA%\Jagex Launcher\logs\host.developer.<date>.log` shows the arguments passed.
@@ -114,7 +114,7 @@
   in the same dispatch, a subscription is lost (rsplugins "Dispatch edge cases"): the resize
   edges stop showing and Alt-drag stops.
 - `AddSprite` (PrettyUI 1.3.0's Sprite) sets `root.sprite`, which the client doesn't draw:
-  set `root.spriteID` too (src/info_icon.lua does; the icons showed once it did).
+  set `root.spriteID` too (src/ui/info_icon.lua does; the icons showed once it did).
 - A SpriteButton (anything with a tooltip) needs a PrettyUI content container as its parent
   (`panel.content`, `window.content`), not a native layer made with `NewComponent`: its tooltip
   builds a container there and PrettyUI errors "this parent cannot host a content container".
@@ -124,15 +124,15 @@
 - Never touch a component of an unloaded interface, not even to destroy it: that can crash
   the client, past any pcall. Logging out unloads the game's interfaces before
   `PluginShutdown`. PrettyUI's own Destroy methods check `GetInterface` first; BuffBar's
-  removeBuff/removeDebuff don't, so src/buff_bar.lua checks the bar's interface (by number,
+  removeBuff/removeDebuff don't, so src/ui/buff_bar.lua checks the bar's interface (by number,
   `id.Component` value >> 16) before removing an entry, and otherwise just forgets it.
 - `prettyui.BuffBar` is one module shared by every plugin using PrettyUI: remove only your
-  own handles (src/buff_bar.lua); `BuffBar.Shutdown()` would remove every plugin's entries.
+  own handles (src/ui/buff_bar.lua); `BuffBar.Shutdown()` would remove every plugin's entries.
   Sprite names for its icons (`id.Sprite`) are in the client's cache like the sound names:
   `js5-67.jcache` entry 49 (font names, `id.Font`: entry 90), the same format (README
   "Game sound IDs"). Its handles can change only an entry's label (text and colour),
   icon, tooltip and visibility; the font, border and background are set when adding.
-  src/buff_bar.lua pulses the background through the internal entry lookup the handle
+  src/ui/buff_bar.lua pulses the background through the internal entry lookup the handle
   methods use, guarded: without it, no pulse there.
   Pass `categoryID = "auto"` in `addBuff`/`addDebuff`'s options too (read via
   `Components.policyOf` in its source; its docs don't list it): without it the entry
@@ -144,8 +144,8 @@
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026).
   The time to the second, without permissions: `math.randomseed()` with no arguments
   returns the Unix time under Lua 5.4 (not 5.5), seen in the client (Nov 2026). Its
-  sources, limits, side effects and moderation risk are in src/monitors/system_clock.lua's
-  header; the checks on the value are `Clock.plausibleNow` (src/clock.lua). `os.time()` is
+  sources, limits, side effects and moderation risk are in src/time/system_clock.lua's
+  header; the checks on the value are `Clock.plausibleNow` (src/time/clock.lua). `os.time()` is
   tried first in case the client ever offers it (the smoke mock hides `os`, as the
   client does). Key events'
   `timestamp` (ms) isn't wall time: it was about 7.7 days, a steady ms clock with
@@ -162,7 +162,7 @@
   (the lobby ones are probably set only in the lobby, where plugins don't run), and
   `LOGIN_LOGOUT_TIMER` stayed at 61 (checked with a dev probe, Nov 2026). There's no
   RuneDate in the API either.
-- Player activity (src/monitors/activity.lua; checked with a dev probe, Nov 2026): `Event.KeyDown`
+- Player activity (src/triggers/activity.lua; checked with a dev probe, Nov 2026): `Event.KeyDown`
   fires for key presses, also while typing in chat; `Event.MiniMenuEntrySelected` for
   clicks that do something, plain left-clicks included ("Walk here"); there's no click
   event otherwise. `Mouse.GetPosition` changes as the cursor moves within the game
@@ -172,7 +172,7 @@
   the last cursor movement with `var.VarPlayer.LOGOUT_TIMER_MINUTES` = 15 (5, +5 for
   members, +5 with a Jagex Account). It and `LOGIN_LOGOUT_TIMER` (61, meaning unknown)
   read 0 once logging out has begun, so read the length while logged in.
-- XP gains (src/monitors/xp.lua): `Event.SkillTransmit` fires as XP is gained, with the
+- XP gains (src/triggers/xp.lua): `Event.SkillTransmit` fires as XP is gained, with the
   skill's `oldXP` and `newXP`; the XP timer counts `newXP > oldXP` (seen in the client,
   Nov 2026). Whether it fires for every skill at login is unknown.
 - Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
@@ -184,11 +184,11 @@
   permission; `ExecuteConsoleCommand("ppr <plugin>")` then `("ppe <plugin> chatAccess")`
   from the plugin's load did, and `prl` clears it again (seen in the client, Nov 2026). So a dev
   plugin's window has a "Chat access" checkbox (Dev section, on by default, kept by "Reset all
-  settings"): ticked, src/monitors/chat_clock.lua grants it at every load and at once;
+  settings"): ticked, src/time/chat_clock.lua grants it at every load and at once;
   unticked, it revokes it (`ppd`) to test without chat. Ticking it while timers wait for the
   time stands in for allowing it in the Plugin Hub mid-session.
   The chat fallback is DORMANT (Nov 2026): plugin.json doesn't request `chatAccess`, since the
-  PC's clock gives the time. `ChatClock.OFFERED` (src/monitors/chat_clock.lua) mirrors
+  PC's clock gives the time. `ChatClock.OFFERED` (src/time/chat_clock.lua) mirrors
   plugin.json and gates the copy suggesting chat; its header says how to bring it back, and
   every use of chat access is marked DORMANT. The dev checkbox still grants it though the
   manifest doesn't list it (seen in the client, Nov 2026): a dev plugin logs "chat access:
@@ -246,12 +246,20 @@
   everything this plugin put on the shared plugin build layer, or `prl` stacks duplicates.
 
 ## Conventions
-- `src/timers.lua` and `src/clock.lua` stay free of API calls so the spec runs on plain Lua; PersistentDB is
-  only touched in `src/store.lua`. State changes go through the actions in `main.lua`.
+- `src/timers.lua`, `src/settings.lua`, `src/time/clock.lua` and `src/ui/colour.lua` stay free of
+  API calls so the specs run on plain Lua; PersistentDB is only touched in `src/store.lua`. State
+  changes go through the actions in `main.lua`.
+- `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them, and
+  main.lua does what the timers do with the time), `triggers/` (what restarts timers), `sound/`,
+  and `ui/` (`ui/overlay/` splits the overlay: the panel, its layout arithmetic, notices, menus).
+  The README's Layout section lists every file.
+- Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again): keep
+  per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache that's
+  refilled before it's read (src/ui/overlay/layout.lua's widths) can stay at module level.
 - `ponytail:` comments mark behaviour not yet verified in the client.
 - Saved timers are one PersistentDB value, `persistent-timers-saved` = `{ savedAt, timers }`:
   a running timer by its end time (`endsAt`, a string), paused and finished ones by
   `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
-  (src/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to saved
+  (src/time/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to saved
   data need no migration (the earlier `persistent-timers` / `-clock` keys aren't read).
 - Commit only when asked. The repo has no remote yet.

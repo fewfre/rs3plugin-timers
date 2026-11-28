@@ -1,13 +1,14 @@
--- src/editor.lua — The add/edit timer window (PrettyUI Window).
+-- src/ui/editor.lua — The add/edit timer window (PrettyUI Window).
 --
 -- A titled, draggable PrettyUI Window centred on the plugin build layer. Mirrors
 -- Alt1's TimerEditForm: name, time (hours, minutes, seconds), notify, alarm sound (previewed
 -- when picked), Save / Cancel. PrettyUI has no way to clear a window's content,
 -- so each open builds a fresh window and closing destroys it.
 
-local activity = require("src/monitors/activity")
-local InfoIcon = require("src/info_icon")
-local textfit = require("src/textfit")
+local activity = require("src/triggers/activity")
+local InfoIcon = require("src/ui/info_icon")
+local textfit = require("src/ui/textfit")
+local Colour = require("src/ui/colour")
 
 local M = {}
 
@@ -36,12 +37,7 @@ local SPEAKER = 16 -- the speaker before "Alarm sound" (as on compact overlay ce
 local SPEAKER_SPRITE = id.Sprite.RS3_AUDIO_OPTION_ICONS_5
 
 -- "RRGGBB" as an opaque 0xRRGGBBAA for a colour picker, and back.
-local function pickerValue(hex)
-	return (tonumber(hex, 16) or 0) << 8 | 0xFF
-end
-local function pickerHex(value)
-	return string.format("%06X", (math.tointeger(value) or 0) >> 8 & 0xFFFFFF)
-end
+local pickerValue, pickerHex = Colour.rgba, Colour.hex
 
 -- A FancyButton's width, as PrettyUI computes it (Cinzel text + 25 px segments +
 -- end caps); a rough estimate if getSize isn't there.
@@ -177,7 +173,7 @@ function M.create(app)
 		local minutesField = timeField(minutes, "MM", 2)
 		local secondsField = timeField(seconds, "SS", 2)
 		if timer and timer.restartOn == "activity" then
-			-- A logout timer (the plugin window's "Add logout timer", src/monitors/activity.lua).
+			-- A logout timer (the plugin window's "Add logout timer", src/triggers/activity.lua).
 			-- The player's current idle logout length, so they can check the timer's.
 			local minutes = activity.logoutMinutes()
 			local current = minutes and ("Yours is currently " .. minutes .. " minutes.")
@@ -186,7 +182,7 @@ function M.create(app)
 				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
 				.. current)
 		elseif timer and timer.restartOn == "xp" then
-			-- An XP timer (the plugin window's "Add XP timer", src/monitors/xp.lua).
+			-- An XP timer (the plugin window's "Add XP timer", src/triggers/xp.lua).
 			w:AddText("Starts over whenever you gain XP in any skill, so it finishes once you have"
 				.. " gone this long without any.")
 		end
@@ -195,7 +191,7 @@ function M.create(app)
 		-- One checkbox per row, each with the game's info icon just after its label
 		-- carrying what it does (not on the checkbox: hovering to toggle it would show
 		-- the tooltip in the way). The window owns the icons and their tooltips.
-		-- src/popup.lua: movable, position saved.
+		-- src/ui/popup.lua: movable, position saved.
 		-- Not for a logout or XP timer: what it watches restarts it. A repeating
 		-- timer never stays finished, so ticked, it greys out Pulse and the buff bar
 		-- (their ticks kept, for if it's unticked). Made below.
@@ -265,7 +261,7 @@ function M.create(app)
 		local speaker = w:AddSprite(SPEAKER_SPRITE, { inline = true, x = pad, size = SPEAKER,
 			offsetY = (InfoIcon.TEXT_ROW - SPEAKER) // 2 })
 		if speaker and speaker.root then
-			speaker.root.spriteID = SPEAKER_SPRITE -- drawn by spriteID (src/info_icon.lua)
+			speaker.root.spriteID = SPEAKER_SPRITE -- drawn by spriteID (src/ui/info_icon.lua)
 		end
 		local currentKey = timer and timer.sound or Timers.DEFAULT_SOUND
 		local soundCombo = w:AddComboBox({
@@ -303,8 +299,8 @@ function M.create(app)
 		-- it follows the defaults). Saved untouched, a picker keeps that, so a default
 		-- changed while this window is open doesn't become the timer's own colour.
 		local colours = {
-			fill = { start = pickerValue(Timers.fillOf(timer, app.overlaySettings)), own = timer and timer.fillColour },
-			done = { start = pickerValue(Timers.doneOf(timer, app.overlaySettings)), own = timer and timer.doneColour },
+			fill = { start = pickerValue(Colour.fillOf(timer, app.overlaySettings)), own = timer and timer.fillColour },
+			done = { start = pickerValue(Colour.doneOf(timer, app.overlaySettings)), own = timer and timer.doneColour },
 		}
 		w:AddText({ text = "Bar colours", marginTop = 8 })
 		local fillPicker = w:AddColourPicker({
@@ -323,8 +319,8 @@ function M.create(app)
 		w:AddSimpleButton("Default", app.defer(function()
 			if window == w then
 				-- Following the defaults again, whatever they are when it's saved.
-				colours.fill = { start = pickerValue(Timers.fillOf(nil, app.overlaySettings)) }
-				colours.done = { start = pickerValue(Timers.doneOf(nil, app.overlaySettings)) }
+				colours.fill = { start = pickerValue(Colour.fillOf(nil, app.overlaySettings)) }
+				colours.done = { start = pickerValue(Colour.doneOf(nil, app.overlaySettings)) }
 				fillPicker:SetValue(colours.fill.start, false)
 				donePicker:SetValue(colours.done.start, false)
 			end
@@ -463,8 +459,8 @@ function M.create(app)
 				repeatSound = repeatSoundBox:IsSelected("repeatSound"),
 				buffBar = buffBox and buffBox:IsSelected("buff") and buffRadio and buffRadio:GetSelectedValue() or nil,
 				-- The defaults are stored as none, so they follow any change to them.
-				fillColour = ownColour(fillPicker, colours.fill, Timers.fillOf(nil, app.overlaySettings)),
-				doneColour = ownColour(donePicker, colours.done, Timers.doneOf(nil, app.overlaySettings)),
+				fillColour = ownColour(fillPicker, colours.fill, Colour.fillOf(nil, app.overlaySettings)),
+				doneColour = ownColour(donePicker, colours.done, Colour.doneOf(nil, app.overlaySettings)),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
 			})

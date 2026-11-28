@@ -1,4 +1,4 @@
--- src/monitors/system_clock.lua — The time at load from the PC's clock, through Lua.
+-- src/time/system_clock.lua — The time at load from the PC's clock, through Lua.
 --
 -- The primary time source. Lua's own way is os.time(), used if it's there, but the
 -- client's sandbox has no `os` (nil, Nov 2026; Jagex's docs don't mention it).
@@ -31,7 +31,7 @@
 --   * Lua 5.5 (Dec 2025) changed it: the seed is luaL_makeseed(), a 32-bit hash of
 --     the time and an address, so the value is no longer the time. Should the
 --     client move to 5.5, this must not be trusted, and read()'s `_VERSION` check
---     is what stops it. main.lua's check of the value (Clock.plausibleNow) is only
+--     is what stops it. src/time/sync.lua's check of the value (Clock.plausibleNow) is only
 --     a backstop: a hash is anywhere from 0 to about 4.29e9, and it's refused when
 --     it's before 2020, before the last save, over a year after it, or off a shown,
 --     current game clock; with no save and the game clock hidden, a hash after 2020
@@ -59,9 +59,9 @@
 --     and reading the time through math.randomseed() works around that. A reviewer
 --     could refuse it, or Jagex could change the function; then this returns nil or
 --     a refused value, and the game clock (and the dormant chat line,
---     src/monitors/chat_clock.lua) take over.
+--     src/time/chat_clock.lua) take over.
 
-local Clock = require("src/clock") -- EPOCH_MIN / EPOCH_MAX (pure)
+local Clock = require("src/time/clock") -- EPOCH_MIN / EPOCH_MAX (pure)
 
 local M = {}
 

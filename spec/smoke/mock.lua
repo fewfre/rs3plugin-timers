@@ -166,12 +166,12 @@ local function asPrettyUI(fn)
     return table.unpack(res, 2, res.n)
   end
 end
--- The PC's clock through Lua (src/monitors/system_clock.lua): as in the client,
+-- The PC's clock through Lua (src/time/system_clock.lua): as in the client,
 -- math.randomseed() with no arguments returns the Unix time (SYS_TIME), then a
 -- second seed. SYS_TIME nil (the default) fails it, as if it couldn't be used, so
 -- the checks below get the game clock and the chat line unless they set it.
 SYS_TIME, SYS_READS = nil, 0
-_VERSION = "Lua 5.4" -- the client's (src/monitors/system_clock.lua reads it), whatever runs the specs
+_VERSION = "Lua 5.4" -- the client's (src/time/system_clock.lua reads it), whatever runs the specs
 -- No `os` in the client: hidden here too (plain Lua's os.time would give the real
 -- time). A check that sets `os = { time = ... }` gets that instead.
 os = nil
@@ -218,7 +218,7 @@ Event = { Logic = { Subscribe=logicSubscribe, Unsubscribe=logicUnsubscribe },
   ContentLayerReady = { Subscribe=function(_, f) layerSub=f end, Unsubscribe=function() layerSub=nil end },
   ChatMessage = { Subscribe=function(name, f) chatSubs[name]=f end, Unsubscribe=function(name) chatSubs[name]=nil end },
   OptionalPermissionChanged = { Subscribe=function() end, Unsubscribe=function() end } }
--- player activity and XP events (src/monitors/activity.lua, src/monitors/xp.lua): PROBE_SUBS[event][name] = callback
+-- player activity and XP events (src/triggers/activity.lua, src/triggers/xp.lua): PROBE_SUBS[event][name] = callback
 PROBE_SUBS = {}
 for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected", "SkillTransmit" }) do
   PROBE_SUBS[n] = {}

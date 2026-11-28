@@ -1,4 +1,4 @@
--- src/buff_bar.lua — Finished timers in the game's own buff or debuff bar.
+-- src/ui/buff_bar.lua — Finished timers in the game's own buff or debuff bar.
 --
 -- A timer with `buffBar` set ("buff" or "debuff") gets an entry in that bar
 -- through PrettyUI's BuffBar while it's finished: a timer icon labelled DONE, its
@@ -16,7 +16,7 @@
 --
 -- A bar's interface can go (logging out unloads the game's interfaces before
 -- PluginShutdown runs), and touching a component of an unloaded interface can crash
--- the client, past any pcall (src/overlay.lua's interfaceLoaded). PrettyUI's
+-- the client, past any pcall (src/ui/interface.lua). PrettyUI's
 -- removeBuff/removeDebuff destroy the entry's components without checking, so an
 -- entry is only removed, and its background only pulsed, while its bar's interface
 -- is loaded (checked by number, from its component id); otherwise it is forgotten,
@@ -32,7 +32,8 @@
 -- entry). Beyond that, how PrettyUI's entries behave when the game moves, hides or
 -- reloads its bars is PrettyUI's (it looks each bar up once and keeps it).
 
-local Pulse = require("src/pulse")
+local Colour = require("src/ui/colour")
+local Interface = require("src/ui/interface") -- whether a bar's interface is loaded
 
 local M = {}
 
@@ -135,11 +136,11 @@ end
 -- render layer's component id (`id.Component`: interface << 16 | component), so
 -- no component is touched to find out.
 local function barLoaded(kind)
-	local ok, loaded = pcall(function()
-		local combined = id.Component[LAYERS[kind]]
-		return ui.Interfaces:GetInterface(combined >> 16) ~= nil
+	local ok, combined = pcall(function()
+		return id.Component[LAYERS[kind]]
 	end)
-	return ok and loaded == true
+	combined = ok and type(combined) == "number" and math.tointeger(combined)
+	return combined and Interface.loaded(combined >> 16) or false
 end
 
 -- app fields used: Timers, timers (list), overlaySettings (the default colours)
@@ -173,14 +174,14 @@ function M.create(app)
 		end
 		-- Its finished colour (its own, else the default: amber unless changed in the
 		-- plugin window), so it stands out from the game's green-bordered buffs.
-		local hex = Timers.doneOf(t, app.overlaySettings)
-		local colour = (tonumber(hex, 16) or 0) << 8 | 0xFF
+		local hex = Colour.doneOf(t, app.overlaySettings)
+		local colour = Colour.rgba(hex)
 		local border = t.buffBar == "buff" and colour or nil
 		local tip = "Timer finished: " .. Timers.displayName(t)
 		local font = labelFont(iconSize(t.buffBar))
 		local wash = DEFAULT_WASH
-		if hex ~= Timers.DEFAULT_DONE then
-			wash = select(2, Pulse.ends(colour)) & 0xFFFFFF00
+		if hex ~= Colour.DEFAULT_DONE then
+			wash = select(2, Colour.ends(colour)) & 0xFFFFFF00
 		end
 		wash = t.pulse and wash or nil -- its colour, alpha cleared
 		return {
@@ -269,7 +270,7 @@ function M.create(app)
 			if ticks % PULSE_EVERY ~= 0 then
 				return
 			end
-			local amount = Pulse.amount(ticks)
+			local amount = Colour.amount(ticks)
 			local loaded = {}
 			for _, e in pairs(entries) do
 				if e.wash and loaded[e.kind] == nil then

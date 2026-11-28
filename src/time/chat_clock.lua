@@ -1,7 +1,7 @@
--- src/monitors/chat_clock.lua — The exact time at load, from a chat line's timestamp.
+-- src/time/chat_clock.lua — The exact time at load, from a chat line's timestamp.
 --
 -- A fallback: usually the time is already known at load from the PC's clock
--- (src/monitors/system_clock.lua), and then main.lua posts no line. When that
+-- (src/time/system_clock.lua), and then main.lua posts no line. When that
 -- can't be used, this is the exact source. The game clock variable gives whole
 -- minutes, and only while the game clock is shown. A chat line's Event.ChatMessage carries `timestamp` in Unix seconds, and a
 -- line the plugin adds itself (Chat.AddMessage) comes back with the current time
@@ -28,7 +28,7 @@
 -- untick "Use PC clock" too.
 
 local dev = require("src/dev")
-local Clock = require("src/clock") -- EPOCH_MIN / EPOCH_MAX (pure)
+local Clock = require("src/time/clock") -- EPOCH_MIN / EPOCH_MAX (pure)
 
 local M = {}
 

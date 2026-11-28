@@ -1,4 +1,4 @@
--- src/textfit.lua — Cut text to a pixel width with ASCII "...".
+-- src/ui/textfit.lua — Cut text to a pixel width with ASCII "...".
 --
 -- ui.Text can't clip or ellipsise, so labels that must stay clear of buttons
 -- are measured with the client's font metrics

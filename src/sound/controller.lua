@@ -1,12 +1,14 @@
--- src/sound.lua — Alarm-sound lookup and playback.
+-- src/sound/controller.lua — Alarm-sound lookup and playback: previews, finished
+-- timers' alarms, and alarms that repeat until dismissed.
 --
--- The lists live in src/sound_list.lua (the single source of truth for which
+-- The lists live in src/sound/list.lua (the single source of truth for which
 -- sounds exist). The editor's combo box uses each entry's position as its id
 -- (integers are always unique and safe as PrettyUI entry ids; "" for None might
 -- not be).
 
 local dev = require("src/dev")
-local list = require("src/sound_list")
+local list = require("src/sound/list")
+local Timers = require("src/timers") -- SOUND_EVERY
 
 local M = {}
 
@@ -179,6 +181,81 @@ end
 function M.preview(key)
 	M.stopPreview()
 	previewing = M.play(key)
+end
+
+---------------------------------------------------------- finished timers ----
+
+-- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
+-- plays again every Timers.SOUND_EVERY seconds, by the seconds until it next does.
+-- Not saved, so it stops at logout. Dismissed (stopRepeating) by restarting,
+-- pausing, editing or deleting the timer, its speaker button (a click, compact), the
+-- finish popup's X, and for a logout or XP timer, what restarts it (main.lua).
+local repeating = {} ---@type table<Timer, number>
+-- The tick each alarm (by sound number) last played: one sound plays at most once a
+-- tick, whether for a finish or a repeat.
+local playedOnTick = {}
+local function playOnce(soundID, tick)
+	if playedOnTick[soundID] ~= tick then
+		playedOnTick[soundID] = tick
+		M.playID(soundID)
+	end
+end
+
+-- A timer finished on Event.Logic tick `tick`: its alarm plays (the fallback for a
+-- missing one; an alarm several timers share plays once), and with repeatSound it
+-- keeps playing.
+function M.playFinished(timer, tick)
+	local soundID = M.alarmID(timer.sound)
+	if not soundID then
+		return
+	end
+	playOnce(soundID, tick)
+	if timer.repeatSound then
+		repeating[timer] = Timers.SOUND_EVERY
+	end
+end
+
+-- Per tick (`dt` seconds): play each alarm that's due again (5 s give or take a
+-- tick). A sound already played this tick (for another timer, or a finish) isn't
+-- played again.
+function M.repeatDue(tick, dt)
+	for timer, left in pairs(repeating) do
+		left = left - dt
+		if left <= 0 then
+			left = Timers.SOUND_EVERY
+			local soundID = M.alarmID(timer.sound)
+			if soundID then
+				playOnce(soundID, tick)
+			end
+		end
+		repeating[timer] = left -- an existing key: allowed while traversing
+	end
+end
+
+function M.stopRepeating(timer)
+	repeating[timer] = nil
+end
+
+function M.stopAllRepeating()
+	repeating = {}
+end
+
+-- At load: nothing repeating, nothing played yet. Modules stay loaded across
+-- main.lua's loads (the smoke test's, and maybe the client's `prl`), and the tick
+-- count starts again at 0.
+function M.reset()
+	repeating = {}
+	playedOnTick = {}
+end
+
+-- The overlay shows its speaker button (compact: marker) while this is true.
+function M.isRepeating(timer)
+	return repeating[timer] ~= nil
+end
+
+-- The plugin window shows "Stop sound" while this is true.
+function M.anyRepeating()
+	return next(repeating) ~= nil
 end
 
 return M

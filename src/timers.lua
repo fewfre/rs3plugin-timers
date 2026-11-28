@@ -2,19 +2,19 @@
 --
 -- No RuneScape API dependencies here on purpose: every function below works on
 -- plain tables and strings, so spec/timers_spec.lua can run it on plain Lua 5.4
--- offline. Persistence lives in src/store.lua; UI in src/overlay.lua etc.
+-- offline. Persistence lives in src/store.lua; UI in src/ui/overlay/overlay.lua etc.
 --
 -- Model divergence from the original (intentional):
 --   * Alt1 stored {start, length, paused} as wall-clock epoch ms and computed
 --     progress from Date.now(). The plugin sandbox has no `os` clock: the real time
---     only comes from the game clock or a chat line (src/clock.lua). So in a session
+--     only comes from the game clock or a chat line (src/time/clock.lua). So in a session
 --     `remaining` (seconds) counts down per logic tick (pause stops it), and a save
 --     stores a running timer's end time instead (Timers.toStored), the wall-clock
 --     second it finishes. Loaded, a running timer waits with that `endsAt` until the
 --     time is known (Timers.isWaiting), then Timers.settle works out what's left.
 --   * Alt1's web-only features (OS title-bar text, cursor tooltip) have no RS3
 --     equivalent and are dropped. `notify` becomes an in-game popup, and
---     `sound` is a src/sound_list.lua key (a game sound, by name).
+--     `sound` is a src/sound/list.lua key (a game sound, by name).
 -- `remaining` decrements by a fixed 1/50 s per Event.Logic tick: Logic keeps real
 -- time, 3,000 ticks a minute through loading screens, lag, high graphics and the
 -- game minimised (checked in the client against the game clock, Nov 2026).
@@ -44,7 +44,7 @@ function Timers.new(name, length)
 		buffBar = nil,
 		sound = Timers.DEFAULT_SOUND, -- silent by default; single source of truth
 		-- Its alarm plays again every few seconds once it finishes, until dismissed
-		-- (main.lua's alarm loop).
+		-- (src/sound/controller.lua).
 		repeatSound = false,
 		-- Optional, nil for the defaults: bar colours ("RRGGBB", Timers.cleanColour)
 		-- while running and once finished, and the game bar to show it in once
@@ -62,36 +62,22 @@ end
 -- How often "Repeat sound until dismissed" plays the alarm again, in seconds.
 Timers.SOUND_EVERY = 5
 
--- The overlay's bar colours for a timer without its own (src/overlay.lua).
-Timers.DEFAULT_FILL = "2F5F7F"
-Timers.DEFAULT_DONE = "7A5A14"
-
--- Where a finished timer can show in the game's own bars (src/buff_bar.lua).
+-- Where a finished timer can show in the game's own bars (src/ui/buff_bar.lua).
 Timers.BUFF_BARS = { buff = true, debuff = true }
 
 -- What can restart a timer (its `restartOn`): "activity", any player input
--- (src/monitors/activity.lua); "xp", an XP gain in any skill (src/monitors/xp.lua). Such a timer
+-- (src/triggers/activity.lua); "xp", an XP gain in any skill (src/triggers/xp.lua). Such a timer
 -- counts from login: it starts over at load, and clock catch-ups skip it. Each
 -- needs its module in main.lua's restartSources (checked at load).
 Timers.RESTART_ON = { activity = true, xp = true }
 
--- A bar colour as stored: six hex digits, upper case ("2F5F7F"), or nil for none
+-- A bar colour as stored (src/ui/colour.lua): six hex digits, upper case ("2F5F7F"), or nil for none
 -- (anything else). Strings, as PersistentDB keeps numbers as 32-bit floats.
 function Timers.cleanColour(value)
 	if type(value) ~= "string" or not value:match("^%x%x%x%x%x%x$") then
 		return nil
 	end
 	return value:upper()
-end
-
--- A timer's bar colours ("RRGGBB"): its own, else the plugin window's defaults
--- (`settings.fillColour` / `doneColour`, nil for none), else DEFAULT_FILL / DEFAULT_DONE.
--- `t` may be nil (a new timer).
-function Timers.fillOf(t, settings)
-	return t and t.fillColour or settings and settings.fillColour or Timers.DEFAULT_FILL
-end
-function Timers.doneOf(t, settings)
-	return t and t.doneColour or settings and settings.doneColour or Timers.DEFAULT_DONE
 end
 
 -- 0..1 fraction of the timer that has elapsed.

@@ -1,4 +1,4 @@
--- src/popup.lua — The "timer finished" popup.
+-- src/ui/popup.lua — The "timer finished" popup.
 --
 -- A small PrettyUI Window on the plugin build layer: drag its title bar to move
 -- it (no Alt needed; like the game's own windows, only while the interface is
@@ -9,7 +9,7 @@
 -- while the pointer isn't over it, so it can't vanish mid-drag. The plugin
 -- window sets that and can show a test popup to place it.
 
-local textfit = require("src/textfit")
+local textfit = require("src/ui/textfit")
 
 local M = {}
 
