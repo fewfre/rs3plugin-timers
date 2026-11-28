@@ -238,8 +238,8 @@ ok_(T.cleanColour("2f5f7f") == "2F5F7F" and T.cleanColour("#2F5F7F") == nil and 
   and T.cleanColour("2F5F7") == nil and T.cleanColour(nil) == nil, "cleanColour: six hex digits, upper case")
 local Colour = require("src/ui/colour")
 ok_(Colour.fillOf(nil, nil) == Colour.DEFAULT_FILL and Colour.doneOf({}, {}) == Colour.DEFAULT_DONE
-  and Colour.fillOf(nil, { fillColour = "112233" }) == "112233"
-  and Colour.doneOf({ doneColour = "AABBCC" }, { doneColour = "112233" }) == "AABBCC",
+  and Colour.fillOf(nil, { defaultFillColour = "112233" }) == "112233"
+  and Colour.doneOf({ doneColour = "AABBCC" }, { defaultDoneColour = "112233" }) == "AABBCC",
   "fillOf / doneOf: the timer's own, else the settings', else the built-in")
 ok_(Colour.rgba("2F5F7F") == 0x2F5F7FFF and Colour.rgba("2F5F7F", 0xCC) == 0x2F5F7FCC
   and Colour.hex(0x2F5F7FCC) == "2F5F7F", "rgba / hex")
@@ -352,23 +352,25 @@ do
   for key, value in pairs(S.DEFAULTS) do
     eq(S.fromStored({})[key], value, "settings: an empty table gives the default " .. key)
   end
-  local bad = S.fromStored({ x = "left", layout = "grid", columns = "many", opacity = "half",
-    popupSeconds = -1, fillColour = "blue", visible = "yes" })
-  ok_(bad.x == S.DEFAULTS.x and bad.layout == S.DEFAULTS.layout and bad.columns == S.DEFAULTS.columns
-    and bad.opacity == S.DEFAULTS.opacity and bad.popupSeconds == S.DEFAULTS.popupSeconds
-    and bad.fillColour == nil and bad.visible == true, "settings: invalid values take the defaults")
-  local held = S.fromStored({ columns = 40, opacity = 63, popupSeconds = 7.0 })
-  ok_(held.columns == S.COLUMNS_MAX and held.opacity == 65 and math.type(held.popupSeconds) == "integer"
+  local bad = S.fromStored({ overlayX = "left", overlayLayout = "grid", overlayColumns = "many",
+    overlayOpacity = "half", popupSeconds = -1, defaultFillColour = "blue", overlayVisible = "yes" })
+  ok_(bad.overlayX == S.DEFAULTS.overlayX and bad.overlayLayout == S.DEFAULTS.overlayLayout
+    and bad.overlayColumns == S.DEFAULTS.overlayColumns and bad.overlayOpacity == S.DEFAULTS.overlayOpacity
+    and bad.popupSeconds == S.DEFAULTS.popupSeconds and bad.defaultFillColour == nil
+    and bad.overlayVisible == true, "settings: invalid values take the defaults")
+  local held = S.fromStored({ overlayColumns = 40, overlayOpacity = 63, popupSeconds = 7.0 })
+  ok_(held.overlayColumns == S.COLUMNS_MAX and held.overlayOpacity == 65 and math.type(held.popupSeconds) == "integer"
     and held.popupSeconds == 7, "settings: columns and opacity held in range, seconds whole")
-  local set = S.fromStored({ x = 12, y = 34, width = 400, visible = false, showHeader = false,
-    showBorder = false, layout = "cards", compact = true, columns = 3, opacity = 20, manualHeight = true,
-    height = 150, popupX = 5, popupY = 6, popupSeconds = 0, masterAlarms = true,
-    fillColour = "aabbcc", doneColour = "112233" })
+  local set = S.fromStored({ overlayX = 12, overlayY = 34, overlayWidth = 400, overlayHeight = 150,
+    overlayVisible = false, overlayHeader = false, overlayBorder = false, overlayLayout = "cards",
+    overlayCompact = true, overlayColumns = 3, overlayOpacity = 20, overlayManualHeight = true,
+    popupX = 5, popupY = 6, popupSeconds = 0, useMasterAudioBus = true,
+    defaultFillColour = "aabbcc", defaultDoneColour = "112233" })
   local back = S.fromStored(S.toStored(set))
   for key, value in pairs(set) do
     eq(back[key], value, "settings: round trip keeps " .. key)
   end
-  eq(set.fillColour, "AABBCC", "settings: colours upper case")
+  eq(set.defaultFillColour, "AABBCC", "settings: colours upper case")
 end
 
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))

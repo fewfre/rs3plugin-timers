@@ -5,7 +5,7 @@
 -- seconds in the add window: saved, and filled in again when edited
 db["persistent-timers"] = {}
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 ticks(25)
@@ -30,7 +30,7 @@ print("OK: seconds in the editor")
 -- editing a finished one leaves it finished, with no second alarm
 db["persistent-timers"] = {}
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 ticks(25)

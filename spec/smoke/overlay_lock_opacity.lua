@@ -5,7 +5,7 @@
 -- the interface lock: unlocked, the header (or the title bar) drags the overlay
 -- with no Alt; locked, nothing does
 db["persistent-timers"] = { { name = "d1", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = nil
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -25,7 +25,7 @@ MOUSE.x, MOUSE.y = -5000, 100
 d.hooks[ui.Hook.ONHOLD](d, 0, 0)
 assert(PANEL.root.x == 0, "held on screen: " .. PANEL.root.x)
 d.hooks[ui.Hook.ONRELEASE](d); logic()
-assert(db["persistent-timers-overlay"].x == 0 and db["persistent-timers-overlay"].y == 90, "spot saved")
+assert(db["persistent-timers-settings"].overlayX == 0 and db["persistent-timers-settings"].overlayY == 90, "spot saved")
 assert(d.x == 0 + 4 and d.height == 26, "back over the band")
 -- an Alt-drag by PrettyUI raises the panel over the drag layer: raised again after
 PANEL.dragState = {}; logic()
@@ -53,7 +53,7 @@ PluginShutdown()
 assert(not dragLayer(), "shutdown removes the drag layer")
 assert(not next(CONTEXTS) or not CONTEXTS[PANEL.dock.container], "and the header's tooltip context")
 -- header hidden: the drag layer covers the thin bar, inside the frame
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, showHeader = false }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayHeader = false }
 dofile("main.lua")
 layerSub({ component = comp() })
 d = dragLayer()
@@ -66,7 +66,7 @@ assert(PANEL.root.x == 60 and PANEL.root.y == 0, "moved, held on screen: " .. PA
 local movedX; for _, k in ipairs(LAYER.kids) do if k.spriteID == 18444 and not k.dead then movedX = k end end
 assert(movedX.x == 60 + 300 - 12 and movedX.y == 0, "the X follows the drag: " .. movedX.x)
 d.hooks[ui.Hook.ONRELEASE](d); logic()
-assert(d.y == 4 and d.height == 13 and db["persistent-timers-overlay"].y == 0, "back on the bar, spot saved")
+assert(d.y == 4 and d.height == 13 and db["persistent-timers-settings"].overlayY == 0, "back on the bar, spot saved")
 -- a release that never arrives (let go outside the game window): once the holds
 -- stop, the drag ends and the layer shrinks back over the bar
 MOUSE.x, MOUSE.y = 100, 10
@@ -77,7 +77,7 @@ ticks(20)
 assert(d.width == LAYER.width, "still held a moment later")
 ticks(10)
 assert(d.width == 300 - 12 - 4 - 2 and d.height == 13 and d.x == PANEL.root.x + 4, "no holds: the drag ended, layer back on the bar")
-assert(db["persistent-timers-overlay"].x == PANEL.root.x, "and where it got to is saved")
+assert(db["persistent-timers-settings"].overlayX == PANEL.root.x, "and where it got to is saved")
 -- PrettyUI hiding the panel (1.4.0, on the world map): the drag layer and the bar's
 -- X, which aren't PrettyUI's, hide with it, and come back with it
 PANEL.root.hidden = true; logic()
@@ -90,7 +90,7 @@ print("OK: interface lock and dragging")
 -- background opacity: a slider in the plugin window, applied live (no rebuild),
 -- saved once it stops, and kept across a reload
 db["persistent-timers"] = { { name = "o1", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.backgroundAlpha == 0.6, "60% by default: " .. tostring(PANEL.opts.backgroundAlpha))
@@ -102,31 +102,31 @@ local built = PANEL
 slider:SetValue(25); logic()
 assert(PANEL == built and PANEL.dock.background.alpha == 0.25, "applied live: " .. PANEL.dock.background.alpha)
 assert(label.content == "Background opacity: 25%", "label follows")
-assert(db["persistent-timers-overlay"].opacity ~= 25, "not saved mid-drag")
+assert(db["persistent-timers-settings"].overlayOpacity ~= 25, "not saved mid-drag")
 slider:SetValue(0); ticks(26)
-assert(db["persistent-timers-overlay"].opacity == 0 and PANEL.dock.background.alpha == 0, "saved once still; 0 allowed")
+assert(db["persistent-timers-settings"].overlayOpacity == 0 and PANEL.dock.background.alpha == 0, "saved once still; 0 allowed")
 PluginShutdown()
-db["persistent-timers-overlay"].opacity = 63
+db["persistent-timers-settings"].overlayOpacity = 63
 dofile("main.lua")
 layerSub({ component = comp() })
 local snapped; for _, a in ipairs(VIEW.added) do if a.SetValue and a.o.step then snapped = a.value end end
 assert(PANEL.opts.backgroundAlpha == 0.65 and snapped == 65, "a saved 63 reads as the slider's 65")
 PluginShutdown()
-db["persistent-timers-overlay"].opacity = 140
+db["persistent-timers-settings"].overlayOpacity = 140
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.backgroundAlpha == 1, "out of range held to 100%: " .. PANEL.opts.backgroundAlpha)
 PluginShutdown()
 -- the border: shown by default; hidden (the interface locked), it shows again, with
 -- the background at least 50%, while Alt is held or the interface is unlocked
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, opacity = 20 }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayOpacity = 20 }
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(not PANEL.dock.top.hidden and PANEL.dock.background.alpha == 0.2, "the border shows by default")
 for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.border ~= nil then a:click("border") end end
 logic()
-assert(db["persistent-timers-overlay"].showBorder == false and PANEL.dock.top.hidden and PANEL.dock.bottomRight.hidden
+assert(db["persistent-timers-settings"].overlayBorder == false and PANEL.dock.top.hidden and PANEL.dock.bottomRight.hidden
   and PANEL.dock.background.alpha == 0.2, "unticked: the frame hidden, the background as set")
 ALT = true; logic()
 assert(PANEL.dock.top.hidden and PANEL.dock.background.alpha == 0.2, "Alt alone (a game shortcut): still hidden")

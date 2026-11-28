@@ -265,5 +265,5 @@
   a running timer by its end time (`endsAt`, a string), paused and finished ones by
   `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
   (src/time/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to saved
-  data need no migration (the earlier `persistent-timers` / `-clock` keys aren't read).
+  data need no migration.
 - Commit only when asked. The repo has no remote yet.

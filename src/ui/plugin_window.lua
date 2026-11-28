@@ -47,7 +47,7 @@ end
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
 --            setOverlayColumns, setOverlayOpacity, fitOverlayWidth, resetOverlayPosition,
---            setMasterAlarms, setPopupSeconds, showTestPopup, resetPopupPosition,
+--            setUseMasterAudioBus, setPopupSeconds, showTestPopup, resetPopupPosition,
 --            setDefaultColours, resetSettings; setDevChatAccess, setDevPcClock (main.lua)
 function M.create(app)
 	local actions = app.actions
@@ -79,19 +79,19 @@ function M.create(app)
 	local stopBtn ---@type PrettyUI.SpriteButton? the title line's speaker, shown while a sound repeats
 
 	local function opacityLabel()
-		return "Background opacity: " .. tostring(app.settings.opacity) .. "%"
+		return "Background opacity: " .. tostring(app.settings.overlayOpacity) .. "%"
 	end
 
 	-- The list's columns as set (the slider's value).
 	local function columnsSetting()
-		return Settings.columns(app.settings.columns) or Settings.DEFAULTS.columns
+		return Settings.columns(app.settings.overlayColumns) or Settings.DEFAULTS.overlayColumns
 	end
 	local function columnLabel()
 		return "Max columns: " .. tostring(columnsSetting())
 	end
 	-- Greyed out unless the list is the layout.
 	local function syncColumnSlider()
-		local disabled = app.settings.layout ~= "list"
+		local disabled = app.settings.overlayLayout ~= "list"
 		if columnSlider and columnDisabled ~= disabled then
 			columnSlider:SetDisabled(disabled)
 			columnDisabled = disabled
@@ -298,21 +298,21 @@ function M.create(app)
 				end),
 			})
 		end
-		overlayToggle = toggle("Show timers overlay", "overlay", app.settings.visible,
+		overlayToggle = toggle("Show timers overlay", "overlay", app.settings.overlayVisible,
 			actions.setOverlayVisible)
-		headerToggle = toggle("Show overlay header", "header", app.settings.showHeader ~= false,
+		headerToggle = toggle("Show overlay header", "header", app.settings.overlayHeader ~= false,
 			actions.setOverlayHeader,
 			"The TIMERS title with the add, layout, and hide buttons. Without it, use this"
 				.. " window for those; while the game's interface is unlocked, a thin bar along"
 				.. " the overlay's top drags it, and its X hides it.<br><br>Alt-drag moves the"
 				.. " overlay even while the game's interface is locked, so you can place it again"
 				.. " after its height changes.")
-		borderToggle = toggle("Show overlay border", "border", app.settings.showBorder ~= false,
+		borderToggle = toggle("Show overlay border", "border", app.settings.overlayBorder ~= false,
 			actions.setOverlayBorder,
 			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
 				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
 				.. " 50% opaque, so you can see its edges to move or resize it.")
-		heightToggle = toggle("Manual overlay height", "height", app.settings.manualHeight == true,
+		heightToggle = toggle("Manual overlay height", "height", app.settings.overlayManualHeight == true,
 			actions.setOverlayManualHeight,
 			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
 				.. " its timers, up to the game window's height.", true)
@@ -328,13 +328,13 @@ function M.create(app)
 		end
 		layoutRadio = v:AddRadioButton(choices, {
 			inline = true,
-			selectedValue = app.settings.layout,
+			selectedValue = app.settings.overlayLayout,
 			marginBottom = 0,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayLayout(value)
 			end),
 		})
-		compactToggle = toggle("Compact", "compact", app.settings.compact == true,
+		compactToggle = toggle("Compact", "compact", app.settings.overlayCompact == true,
 			actions.setOverlayCompact, Layout.COMPACT_TIP, true)
 		-- The list's columns. Applied as the slider moves (the overlay rebuilds),
 		-- saved once it stops.
@@ -372,7 +372,7 @@ function M.create(app)
 			min = 0,
 			max = 100,
 			step = Settings.OPACITY_STEP,
-			value = app.settings.opacity,
+			value = app.settings.overlayOpacity,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayOpacity(value)
 				if opacityText and loaded() then
@@ -396,10 +396,10 @@ function M.create(app)
 
 		v:AddTitle("Alarms")
 		alarmToggle = v:AddCheckboxButton({
-			{ text = "Use master volume", value = "master", selected = app.settings.masterAlarms },
+			{ text = "Use master volume", value = "master", selected = app.settings.useMasterAudioBus },
 		}, {
 			onChange = app.defer(function(_, _, _, selected)
-				actions.setMasterAlarms(selected)
+				actions.setUseMasterAudioBus(selected)
 			end),
 		})
 		addHint(v, "When enabled, alarms ignore the game's Sound Effects and Voice Over sliders, and may play"
@@ -458,12 +458,12 @@ function M.create(app)
 			colourPickers[#colourPickers + 1] = picker
 			return picker
 		end
-		local fillPicker = colourPicker("fillColour", Colour.fillOf(nil, app.settings), "Default running colour")
+		local fillPicker = colourPicker("defaultFillColour", Colour.fillOf(nil, app.settings), "Default running colour")
 		v:AddText({ text = "Running", inline = true, width = LABEL_W })
-		local donePicker = colourPicker("doneColour", Colour.doneOf(nil, app.settings), "Default finished colour", true)
+		local donePicker = colourPicker("defaultDoneColour", Colour.doneOf(nil, app.settings), "Default finished colour", true)
 		v:AddText({ text = "Finished", inline = true, width = LABEL_W })
 		v:AddSimpleButton("Reset", app.defer(function()
-			actions.setDefaultColours({ fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE })
+			actions.setDefaultColours({ defaultFillColour = Colour.DEFAULT_FILL, defaultDoneColour = Colour.DEFAULT_DONE })
 			if loaded() then
 				fillPicker:SetValue(Colour.rgba(Colour.DEFAULT_FILL), false)
 				donePicker:SetValue(Colour.rgba(Colour.DEFAULT_DONE), false)
@@ -528,21 +528,21 @@ function M.create(app)
 		if summary then
 			summary.content = summaryText()
 		end
-		local settings = app.settings
-		syncCheckbox(overlayToggle, "overlay", settings.visible)
-		syncCheckbox(headerToggle, "header", settings.showHeader ~= false)
-		syncCheckbox(borderToggle, "border", settings.showBorder ~= false)
-		syncCheckbox(heightToggle, "height", settings.manualHeight == true)
-		syncCheckbox(alarmToggle, "master", settings.masterAlarms == true)
-		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.settings.opacity then
-			opacitySlider:SetValue(app.settings.opacity, false) -- no onChange
+		local settings = app.settings ---@type Settings
+		syncCheckbox(overlayToggle, "overlay", settings.overlayVisible)
+		syncCheckbox(headerToggle, "header", settings.overlayHeader ~= false)
+		syncCheckbox(borderToggle, "border", settings.overlayBorder ~= false)
+		syncCheckbox(heightToggle, "height", settings.overlayManualHeight == true)
+		syncCheckbox(alarmToggle, "master", settings.useMasterAudioBus == true)
+		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.settings.overlayOpacity then
+			opacitySlider:SetValue(app.settings.overlayOpacity, false) -- no onChange
 			opacityText.content = opacityLabel()
 		end
 		-- The layout and Compact, when picked from the overlay's header menu.
-		if layoutRadio and layoutRadio:GetSelectedValue() ~= app.settings.layout then
-			layoutRadio:SetSelectedValue(app.settings.layout, false) -- no onChange
+		if layoutRadio and layoutRadio:GetSelectedValue() ~= app.settings.overlayLayout then
+			layoutRadio:SetSelectedValue(app.settings.overlayLayout, false) -- no onChange
 		end
-		syncCheckbox(compactToggle, "compact", settings.compact == true)
+		syncCheckbox(compactToggle, "compact", settings.overlayCompact == true)
 		if columnText and columnSlider and columnSlider:GetValue() ~= columnsSetting() then
 			columnSlider:SetValue(columnsSetting(), false) -- no onChange
 			columnText.content = columnLabel()

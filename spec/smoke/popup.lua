@@ -3,7 +3,7 @@
 ---@diagnostic disable: need-check-nil, lowercase-global, redundant-parameter
 
 db["persistent-timers"] = { { name = "p", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true,
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true,
   popupSeconds = 5.0, popupX = 5000, popupY = 5000 }
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -14,7 +14,7 @@ assert(secsField.text == "5", "popup seconds after a reload: " .. secsField.text
 VIEW:find("Show test popup").fn(); logic()
 assert(POPUP.opts.x + POPUP.opts.width <= LAYER.width and POPUP.opts.y + POPUP.opts.height <= LAYER.height,
   "popup on screen: " .. POPUP.opts.x .. ", " .. POPUP.opts.y)
-assert(db["persistent-timers-overlay"].popupX == 5000, "saved position kept")
+assert(db["persistent-timers-settings"].popupX == 5000, "saved position kept")
 -- resetting the position keeps what the popup says
 POPUP:Close(); logic()
 VIEW:find("Show test popup").fn(); logic()
@@ -23,7 +23,7 @@ for _, a in ipairs(POPUP.added) do popupLines[#popupLines + 1] = a.content end
 VIEW:find("Reset popup position").fn(); logic()
 local after = {}
 for _, a in ipairs(POPUP.added) do after[#after + 1] = a.content end
-assert(#after == #popupLines and after[1] == popupLines[1] and db["persistent-timers-overlay"].popupX == nil,
+assert(#after == #popupLines and after[1] == popupLines[1] and db["persistent-timers-settings"].popupX == nil,
   "reset moves the popup, keeping its lines")
 POPUP:Close(); logic()
 PluginShutdown()

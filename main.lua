@@ -93,7 +93,7 @@ local app = {
 	chatOffered = ChatClock.OFFERED,
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
-sound.masterBus = app.settings.masterAlarms
+sound.masterBus = app.settings.useMasterAudioBus
 sound.reset()
 
 -- Event.Logic ticks since load: what the finished-timer pulse follows (src/ui/colour.lua).
@@ -549,7 +549,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	local refreshDue = tickCount % REFRESH_TICKS == 0
 	sync.onTick(refreshDue) -- the time's sources, the time notice and the clock warning
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
-	if app.settings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
+	if app.settings.overlayVisible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
 	end
 	settingsActions.onTick() -- a slider's save, once it's still

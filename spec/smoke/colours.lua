@@ -6,7 +6,7 @@
 assert(#BUFFS == 0, "shutdown removed every buff bar entry")
 db["persistent-timers"] = { { name = "Tea", length = 60, remaining = 60, buffBar = "debuff", fillColour = "zz" } }
 db["persistent-timers-clock"] = {} -- saved without a time: it runs on from what's left
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 local r = {} -- one local: the main chunk is near Lua's 200
@@ -118,7 +118,7 @@ db["persistent-timers"] = {
   { name = "Own", length = 600, remaining = 600, fillColour = "445566" },
 }
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 r = { layer = comp() }; r.layer.interfaceID = 77 -- the plugin window's interface
 layerSub({ component = r.layer })
@@ -130,7 +130,7 @@ assert(#r.pickers == 2 and r.pickers[1].value == 0x2F5F7FFF and r.pickers[2].val
 assert(r.pickers[1].o.windowParent == LAYER, "picker windows on the plugin layer, not in the plugin window")
 assert(#BUFFS == 1 and BUFFS[1].o.borderRgba == 0x7A5A14FF, "the built-in amber border")
 r.pickers[1]:pick(0x112233FF); logic(); logic()
-assert(db["persistent-timers-overlay"].fillColour == "112233", "saved")
+assert(db["persistent-timers-settings"].defaultFillColour == "112233", "saved")
 assert(r.fills()[1] == 0x112233CC and r.fills()[3] == 0x445566CC, "a timer without its own follows; its own stays")
 r.pickers[2]:pick(0xFF0000FF); logic(); ticks(25)
 assert(#BUFFS == 1 and BUFFS[1].o.borderRgba == 0xFF0000FF, "the buff entry follows: " .. string.format("%08X", BUFFS[1].o.borderRgba or 0))
@@ -147,13 +147,13 @@ local saved = db["persistent-timers"][4]
 assert(saved and saved.fillColour == nil and saved.doneColour == nil, "the defaults stored as none, even changed meanwhile")
 -- picking the built-in colour stores none
 r.pickers[1]:pick(0x2F5F7FFF); logic(); logic()
-assert(db["persistent-timers-overlay"].fillColour == nil and r.fills()[1] == 0x2F5F7FCC, "the built-in: none")
+assert(db["persistent-timers-settings"].defaultFillColour == nil and r.fills()[1] == 0x2F5F7FCC, "the built-in: none")
 -- Reset: both back, in one save
 r.pickers[1]:pick(0x111111FF); logic(); logic()
 r.pickers[1]:Close()
 r.n = writes
 r.reset.fn(); logic(); logic()
-assert(db["persistent-timers-overlay"].doneColour == nil and db["persistent-timers-overlay"].fillColour == nil
+assert(db["persistent-timers-settings"].defaultDoneColour == nil and db["persistent-timers-settings"].defaultFillColour == nil
   and r.pickers[2].value == 0x7A5A14FF, "Reset puts back the blue and amber")
 assert(writes - r.n == 1, "one save for both: " .. (writes - r.n))
 -- a picker window open when the client closes the plugin window: closed with it

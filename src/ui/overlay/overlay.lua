@@ -5,16 +5,16 @@
 -- moved or resized; unlocked, drag its header (or, with the header hidden, the
 -- thin bar it then shows along its top) or hold Alt and drag anywhere to move it, and drag its
 -- left or right edge to resize it. Its height fits its timers, up to the game
--- window's height, then it scrolls; with settings.manualHeight its top and
+-- window's height, then it scrolls; with settings.overlayManualHeight its top and
 -- bottom edges set the height instead. Position, width and that height are saved.
 -- The header (which the plugin window can hide) holds the title and Add / Hide
 -- buttons and stays put while the timers below it scroll; one cell per timer,
--- laid out as the plugin window chooses (settings.layout, and .compact for
+-- laid out as the plugin window chooses (settings.overlayLayout, and .overlayCompact for
 -- the smaller version of either):
 --
 --   list     one row each, countdown centred as in Alt1:
 --              [fill....] Name ...        12:34              (||) (:)
---            split into settings.columns side-by-side columns sharing the
+--            split into settings.overlayColumns side-by-side columns sharing the
 --            width evenly (fewer while the overlay is too narrow for them); filled
 --            along each line, then the next.
 --            Compact: shorter rows without the buttons, the countdown on the right:
@@ -209,8 +209,8 @@ local function screenScale(component, x, y, raw)
 end
 
 -- app fields used:
---   timers, settings ({ x, y, width, visible, showHeader, showBorder, layout, compact,
---     columns, opacity, manualHeight, height? }, and the default colours), layer() -> parent
+--   timers, settings (its overlay* fields and the default colours: src/settings.lua),
+--   layer() -> parent
 --   clockStale, timeStatus, chatOffered: the notice line (src/ui/overlay/notices.lua)
 --   defer(fn), ticks() -> Event.Logic ticks since load
 --   isSoundRepeating(t): its alarm keeps playing (the speaker button, or marker, shows)
@@ -235,7 +235,7 @@ function M.create(app)
 	local builtColumns = 1 -- the list's columns it was built with
 	local builtPerLine = 1 -- cells per line it was built for
 	local builtScrolls = false -- whether it was built with a scrollbar
-	local builtManual = false -- built with settings.manualHeight (height resizable)
+	local builtManual = false -- built with settings.overlayManualHeight (height resizable)
 	local builtLayerH -- the plugin layer's height it was built for (caps the height)
 	local builtCapped = false -- the height was cut to the plugin layer's
 	local builtExtra = 0 -- what scrolls with the lines of cells: their top gap, the notice line, PAD
@@ -263,9 +263,9 @@ function M.create(app)
 	local builtInterfaceID -- the plugin layer's interface, read at build while it was loaded
 	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
 	local function backgroundAlpha()
-		return (tonumber(app.settings.opacity) or 60) / 100
+		return (tonumber(app.settings.overlayOpacity) or 60) / 100
 	end
-	-- With the border hidden (settings.showBorder off), the frame shows only
+	-- With the border hidden (settings.overlayBorder off), the frame shows only
 	-- while the overlay can be moved or resized: the interface unlocked, Alt held
 	-- with the pointer over the overlay, or an Alt-drag going on. Then it's faint
 	-- (BORDER_REVEAL_FRAME), and the background at least BORDER_REVEAL_ALPHA, so its
@@ -307,7 +307,7 @@ function M.create(app)
 		if not (p and dock and interfaceLoaded(builtInterfaceID)) then
 			return
 		end
-		local hideable = app.settings.showBorder == false
+		local hideable = app.settings.overlayBorder == false
 		local alt = altDown()
 		if not alt then
 			-- Let go, the layer stops taking the mouse and may never see it leave.
@@ -639,8 +639,8 @@ function M.create(app)
 		end
 		layout() -- the drag layer back over the band
 		if d.moved and panel then
-			local settings = app.settings
-			settings.x, settings.y = panel.root.x, panel.root.y
+			local settings = app.settings ---@type Settings
+			settings.overlayX, settings.overlayY = panel.root.x, panel.root.y
 			app.defer(actions.saveSettings)()
 		end
 		return false
@@ -848,9 +848,9 @@ function M.create(app)
 			dropParts(old)
 		end
 
-		local settings = app.settings
+		local settings = app.settings ---@type Settings
 		local layer = app.layer()
-		if not settings.visible or not layer then
+		if not settings.overlayVisible or not layer then
 			dropOld()
 			return
 		end
@@ -864,12 +864,12 @@ function M.create(app)
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
 		-- a resize by hand (applyResize) changes it.
-		settings.width = clampWidth(settings.width)
-		local width = clampWidth(settings.width, layer.width)
+		settings.overlayWidth = clampWidth(settings.overlayWidth)
+		local width = clampWidth(settings.overlayWidth, layer.width)
 		-- The fixed band on top: the header; else, while the interface is unlocked,
 		-- the thin bar to drag by; else nothing. The cells start right under the
 		-- header, else PAD down. PAD below the last line, like the sides.
-		local showHeader = settings.showHeader ~= false
+		local showHeader = settings.overlayHeader ~= false
 		builtLocked = interfaceLocked()
 		band = showHeader and HEADER_H or not builtLocked and BAR_BAND or 0
 		listTop = showHeader and 0 or PAD
@@ -879,17 +879,17 @@ function M.create(app)
 		-- The height, frame (PANEL_BORDER top and bottom) included: all the lines,
 		-- or as set by hand (at least one line), and no taller than the game window;
 		-- the rest scrolls. Like the width, a height set by hand is kept as chosen.
-		builtManual = settings.manualHeight == true
+		builtManual = settings.overlayManualHeight == true
 		builtLayerH = layer.height
 		local minH, height, maxH = heightsFor(width, layer.height)
 		if builtManual then
-			local chosen = tonumber(settings.height)
+			local chosen = tonumber(settings.overlayHeight)
 			if chosen then
 				height = chosen
 			else
 				-- Just switched to by hand (or reset): fix the height it has now, so
 				-- it stops following the timers before the first drag of an edge.
-				settings.height = math.max(minH, math.min(math.floor(height), maxH))
+				settings.overlayHeight = math.max(minH, math.min(math.floor(height), maxH))
 				app.defer(actions.saveSettings)()
 			end
 		end
@@ -903,8 +903,8 @@ function M.create(app)
 
 		local p = prettyui.Panel.new(layer, {
 			categoryID = "auto",
-			x = settings.x,
-			y = settings.y,
+			x = settings.overlayX,
+			y = settings.overlayY,
 			width = width,
 			height = height,
 			backgroundAlpha = backgroundAlpha(),
@@ -921,7 +921,7 @@ function M.create(app)
 			-- lock would also stop resizing, which `resizable` above sees to instead.
 			respectInterfaceLock = false,
 			onPositionChange = function(_, movedX, movedY)
-				settings.x, settings.y = movedX, movedY
+				settings.overlayX, settings.overlayY = movedX, movedY
 				-- Deferred: PersistentDB fails in PrettyUI's context. The menu would be
 				-- left behind where the overlay was, so close it.
 				app.defer(function()
@@ -1078,7 +1078,7 @@ function M.create(app)
 		-- Taller, PrettyUI may push it up to stay on screen (without onPositionChange,
 		-- so the saved y stays). Shorter again, back down towards where it was put, as
 		-- a rebuild would place it, rather than staying up until the next rebuild.
-		local savedY = tonumber(app.settings.y)
+		local savedY = tonumber(app.settings.overlayY)
 		local root = panel.root
 		if savedY and layer then
 			local y = math.max(0, math.min(savedY, math.floor(layer.height) - height))
@@ -1108,17 +1108,17 @@ function M.create(app)
 		followHeight()
 		layout()
 		refresh()
-		local settings = app.settings
-		settings.width = panel.width
-		settings.x = panel.root.x
+		local settings = app.settings ---@type Settings
+		settings.overlayWidth = panel.width
+		settings.overlayX = panel.root.x
 		if builtManual then
-			settings.height = panel.height or settings.height
+			settings.overlayHeight = panel.height or settings.overlayHeight
 			-- Dragging the top edge moves the panel, its bottom staying put: save the
 			-- new y then. Otherwise leave y alone, as root.y may be where PrettyUI
 			-- pushed the overlay to keep it on screen, not where it was put.
 			local y = panel.root.y
 			if restY and y ~= restY and y + (panel.height or 0) == restBottom then
-				settings.y = y
+				settings.overlayY = y
 			end
 		end
 		saveIn = RESIZE_SAVE_TICKS
@@ -1239,7 +1239,7 @@ function M.create(app)
 					restY, restBottom = panel.root.y, panel.root.y + (panel.height or 0)
 				end
 			end
-			if panel and app.settings.showBorder == false then
+			if panel and app.settings.overlayBorder == false then
 				applyFrame() -- Alt pressed or let go
 			end
 			if dirty then
@@ -1263,7 +1263,7 @@ function M.create(app)
 		isBuilt = function()
 			return panel ~= nil
 		end,
-		-- Apply settings.opacity to the background, without a rebuild (the
+		-- Apply settings.overlayOpacity to the background, without a rebuild (the
 		-- plugin window's slider calls this as it moves).
 		setOpacity = function()
 			if not interfaceLoaded(builtInterfaceID) then
@@ -1276,7 +1276,7 @@ function M.create(app)
 			end
 			applyFrame(true)
 		end,
-		-- Apply settings.showBorder, without a rebuild.
+		-- Apply settings.overlayBorder, without a rebuild.
 		applyBorder = function()
 			applyFrame(true)
 		end,

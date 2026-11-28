@@ -12,7 +12,7 @@ local textfit = require("src/ui/textfit")
 local M = {}
 
 -- Layout, in interface units.
-local DEFAULT_WIDTH = Settings.DEFAULTS.width
+local DEFAULT_WIDTH = Settings.DEFAULTS.overlayWidth
 local MIN_WIDTH = 180 -- the header's title and buttons; a list row's name still gets about 40 px
 local PAD = 4 -- inset of rows inside the panel content (sides, bottom, top without header)
 local HEADER_TOP = 2 -- header title and buttons, from the top
@@ -151,14 +151,16 @@ local function clampWidth(w, screenWidth)
 end
 
 -- The LAYOUTS key for the settings: the layout (list unless cards), compact or not.
+---@param settings Settings
 local function layoutOf(settings)
-	local base = settings.layout == "cards" and "cards" or "list"
-	return settings.compact == true and base .. "Compact" or base
+	local base = settings.overlayLayout == "cards" and "cards" or "list"
+	return settings.overlayCompact == true and base .. "Compact" or base
 end
 
 -- The list's columns, as the plugin window set them.
+---@param settings Settings
 local function columnsOf(settings)
-	return Settings.columns(settings.columns) or Settings.DEFAULTS.columns
+	return Settings.columns(settings.overlayColumns) or Settings.DEFAULTS.overlayColumns
 end
 
 -- Cells that fit on one line of `inner` width. A list: `columns`, or as many of
@@ -228,6 +230,7 @@ end
 -- fewest lines that fit, split as evenly as possible. Frame included, and the
 -- scrollbar if the lines and `extra` (what scrolls with them) are taller than
 -- `room`, the height the overlay gives them.
+---@param settings Settings
 local function fitWidth(settings, timers, screenWidth, room, extra)
 	local name = layoutOf(settings)
 	local spec = LAYOUTS[name]

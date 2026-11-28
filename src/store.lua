@@ -10,12 +10,10 @@ local Settings = require("src/settings")
 local M = {}
 
 -- The timers and when they were saved, in one value: one write, so they always
--- match. (Earlier builds kept them under two keys, "persistent-timers" and
--- "persistent-timers-clock", no longer read.)
+-- match.
 local TIMERS_KEY = "persistent-timers-saved"
--- Every setting (src/settings.lua), under the name it had when it held only the
--- overlay's: renamed, it would lose the saved settings.
-local SETTINGS_KEY = "persistent-timers-overlay"
+-- Every setting (src/settings.lua).
+local SETTINGS_KEY = "persistent-timers-settings"
 local DEV_CHAT_KEY = "persistent-timers-dev-chat-access"
 local DEV_PC_CLOCK_KEY = "persistent-timers-dev-pc-clock"
 
@@ -72,6 +70,7 @@ function M.loadSettings()
 	return Settings.fromStored(PersistentDB:GetStructuredData(SETTINGS_KEY))
 end
 
+---@param settings Settings
 function M.saveSettings(settings)
 	PersistentDB:SetStructuredData(SETTINGS_KEY, Settings.toStored(settings))
 end

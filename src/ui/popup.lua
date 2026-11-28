@@ -80,7 +80,7 @@ function M.create(app)
 		if not layer then
 			return
 		end
-		local settings = app.settings
+		local settings = app.settings ---@type Settings
 		local lines = {}
 		for i = 1, math.min(#names, MAX_LINES) do
 			lines[#lines + 1] = names[i]

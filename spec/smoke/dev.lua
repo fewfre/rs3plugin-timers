@@ -29,9 +29,9 @@ print("OK: dev logging")
 -- dev plugins: "Reset all settings" puts every setting back to its default and
 -- forgets the saved ones; the timers stay. Published plugins have no such button.
 db["persistent-timers"] = { { name = "keep me", length = 600, remaining = 300 } }
-db["persistent-timers-overlay"] = { x = 500, y = 300, width = 450, visible = false, showHeader = false, layout = "cards",
-  compact = true, columns = 3, opacity = 20, manualHeight = true, height = 200, popupX = 10, popupY = 20,
-  popupSeconds = 0, masterAlarms = true }
+db["persistent-timers-settings"] = { overlayX = 500, overlayY = 300, overlayWidth = 450, overlayVisible = false, overlayHeader = false, overlayLayout = "cards",
+  overlayCompact = true, overlayColumns = 3, overlayOpacity = 20, overlayManualHeight = true, overlayHeight = 200, popupX = 10, popupY = 20,
+  popupSeconds = 0, useMasterAudioBus = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(not VIEW:find("Reset all settings"), "published: no reset button")
@@ -48,9 +48,9 @@ PANEL:SetSize(400, PANEL.opts.height); logic()
 VIEW:find("Reset all settings").fn(); logic(); logic()
 ticks(30) -- past when that save would have run
 r.d = require("src/settings").DEFAULTS
-assert(db["persistent-timers-overlay"] == nil, "saved settings forgotten")
+assert(db["persistent-timers-settings"] == nil, "saved settings forgotten")
 assert(db["persistent-timers-saved"] and #LIVE["persistent-timers-saved"].timers == 1, "timers kept")
-assert(PANEL and objs[PANEL] and PANEL.opts.x == r.d.x and PANEL.opts.width == r.d.width, "the overlay at the default spot and width")
+assert(PANEL and objs[PANEL] and PANEL.opts.x == r.d.overlayX and PANEL.opts.width == r.d.overlayWidth, "the overlay at the default spot and width")
 assert(VIEW ~= r.oldView and not objs[r.oldView] and r.parent.kids[#r.parent.kids] == VIEW.root, "the plugin window built again in place")
 for _, a in ipairs(VIEW.added) do
   if a.GetSelectedValue then r.layout = a:GetSelectedValue()

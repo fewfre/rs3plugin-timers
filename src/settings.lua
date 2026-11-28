@@ -10,22 +10,42 @@ local Timers = require("src/timers") -- cleanColour
 
 local M = {}
 
--- Default overlay placement, in plugin-layer interface units (top-left area,
--- clear of the minimap/ribbon on the right).
+---@class Settings
+---@field overlayX number the overlay's spot, in plugin-layer interface units
+---@field overlayY number
+---@field overlayWidth number
+---@field overlayHeight number? as last set by hand (nil: fit the timers)
+---@field overlayVisible boolean
+---@field overlayHeader boolean its header (the buttons) shown
+---@field overlayBorder boolean its frame shown (off: faint, only while it can be moved or resized)
+---@field overlayLayout string "list" or "cards" (src/ui/overlay/layout.lua)
+---@field overlayCompact boolean the smaller version of the layout
+---@field overlayColumns integer the list's most columns: more show as the overlay widens, up to it
+---@field overlayOpacity integer its background, in percent
+---@field overlayManualHeight boolean its height set by hand (else it fits its timers)
+---@field popupX number? the finish popup's spot (nil: the default, top centre)
+---@field popupY number?
+---@field popupSeconds integer how long the finish popup stays (0: until closed)
+---@field useMasterAudioBus boolean alarms (and previews) on the master bus, past the game's sound sliders
+---@field defaultFillColour string? the running bar colour of timers without their own, "RRGGBB" (nil: src/ui/colour.lua's DEFAULT_FILL)
+---@field defaultDoneColour string? the finished bar colour of timers without their own (nil: DEFAULT_DONE)
+
+-- The defaults. The overlay's spot is in plugin-layer interface units: the top-left
+-- area, clear of the minimap/ribbon on the right.
 M.DEFAULTS = {
-	x = 60,
-	y = 60,
-	width = 300,
-	visible = true,
-	showHeader = true,
-	showBorder = true, -- the overlay's frame (off: faint, only while it can be moved or resized)
-	layout = "list", -- or "cards"
-	compact = false, -- the smaller version of the layout
-	columns = 10, -- the list's most columns: more show as the overlay widens, up to it
+	overlayX = 60,
+	overlayY = 60,
+	overlayWidth = 300,
+	overlayVisible = true,
+	overlayHeader = true,
+	overlayBorder = true,
+	overlayLayout = "list",
+	overlayCompact = false,
+	overlayColumns = 10,
+	overlayOpacity = 60,
+	overlayManualHeight = false,
 	popupSeconds = 5,
-	masterAlarms = false,
-	opacity = 60, -- the overlay's background, in percent
-	manualHeight = false, -- the overlay's height set by hand (else it fits its timers)
+	useMasterAudioBus = false,
 }
 local LAYOUT_NAMES = { list = true, cards = true } -- src/ui/overlay/layout.lua's layouts
 
@@ -67,63 +87,58 @@ function M.popupSeconds(value)
 	return math.tointeger(n) -- nil for inf
 end
 
--- The settings from what was stored (nil or anything else: the defaults):
--- { x, y, width, visible, showHeader, showBorder, layout, compact, columns, opacity,
--- manualHeight, height?, popupX?, popupY?, popupSeconds, masterAlarms, fillColour?,
--- doneColour? }: the overlay panel (columns: the list's columns; opacity: its
--- background, in percent; height: as last set by hand, nil = fit the timers), the
--- finish popup's spot (nil = default, top centre) and how long it stays (0 = until
--- closed), whether alarms play at master volume, and the bar colours of timers
--- without their own ("RRGGBB", nil = src/ui/colour.lua's DEFAULT_FILL / DEFAULT_DONE).
--- Missing or invalid fields take the defaults.
+-- The settings from what was stored (nil or anything else: the defaults). Missing
+-- or invalid fields take the defaults.
+---@return Settings
 function M.fromStored(stored)
 	if type(stored) ~= "table" then
 		stored = {}
 	end
 	local d = M.DEFAULTS
 	return {
-		x = tonumber(stored.x) or d.x,
-		y = tonumber(stored.y) or d.y,
-		width = tonumber(stored.width) or d.width,
-		visible = stored.visible ~= false,
-		showHeader = stored.showHeader ~= false,
-		showBorder = stored.showBorder ~= false,
-		layout = LAYOUT_NAMES[stored.layout] and stored.layout or d.layout,
-		compact = stored.compact == true,
-		columns = M.columns(stored.columns) or d.columns,
-		opacity = M.opacity(stored.opacity) or d.opacity,
-		manualHeight = stored.manualHeight == true,
-		height = tonumber(stored.height),
+		overlayX = tonumber(stored.overlayX) or d.overlayX,
+		overlayY = tonumber(stored.overlayY) or d.overlayY,
+		overlayWidth = tonumber(stored.overlayWidth) or d.overlayWidth,
+		overlayHeight = tonumber(stored.overlayHeight),
+		overlayVisible = stored.overlayVisible ~= false,
+		overlayHeader = stored.overlayHeader ~= false,
+		overlayBorder = stored.overlayBorder ~= false,
+		overlayLayout = LAYOUT_NAMES[stored.overlayLayout] and stored.overlayLayout or d.overlayLayout,
+		overlayCompact = stored.overlayCompact == true,
+		overlayColumns = M.columns(stored.overlayColumns) or d.overlayColumns,
+		overlayOpacity = M.opacity(stored.overlayOpacity) or d.overlayOpacity,
+		overlayManualHeight = stored.overlayManualHeight == true,
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
-		masterAlarms = stored.masterAlarms == true,
-		fillColour = Timers.cleanColour(stored.fillColour),
-		doneColour = Timers.cleanColour(stored.doneColour),
+		useMasterAudioBus = stored.useMasterAudioBus == true,
+		defaultFillColour = Timers.cleanColour(stored.defaultFillColour),
+		defaultDoneColour = Timers.cleanColour(stored.defaultDoneColour),
 	}
 end
 
 -- The settings as stored: only the fields above, in the types PersistentDB keeps.
+---@param settings Settings
 function M.toStored(settings)
 	return {
-		x = settings.x,
-		y = settings.y,
-		width = settings.width,
-		visible = settings.visible,
-		showHeader = settings.showHeader ~= false,
-		showBorder = settings.showBorder ~= false,
-		layout = settings.layout,
-		compact = settings.compact == true,
-		columns = settings.columns,
-		opacity = settings.opacity,
-		manualHeight = settings.manualHeight == true,
-		height = settings.height,
+		overlayX = settings.overlayX,
+		overlayY = settings.overlayY,
+		overlayWidth = settings.overlayWidth,
+		overlayHeight = settings.overlayHeight,
+		overlayVisible = settings.overlayVisible,
+		overlayHeader = settings.overlayHeader ~= false,
+		overlayBorder = settings.overlayBorder ~= false,
+		overlayLayout = settings.overlayLayout,
+		overlayCompact = settings.overlayCompact == true,
+		overlayColumns = settings.overlayColumns,
+		overlayOpacity = settings.overlayOpacity,
+		overlayManualHeight = settings.overlayManualHeight == true,
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,
-		masterAlarms = settings.masterAlarms == true,
-		fillColour = Timers.cleanColour(settings.fillColour),
-		doneColour = Timers.cleanColour(settings.doneColour),
+		useMasterAudioBus = settings.useMasterAudioBus == true,
+		defaultFillColour = Timers.cleanColour(settings.defaultFillColour),
+		defaultDoneColour = Timers.cleanColour(settings.defaultDoneColour),
 	}
 end
 

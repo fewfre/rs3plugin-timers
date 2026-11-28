@@ -10,7 +10,7 @@ db["persistent-timers"] = {
   { name = "four", length = 3600, remaining = 2400 },
   { name = "five", length = 3600, remaining = 3000 },
 }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "multi" } -- old name: not supported
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "multi" } -- old name: not supported
 db["persistent-timers-clock"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -19,7 +19,7 @@ local compactBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.co
 assert(layoutRadio and layoutRadio:GetSelectedValue() == "list", "layout choice in the plugin window: the old 'multi' falls back to List")
 assert(layoutRadio.o.inline and #layoutRadio.choices == 2 and layoutRadio.choices[1].text == "List"
   and layoutRadio.choices[2].text == "Cards", "two radio buttons side by side")
-assert(compactBox and compactBox:IsSelected("compact") == false and db["persistent-timers-overlay"].compact ~= true, "not compact by default")
+assert(compactBox and compactBox:IsSelected("compact") == false and db["persistent-timers-settings"].overlayCompact ~= true, "not compact by default")
 -- the max columns slider: 1 to 10 (the default), live for the list
 local columnSlider; for _, a in ipairs(VIEW.added) do if a.o and a.o.min == 1 and a.o.max == 10 then columnSlider = a end end
 local columnLabel; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("^Max columns:") then columnLabel = a end end
@@ -58,13 +58,13 @@ layoutIcon.action(); logic()
 assert(not objs[MENU], "the icon closes it again")
 btn("LIST_LAYOUT").action(); logic()
 MENU:find("Cards").fn(); logic()
-assert(db["persistent-timers-overlay"].layout == "cards" and btn("GRID_LAYOUT") and not btn("LIST_LAYOUT"),
+assert(db["persistent-timers-settings"].overlayLayout == "cards" and btn("GRID_LAYOUT") and not btn("LIST_LAYOUT"),
   "chosen from the header; the icon shows the grid")
 assert(layoutRadio:GetSelectedValue() == "cards", "the plugin window's choice follows: " .. tostring(layoutRadio:GetSelectedValue()))
 assert(columnSlider.disabled == true, "the columns slider greys out for other layouts")
 btn("GRID_LAYOUT").action(); logic()
 MENU:find("List").fn(); logic()
-assert(db["persistent-timers-overlay"].layout == "list" and columnSlider.disabled == false, "and back")
+assert(db["persistent-timers-settings"].overlayLayout == "list" and columnSlider.disabled == false, "and back")
 -- the cells, with y measured in the frame (the scroll area starts under the header)
 -- two columns: at 300 wide there's room for one (two of 140 are under 160);
 -- widened to 500, two 240-wide columns, filled along each line
@@ -75,9 +75,9 @@ assert(columnLabel.content == "Max columns: 2", "label follows: " .. columnLabel
 assert(infoIcon.x < iconX, "the icon follows the shorter text")
 c = cells()
 assert(#c == 5 and c[1].x == 4 and c[5].x == 4 and c[5].y == 26 + 4 * 32, "one column while narrow")
-assert(db["persistent-timers-overlay"].columns ~= 2, "not saved mid-slide")
+assert(db["persistent-timers-settings"].overlayColumns ~= 2, "not saved mid-slide")
 ticks(25)
-assert(db["persistent-timers-overlay"].columns == 2, "saved once the slider is still")
+assert(db["persistent-timers-settings"].overlayColumns == 2, "saved once the slider is still")
 local beforeMulti = PANEL
 -- dragged wider: the height follows the fewer lines at once, mid-drag, and no
 -- rebuild is needed once it settles
@@ -108,13 +108,13 @@ columnSlider:SetValue(1); logic()
 c = cells()
 assert(c[5].x == 4 and c[1].width == 484 and columnLabel.content == "Max columns: 1", "one column again")
 ticks(25)
-assert(db["persistent-timers-overlay"].columns == 1, "one column saved")
+assert(db["persistent-timers-settings"].overlayColumns == 1, "one column saved")
 PANEL:SetSize(300, PANEL.opts.height); ticks(27) -- back to 300 for the rest
 
 -- cards: each as wide as its name and buttons need, 110 at least (these short
 -- names): two per line in 284 (300 less frame and padding)
 layoutRadio:SetSelectedValue("cards"); logic()
-assert(db["persistent-timers-overlay"].layout == "cards", "layout saved")
+assert(db["persistent-timers-settings"].overlayLayout == "cards", "layout saved")
 c = cells()
 assert(#c == 5, "five cards: " .. #c)
 assert(c[1].x == 4 and c[1].y == 26 and c[2].x == 4 + 114 and c[2].y == 26 and c[3].x == 4 and c[3].y == 26 + 48,
@@ -136,7 +136,7 @@ assert(cardTime and cardTime.width == 110 - 12 - 20 - 4 and cardName.width == 11
 -- compact cards: pills each as wide as its name (7 px a letter in the mock, plus
 -- 4 each side; 40 at least), no buttons; all five on one line at 300
 compactBox:click("compact"); logic()
-assert(db["persistent-timers-overlay"].compact == true and db["persistent-timers-overlay"].layout == "cards", "compact saved")
+assert(db["persistent-timers-settings"].overlayCompact == true and db["persistent-timers-settings"].overlayLayout == "cards", "compact saved")
 c = cells()
 assert(#c == 5 and rowsShown() == 0 and not btn("PAUSE"), "pills, no buttons")
 assert(c[1].width == 40 and c[3].width == 5 * 7 + 8 and c[4].x == 4 + 40 + 4 + 40 + 4 + 43 + 4 and c[5].x == c[4].x + 44
@@ -193,13 +193,13 @@ c[3].hooks[ui.Hook.ONCLICK](); logic()
 btn("LIST_LAYOUT").action(); logic()
 assert(MENU.added[3].sel.compact == true, "the menu's Compact is ticked")
 MENU.added[3]:click("compact"); logic()
-assert(db["persistent-timers-overlay"].compact == false and compactBox:IsSelected("compact") == false and rowsShown() == 5,
+assert(db["persistent-timers-settings"].overlayCompact == false and compactBox:IsSelected("compact") == false and rowsShown() == 5,
   "unticked from the overlay: saved, the plugin window follows, buttons back")
 PluginShutdown()
 -- a long name: pills stop at 140 px, the name cut to fit
 db["persistent-timers"] = { { name = "a very long timer name indeed", length = 3600, remaining = 600 },
   { name = "x", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards", compact = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "cards", overlayCompact = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 c = cells()
@@ -209,7 +209,7 @@ assert(c[1].width == 140 and c[2].width == 40 and cut, "140 px at most, the long
 end
 PluginShutdown()
 -- ...and full cards: the name plus the buttons (36), up to 220; the short one at its 110 least
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "cards" }
 dofile("main.lua")
 layerSub({ component = comp() })
 c = cells()
@@ -226,8 +226,8 @@ local function multiCells(n, width, columns, compact)
   local list = {}
   for i = 1, n do list[i] = { name = "m" .. i, length = 3600, remaining = 600 } end
   db["persistent-timers"] = list
-  db["persistent-timers-overlay"] = { x = 40, y = 120, width = width, visible = true, layout = "list",
-    columns = columns or 4, compact = compact }
+  db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = width, overlayVisible = true, overlayLayout = "list",
+    overlayColumns = columns or 4, overlayCompact = compact }
   dofile("main.lua")
   layerSub({ component = comp() })
   local out = cells()
@@ -259,7 +259,7 @@ wide = multiCells(8, 1400)
 assert(wide[1].width == (1384 - 3 * 4) // 4 and wide[8].y == 26 + 32, "1400 wide: four columns, no more: " .. wide[1].width)
 multiCells(1, 2000)
 assert(PANEL.opts.width == 1600, "wider than the screen: cut to it: " .. PANEL.opts.width)
-assert(db["persistent-timers-overlay"].width == 2000, "but the saved width is kept: " .. tostring(db["persistent-timers-overlay"].width))
+assert(db["persistent-timers-settings"].overlayWidth == 2000, "but the saved width is kept: " .. tostring(db["persistent-timers-settings"].overlayWidth))
 -- the columns chosen, sharing the width
 wide = multiCells(3, 1024, 1)
 assert(wide[1].width == 1008 and wide[3].x == 4, "one column: " .. wide[1].width)
@@ -280,15 +280,15 @@ local function autoFit(n, layout, columns, name)
   local list = {}
   for i = 1, n do list[i] = { name = name or ("m" .. i), length = 3600, remaining = 600 } end
   db["persistent-timers"] = list
-  db["persistent-timers-overlay"] = { x = 1000, y = 120, width = 300, visible = true,
-    layout = (layout:gsub("Compact$", "")), compact = layout:find("Compact$") ~= nil, columns = columns or 1 }
+  db["persistent-timers-settings"] = { overlayX = 1000, overlayY = 120, overlayWidth = 300, overlayVisible = true,
+    overlayLayout = (layout:gsub("Compact$", "")), overlayCompact = layout:find("Compact$") ~= nil, overlayColumns = columns or 1 }
   dofile("main.lua")
   layerSub({ component = comp() })
   VIEW:find("Auto-fit width").fn(); logic()
-  local saved, out = db["persistent-timers-overlay"], cells()
-  assert(PANEL.opts.width == saved.width, "rebuilt at the fitted width")
+  local saved, out = db["persistent-timers-settings"], cells()
+  assert(PANEL.opts.width == saved.overlayWidth, "rebuilt at the fitted width")
   PluginShutdown()
-  return saved.width, saved.x, out
+  return saved.overlayWidth, saved.overlayX, out
 end
 local fw, fx, fc = autoFit(5, "cards")
 assert(fw == 5 * 114 - 4 + 16 and fc[5].y == fc[1].y, "cards: five on one line: " .. fw)
@@ -327,7 +327,7 @@ LAYER.width, LAYER.height = layerW, layerH
 assert(fw == 6 * 114 - 4 + 16 + 18 and fc[6].y == fc[1].y and fc[7].y > fc[1].y, "scrollbar included: 6 and 5: " .. fw)
 -- greyed out while the overlay is hidden (it measures the overlay as built)
 db["persistent-timers"] = { { name = "h", length = 3600, remaining = 600 } }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = false, layout = "cards" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = false, overlayLayout = "cards" }
 dofile("main.lua")
 layerSub({ component = comp() })
 local fitBtn = VIEW:find("Auto-fit width")
@@ -337,7 +337,7 @@ assert(fitIcon and fitIcon.sprite and fitIcon.o.inline and fitIcon.o.offsetY == 
   and fitIcon.o.tooltip:find("overlay is hidden"),
   "the info icon just right of the button, and while greyed out it says why")
 fitBtn.fn(); logic()
-assert(db["persistent-timers-overlay"].width == 300, "hidden: nothing fitted")
+assert(db["persistent-timers-settings"].overlayWidth == 300, "hidden: nothing fitted")
 local showBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showBox = a end end
 showBox:click("overlay"); for _ = 1, 30 do logic() end -- shown, then the plugin window's refresh
 assert(not fitBtn.disabled and fitIcon.o.tooltip:find("^Size the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
@@ -348,7 +348,7 @@ PluginShutdown()
 local many = {}
 for i = 1, 9 do many[i] = { name = "t" .. i, length = 3600, remaining = 600 * i } end
 db["persistent-timers"] = many
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 245, visible = true, layout = "list" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 245, overlayVisible = true, overlayLayout = "list" }
 LAYER.height = 250
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -375,7 +375,7 @@ print("OK: overlay scrollbar")
 
 -- the height fits every timer, up to the game window's height, and follows it
 db["persistent-timers"] = many
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "list" }
 nextMinute() -- past the last save's minute, so the time is known at once (no notice line)
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -396,8 +396,8 @@ assert(PANEL == uncut, "nor back to 900, still taller than the overlay")
 -- overlay to keep it on screen, not where it was put
 PANEL.root.y = 50
 PANEL:SetSize(320, PANEL.opts.height); ticks(27)
-assert(db["persistent-timers-overlay"].width == 320 and db["persistent-timers-overlay"].y == 120,
-  "width saved, y kept: " .. tostring(db["persistent-timers-overlay"].y))
+assert(db["persistent-timers-settings"].overlayWidth == 320 and db["persistent-timers-settings"].overlayY == 120,
+  "width saved, y kept: " .. tostring(db["persistent-timers-settings"].overlayY))
 PANEL:SetSize(300, PANEL.opts.height); ticks(27)
 -- a wheel turn over a cell's button, or over the cell (the catcher), scrolls the list
 WHEELED = 0
@@ -413,9 +413,9 @@ local heightBox = heightToggle()
 assert(heightBox and heightBox:IsSelected("height") == false, "fitted by default")
 heightBox:click("height"); logic()
 logic()
-assert(db["persistent-timers-overlay"].manualHeight == true, "saved")
-assert(db["persistent-timers-overlay"].height == allH, "the height it had is fixed at once: "
-  .. tostring(db["persistent-timers-overlay"].height))
+assert(db["persistent-timers-settings"].overlayManualHeight == true, "saved")
+assert(db["persistent-timers-settings"].overlayHeight == allH, "the height it had is fixed at once: "
+  .. tostring(db["persistent-timers-settings"].overlayHeight))
 assert(PANEL.opts.height == allH and PANEL.opts.scrollable, "starts at the fitted height")
 assert(PANEL.opts.minHeight == 26 + 28 + 4 + 8 and PANEL.opts.maxHeight == 900, "one line to the window: " .. PANEL.opts.minHeight)
 assert(PANEL.dockResize.handles.n.clickthrough ~= true and PANEL.dockResize.handles.s.clickthrough ~= true,
@@ -426,7 +426,7 @@ PANEL:SetSize(300, 150); logic()
 assert(cells()[1].width == 300 - 8 - 8 - 18, "clear of the scrollbar mid-drag: " .. cells()[1].width)
 local before = PANEL
 ticks(26)
-assert(db["persistent-timers-overlay"].height == 150, "height saved once still")
+assert(db["persistent-timers-settings"].overlayHeight == 150, "height saved once still")
 assert(PANEL ~= before and PANEL.opts.height == 150 and PANEL.opts.scrollable, "rebuilt with the scrollbar")
 -- pushed up by PrettyUI (kept on screen), then widened by its right edge: that
 -- borrowed y isn't saved
@@ -434,15 +434,15 @@ PANEL.root.y = 60; logic()
 PANEL.dockResize.dragState = {}
 PANEL:SetSize(320, 150); logic()
 PANEL.dockResize.dragState = nil; ticks(27)
-assert(db["persistent-timers-overlay"].width == 320 and db["persistent-timers-overlay"].y == 120,
-  "side drag: y kept: " .. tostring(db["persistent-timers-overlay"].y))
+assert(db["persistent-timers-settings"].overlayWidth == 320 and db["persistent-timers-settings"].overlayY == 120,
+  "side drag: y kept: " .. tostring(db["persistent-timers-settings"].overlayY))
 -- dragged by its top edge (the bottom stays put): the new y is saved with the height
 PANEL.dockResize.dragState = {}
 PANEL.root.y = 40
 PANEL:SetSize(320, 170); logic()
 PANEL.dockResize.dragState = nil; ticks(27)
-assert(db["persistent-timers-overlay"].y == 40 and db["persistent-timers-overlay"].height == 170,
-  "top edge: y and height saved: " .. tostring(db["persistent-timers-overlay"].y))
+assert(db["persistent-timers-settings"].overlayY == 40 and db["persistent-timers-settings"].overlayHeight == 170,
+  "top edge: y and height saved: " .. tostring(db["persistent-timers-settings"].overlayY))
 PANEL:SetSize(300, 150); ticks(27)
 -- kept across sessions, and the box shows it
 PluginShutdown()
@@ -452,7 +452,7 @@ layerSub({ component = comp() })
 assert(PANEL.opts.height == 150, "height kept: " .. PANEL.opts.height)
 VIEW:find("Reset position and size").fn(); logic()
 logic()
-assert(db["persistent-timers-overlay"].height == allH and PANEL.opts.height == allH, "reset: fitted again, and fixed there")
+assert(db["persistent-timers-settings"].overlayHeight == allH and PANEL.opts.height == allH, "reset: fitted again, and fixed there")
 heightToggle():click("height"); logic()
 assert(PANEL.opts.minHeight == PANEL.opts.maxHeight and PANEL.dockResize.handles.n.clickthrough, "off: fitted, width only")
 PluginShutdown()
@@ -463,7 +463,7 @@ db["persistent-timers"] = {
   { name = "A rather long timer name here", length = 7200, remaining = 3600.4 },
   { name = "week", length = 7 * 86400, remaining = 3 * 86400 + 3600 },
 }
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "list" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "list" }
 db["persistent-timers-clock"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })

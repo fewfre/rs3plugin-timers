@@ -4,7 +4,7 @@
 
 -- "Use master volume": the master bus (past the game's sound sliders), saved
 db["persistent-timers"] = {}
-db["persistent-timers-overlay"] = nil
+db["persistent-timers-settings"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
 local function masterToggle()
@@ -19,7 +19,7 @@ local snd = require("src/sound/controller")
 snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
 assert(PLAY_PARAMS == nil, "off: plays as before, no params")
 mt:click("master"); logic()
-assert(db["persistent-timers-overlay"].masterAlarms == true, "saved")
+assert(db["persistent-timers-settings"].useMasterAudioBus == true, "saved")
 snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
 assert(PLAY_BUS == audio.AudioBus.MASTER and PLAY_VOLUME == nil, "on: the master bus, no volume")
 -- a timer finishing plays its alarm there too (not just the editor's preview)
@@ -40,7 +40,7 @@ snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
 assert(PLAY_BUS == audio.AudioBus.MASTER, "and still applied")
 masterToggle():click("master"); logic()
 snd.play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
-assert(PLAY_PARAMS == nil and db["persistent-timers-overlay"].masterAlarms == false, "off again")
+assert(PLAY_PARAMS == nil and db["persistent-timers-settings"].useMasterAudioBus == false, "off again")
 PluginShutdown()
 for _, i in ipairs(INSTANCES) do i.playing = false end
 print("OK: master volume alarms")

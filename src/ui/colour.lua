@@ -15,13 +15,13 @@ M.DEFAULT_FILL = "2F5F7F"
 M.DEFAULT_DONE = "7A5A14"
 
 -- A timer's bar colours ("RRGGBB"): its own, else the plugin window's defaults
--- (`settings.fillColour` / `doneColour`, nil for none), else DEFAULT_FILL / DEFAULT_DONE.
+-- (`settings.defaultFillColour` / `defaultDoneColour`, nil for none), else DEFAULT_FILL / DEFAULT_DONE.
 -- `t` may be nil (a new timer).
 function M.fillOf(t, settings)
-	return t and t.fillColour or settings and settings.fillColour or M.DEFAULT_FILL
+	return t and t.fillColour or settings and settings.defaultFillColour or M.DEFAULT_FILL
 end
 function M.doneOf(t, settings)
-	return t and t.doneColour or settings and settings.doneColour or M.DEFAULT_DONE
+	return t and t.doneColour or settings and settings.defaultDoneColour or M.DEFAULT_DONE
 end
 
 -- "RRGGBB" as 0xRRGGBBAA, at `alpha` (0 to 0xFF; default opaque).

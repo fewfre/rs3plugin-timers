@@ -4,7 +4,7 @@
 
 -- start with one stored timer (blank name, 90 min, half done) and a saved overlay spot
 db["persistent-timers"] = { { name = "", length = 5400, remaining = 2700, sound = "LEVEL_UP_SPARKLE" } }
-db["persistent-timers-overlay"] = { x = 500, y = 200, visible = true }
+db["persistent-timers-settings"] = { overlayX = 500, overlayY = 200, overlayVisible = true }
 dofile("main.lua")
 assert(PANEL and PANEL.opts.x == 500 and PANEL.opts.y == 200, "overlay restored at saved position")
 assert(rowsShown() == 1, "one row")
@@ -197,7 +197,7 @@ assert(POPUP.opts.height == 88 and POPUP.opts.minHeight == 88, "popup fits one l
 POPUP.root.hooks[ui.Hook.ONMOUSEOVER](); ticks(20 * 50)
 assert(objs[POPUP], "kept while the pointer is over it")
 POPUP.opts.onPositionChange(POPUP, 50, 60); logic()
-assert(db["persistent-timers-overlay"].popupX == 50 and db["persistent-timers-overlay"].popupY == 60, "dragged spot saved")
+assert(db["persistent-timers-settings"].popupX == 50 and db["persistent-timers-settings"].popupY == 60, "dragged spot saved")
 POPUP.root.hooks[ui.Hook.ONMOUSELEAVE](); ticks(5 * 50 - 2)
 assert(objs[POPUP], "still up just before 5 s")
 ticks(3)
@@ -295,14 +295,14 @@ assert(t1.paused == true, "pause kept across edit")
 
 -- drag saves position
 PANEL.opts.onPositionChange(PANEL, 610, 220, false); logic()
-assert(db["persistent-timers-overlay"].x == 610)
+assert(db["persistent-timers-settings"].overlayX == 610)
 
 -- Alt-drag ignores the game's interface lock; resizing follows it (below)
 assert(PANEL.opts.respectInterfaceLock == false)
 
 -- hide via HIDE, then show again from the plugin window
 btn("HIDE").action(); logic()
-assert(rowsShown() == 0 and db["persistent-timers-overlay"].visible == false, "hidden")
+assert(rowsShown() == 0 and db["persistent-timers-settings"].overlayVisible == false, "hidden")
 layerSub({ component = comp() })
 local toggle; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then toggle = a end end
 assert(toggle:IsSelected("overlay") == false)
@@ -322,9 +322,9 @@ assert(timeCell, "a countdown cell")
 local expectW = math.max(#timeCell.content, 5) * 7 + 8
 assert(timeCell.width == expectW and timeCell.x == inner // 2 - expectW // 2,
   "countdown sized to its text and centred: " .. timeCell.width .. " for " .. timeCell.content)
-assert(db["persistent-timers-overlay"].width ~= 400, "not saved mid-drag")
+assert(db["persistent-timers-settings"].overlayWidth ~= 400, "not saved mid-drag")
 ticks(25)
-assert(db["persistent-timers-overlay"].width == 400, "width saved once the edge is still")
+assert(db["persistent-timers-settings"].overlayWidth == 400, "width saved once the edge is still")
 -- a click on the overlay's frame closes the menu too
 btn("MENU").action(); logic()
 PANEL.root.hooks[ui.Hook.ONCLICK](); logic()
@@ -350,7 +350,7 @@ assert(compactBoxTip.choices[1].tooltip == nil and iconAfter(compactBoxTip).o.to
 assert(not iconAfter(showOnly), "no icon after Show timers overlay")
 assert(header:IsSelected("header") == true, "header shown by default")
 header:click("header"); logic()
-assert(db["persistent-timers-overlay"].showHeader == false, "saved")
+assert(db["persistent-timers-settings"].overlayHeader == false, "saved")
 assert(not btn("PLUS") and not btn("HIDE"), "no add/hide buttons without the header")
 -- the interface is unlocked (the mock's default): a thin bar along the top,
 -- inside the frame (as the game's own interfaces show), with the frame's edges
@@ -385,7 +385,7 @@ assert((x.front or 0) > (barDrag.front or 0), "the X raised over the drag layer"
 x.hooks[ui.Hook.ONCLICK](x, 0, 0)
 assert(objs[PANEL], "not destroyed inside its own click")
 logic()
-assert(db["persistent-timers-overlay"].visible == false and not objs[PANEL], "hidden")
+assert(db["persistent-timers-settings"].overlayVisible == false and not objs[PANEL], "hidden")
 assert(showOnly:IsSelected("overlay") == false, "the plugin window's box follows")
 showOnly:click("overlay"); logic()
 assert(barClose(), "shown again, with its X")
@@ -409,11 +409,11 @@ assert(secs.o.tooltip == nil and secsIcon and secsIcon.sprite and secsIcon.o.inl
   and secsIcon.o.tooltip:find("0 keeps a popup open") and secsIcon.root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2
   and secsIcon.o.offsetY == (30 - 17) // 2, "0 explained on an info icon right of the field, not on the field")
 secs.text = "-2"; secs.o.onChange(secs); logic()
-assert(db["persistent-timers-overlay"].popupSeconds ~= -2, "negative refused")
+assert(db["persistent-timers-settings"].popupSeconds ~= -2, "negative refused")
 local errText; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("whole number") then errText = a end end
 assert(errText and errText.rgba == 0xFF6A5AFF, "error shown in the label, in red")
 secs.text = "0"; secs.o.onChange(secs); logic()
-assert(db["persistent-timers-overlay"].popupSeconds == 0 and errText.content == "Close popups after (seconds):" and errText.rgba ~= 0xFF6A5AFF, "0 accepted, label back")
+assert(db["persistent-timers-settings"].popupSeconds == 0 and errText.content == "Close popups after (seconds):" and errText.rgba ~= 0xFF6A5AFF, "0 accepted, label back")
 VIEW:find("Show test popup").fn(); logic()
 ticks(50 * 30)
 assert(objs[POPUP], "0 keeps the popup open")
@@ -426,7 +426,7 @@ secs.text = "5"; secs.o.onChange(secs); logic()
 VIEW:find("Show test popup").fn(); logic()
 assert(objs[POPUP] and POPUP.opts.x == 50 and POPUP.opts.y == 60, "test popup at the saved spot")
 VIEW:find("Reset popup position").fn(); logic()
-assert(objs[POPUP] and POPUP.opts.x == 650 and POPUP.opts.y == 20 and db["persistent-timers-overlay"].popupX == nil, "reset to top centre")
+assert(objs[POPUP] and POPUP.opts.x == 650 and POPUP.opts.y == 20 and db["persistent-timers-settings"].popupX == nil, "reset to top centre")
 POPUP:Close(); logic() -- the window's own X
 assert(not objs[POPUP], "its X dismisses it")
 -- a popup with nothing to draw on doesn't keep its name for a later one
@@ -464,7 +464,7 @@ assert(summaryText.content == "untouched", "no writes to a closed plugin window"
 -- nor a deferred callback queued as it closed (the seconds field submits on focus loss)
 local closedSeconds; for _, a in ipairs(VIEW.added) do if a.GetText then closedSeconds = a end end
 closedSeconds.text = "7"; closedSeconds.o.onChange(); logic()
-assert(db["persistent-timers-overlay"].popupSeconds ~= 7, "closed window's field not read")
+assert(db["persistent-timers-settings"].popupSeconds ~= 7, "closed window's field not read")
 DEAD[77] = nil
 objs[VIEW] = nil -- the client unloaded it; the plugin forgot it rather than destroying it
 for _, a in ipairs(VIEW.added) do if a.pick and a.GetValue then objs[a] = nil end end -- its pickers with it

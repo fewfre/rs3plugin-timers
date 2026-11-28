@@ -5,8 +5,8 @@
 local function fresh(compact, layout)
   db["persistent-timers"] = {}
   db["persistent-timers-clock"] = {}
-  db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = layout or "list",
-    compact = compact }
+  db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = layout or "list",
+    overlayCompact = compact }
   dofile("main.lua")
   layerSub({ component = comp() })
   ticks(25)
@@ -184,7 +184,7 @@ PluginShutdown()
 db["persistent-timers"] = { { name = "R", length = 47 * 3600 + 59 * 60 + 59, remaining = 0.5, repeats = true,
   repeatSound = true, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" } }
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "cards" }
 dofile("main.lua")
 layerSub({ component = comp() })
 ticks(50)
@@ -299,7 +299,7 @@ db["persistent-timers"] = {
   { name = "A", length = 600, remaining = 0.01, repeatSound = true, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" },
   { name = "B", length = 600, remaining = 5.01, sound = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" } }
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 before = #played

@@ -6,7 +6,7 @@
 local four = {}
 for i = 1, 4 do four[i] = { name = "w" .. i, length = 3600, remaining = 600 } end
 db["persistent-timers"] = four
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true, layout = "cards" }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayLayout = "cards" }
 LAYER.interfaceID = 88
 nextMinute() -- past the save's minute: the time is known, then the clock stops changing
 dofile("main.lua")

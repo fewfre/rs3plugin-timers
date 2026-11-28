@@ -7,7 +7,7 @@
 local r = { sub = "persistent-timers-activity" }
 db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 } }
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 15 }
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -113,7 +113,7 @@ local r = { sub = "persistent-timers-xp" }
 db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 },
   { name = "AFK logout", length = 840, remaining = 840, restartOn = "activity" } }
 db["persistent-timers-clock"] = {}
-db["persistent-timers-overlay"] = { x = 40, y = 120, width = 300, visible = true }
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
 ticks(25)

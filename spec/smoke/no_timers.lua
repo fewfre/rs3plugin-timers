@@ -4,7 +4,7 @@
 
 -- no timers: the overlay says how to add one (default settings, not the last section's)
 db["persistent-timers"] = {}
-db["persistent-timers-overlay"] = nil
+db["persistent-timers-settings"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
 local emptyText; for _, k in ipairs(PANEL.content.kids) do if tostring(k.content):find("No timers yet") then emptyText = k end end

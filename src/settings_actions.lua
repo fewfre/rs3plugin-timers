@@ -17,7 +17,7 @@ local M = {}
 local SLIDER_SAVE_TICKS = 25
 
 -- The default bar colours' settings, and their built-in values (stored as none).
-local DEFAULT_COLOURS = { fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE }
+local DEFAULT_COLOURS = { defaultFillColour = Colour.DEFAULT_FILL, defaultDoneColour = Colour.DEFAULT_DONE }
 
 -- Adds the settings' actions to app.actions. `ui`: { overlay, pluginWindow, popup },
 -- what they bring in line.
@@ -53,36 +53,36 @@ function M.create(app, ui)
 	------------------------------------------------------------- overlay ----
 
 	function actions.setOverlayVisible(visible)
-		setOverlay("visible", visible)
+		setOverlay("overlayVisible", visible)
 	end
 
 	function actions.setOverlayHeader(show)
-		setOverlay("showHeader", show == true)
+		setOverlay("overlayHeader", show == true)
 	end
 
 	-- The overlay's frame shown, or only while the interface is unlocked or Alt is
 	-- held over the overlay.
 	function actions.setOverlayBorder(show)
-		setOverlay("showBorder", show == true, overlay.applyBorder)
+		setOverlay("overlayBorder", show == true, overlay.applyBorder)
 	end
 
 	-- "list" or "cards" (src/ui/overlay/layout.lua); rebuilt with it (its header icon
 	-- and menu too).
 	function actions.setOverlayLayout(layout)
-		setOverlay("layout", layout)
+		setOverlay("overlayLayout", layout)
 	end
 
 	-- The smaller version of the layout, without buttons (src/ui/overlay/layout.lua).
 	function actions.setOverlayCompact(on)
-		setOverlay("compact", on == true)
+		setOverlay("overlayCompact", on == true)
 	end
 
 	-- The overlay's height set by hand (its top and bottom edges), or fitted to its timers.
 	function actions.setOverlayManualHeight(on)
-		app.settings.manualHeight = on == true
+		app.settings.overlayManualHeight = on == true
 		-- Either way, forget the saved height: switched on, it starts from the height
 		-- the overlay has now (fixed at the rebuild), not one left from an earlier time.
-		app.settings.height = nil
+		app.settings.overlayHeight = nil
 		actions.saveSettings()
 		overlay.invalidate()
 		pluginWindow.refresh()
@@ -91,10 +91,10 @@ function M.create(app, ui)
 	-- The overlay's background opacity, in percent (the plugin window's slider).
 	function actions.setOverlayOpacity(percent)
 		local opacity = Settings.opacity(percent)
-		if not opacity or opacity == app.settings.opacity then
+		if not opacity or opacity == app.settings.overlayOpacity then
 			return
 		end
-		app.settings.opacity = opacity
+		app.settings.overlayOpacity = opacity
 		overlay.setOpacity()
 		sliderSaveIn = SLIDER_SAVE_TICKS
 	end
@@ -102,11 +102,11 @@ function M.create(app, ui)
 	-- The list's columns (the plugin window's slider).
 	function actions.setOverlayColumns(columns)
 		local n = Settings.columns(columns)
-		if not n or n == app.settings.columns then
+		if not n or n == app.settings.overlayColumns then
 			return
 		end
-		app.settings.columns = n
-		if app.settings.layout == "list" then
+		app.settings.overlayColumns = n
+		if app.settings.overlayLayout == "list" then
 			overlay.invalidate() -- rebuilt for the new number of columns
 		end
 		sliderSaveIn = SLIDER_SAVE_TICKS
@@ -119,11 +119,11 @@ function M.create(app, ui)
 		if not width then
 			return
 		end
-		app.settings.width = width
+		app.settings.overlayWidth = width
 		local layer = app.layer()
-		local x = tonumber(app.settings.x)
+		local x = tonumber(app.settings.overlayX)
 		if layer and x and x + width > layer.width then
-			app.settings.x = math.max(0, math.floor(layer.width - width))
+			app.settings.overlayX = math.max(0, math.floor(layer.width - width))
 		end
 		actions.saveSettings()
 		overlay.invalidate()
@@ -131,10 +131,10 @@ function M.create(app, ui)
 
 	function actions.resetOverlayPosition()
 		local d = Settings.DEFAULTS
-		app.settings.x, app.settings.y = d.x, d.y
-		app.settings.width = d.width
-		app.settings.height = nil -- by hand, start again from the timers' height
-		app.settings.visible = true
+		app.settings.overlayX, app.settings.overlayY = d.overlayX, d.overlayY
+		app.settings.overlayWidth = d.overlayWidth
+		app.settings.overlayHeight = nil -- by hand, start again from the timers' height
+		app.settings.overlayVisible = true
 		actions.saveSettings()
 		overlay.invalidate()
 		pluginWindow.refresh()
@@ -165,15 +165,16 @@ function M.create(app, ui)
 		popup.rebuild() -- a popup that's up moves there, keeping its names
 	end
 
-	-- Alarms (and previews) at master volume, past the game's sound sliders.
-	function actions.setMasterAlarms(on)
-		app.settings.masterAlarms = on == true
-		sound.masterBus = app.settings.masterAlarms
+	-- Alarms (and previews) on the master bus: at master volume, past the game's
+	-- sound sliders (the plugin window's "Use master volume").
+	function actions.setUseMasterAudioBus(on)
+		app.settings.useMasterAudioBus = on == true
+		sound.masterBus = app.settings.useMasterAudioBus
 		actions.saveSettings()
 	end
 
 	-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
-	-- default), keyed "fillColour" (running) and "doneColour" (finished); a key left
+	-- default), keyed "defaultFillColour" (running) and "defaultDoneColour" (finished); a key left
 	-- out is unchanged. One save and one rebuild for both.
 	function actions.setDefaultColours(colours)
 		local changed = false
@@ -214,7 +215,7 @@ function M.create(app, ui)
 		for key, value in pairs(store.loadSettings()) do
 			app.settings[key] = value
 		end
-		sound.masterBus = app.settings.masterAlarms
+		sound.masterBus = app.settings.useMasterAudioBus
 		overlay.invalidate()
 		popup.rebuild() -- a popup that's up moves back to the default spot
 		pluginWindow.remount() -- every control shows its default
