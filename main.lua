@@ -1,17 +1,19 @@
 -- main.lua — Persistent Timers plugin entry point.
 --
--- Wires the modules together, owns the app's actions (every state change goes
--- through them), and drives the 50 Hz Event.Logic loop that counts timers down
--- and fires finish events (alarm sound + optional popup).
+-- Wires the modules together, owns the timers' actions (every change to a timer
+-- goes through one; the settings' are src/settings_actions.lua), and drives the
+-- 50 Hz Event.Logic loop that counts timers down and fires finish events (alarm
+-- sound + optional popup).
 --
 -- Layout (pure core vs. client-facing shell, as in Chore Tracker; README "Layout"):
 --   * src/timers.lua, src/settings.lua – pure: the timer model and the settings' rules.
+--   * src/settings_actions.lua – the actions that change the settings.
 --   * src/store.lua – PersistentDB: the timers (+ save time) and the settings.
 --   * src/time/   – the wall-clock time: clock.lua (pure), and sync.lua reading it from
 --                   the PC's clock, the game clock and (DORMANT) a chat line.
 --   * src/triggers/ – what restarts timers: player activity, XP gains.
 --   * src/sound/  – alarm sounds: the list, and playing them (controller.lua).
---   * src/ui/     – the overlay, the add/edit window, the plugin window (ribbon),
+--   * src/ui/     – the overlay, the add/edit window, the plugin window,
 --                   the finish popup, buff bar entries, and their helpers.
 --
 -- Requires PrettyUI (mod.io 6398181), declared in plugin.json's
@@ -26,14 +28,13 @@
 -- of each is its end less now (src/time/clock.lua). Errs late, never early.
 
 local Timers = require("src/timers")
-local Colour = require("src/ui/colour")
 local Clock = require("src/time/clock")
 local store = require("src/store")
-local Settings = require("src/settings")
+local SettingsActions = require("src/settings_actions")
 local sound = require("src/sound/controller")
 local Overlay = require("src/ui/overlay/overlay")
 local Editor = require("src/ui/editor")
-local Ribbon = require("src/ui/ribbon")
+local PluginWindow = require("src/ui/plugin_window")
 local Popup = require("src/ui/popup")
 local BuffBar = require("src/ui/buff_bar")
 local ChatClock = require("src/time/chat_clock")
@@ -56,22 +57,6 @@ local DT = 1 / LOGIC_HZ
 local REFRESH_TICKS = 25 -- 500 ms, matching Alt1's update cadence
 local tickCount = 0 -- Event.Logic ticks since load
 
----@class Timer
----@field name string "" shows the duration instead (Timers.displayName)
----@field length number seconds
----@field remaining number seconds (while waiting: the full length, standing in)
----@field endsAt number? wall seconds it ends: set while it waits for the time (Timers.isWaiting)
----@field paused boolean
----@field notify boolean popup when finished
----@field pulse boolean pulse the row while finished
----@field sound string resource key, "" for none
----@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
----@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
----@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
----@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/activity.lua, src/triggers/xp.lua)
----@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
----@field repeatSound boolean its alarm plays again every Timers.SOUND_EVERY s once finished, until dismissed
-
 if not prettyui then
 	print("[Persistent Timers] PrettyUI (mod.io 6398181) is not loaded; install it and reload this plugin.")
 	return
@@ -93,10 +78,8 @@ for _, t in ipairs(timers) do
 end
 
 local app = {
-	Timers = Timers,
-	sound = sound,
 	timers = timers,
-	overlaySettings = store.loadOverlay(),
+	settings = store.loadSettings(),
 	actions = {},
 	clockStale = false, -- the game clock looks hidden (overlay shows a warning)
 	devChatAccess = store.devChatAccess(), -- dev plugins: chat access granted at load (plugin window)
@@ -110,7 +93,7 @@ local app = {
 	chatOffered = ChatClock.OFFERED,
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
-sound.masterBus = app.overlaySettings.masterAlarms
+sound.masterBus = app.settings.masterAlarms
 sound.reset()
 
 -- Event.Logic ticks since load: what the finished-timer pulse follows (src/ui/colour.lua).
@@ -156,12 +139,13 @@ local onFinished -- forward: defined with the countdown (below); saveTimer uses 
 -- Timers whose time left came from their saved end time (settle()), while the time
 -- isn't exact. Settled from a game clock reading, the start of its minute, that's
 -- up to a minute too much (from a chat line, whole seconds, up to a second): the
--- first catch-up (the next minute change, or the chat line) takes it off them. Only them: the others counted real ticks, and it
--- would end them early (a timer started or restarted in that minute, or while the
--- time was unknown). A repeating one stays in it through its rounds (each carries
--- the excess on); a restart leaves it. nil when nothing is owed: once the first
--- catch-up is done (later ones, ticks missed mid-session, count for every timer),
--- or once the minute changes with nothing missed. Weak keys: a deleted timer just drops out.
+-- first catch-up (the next minute change, or the chat line) takes it off them.
+-- Only them: the others counted real ticks, and it would end them early (a timer
+-- started or restarted in that minute, or while the time was unknown). A repeating
+-- one stays in it through its rounds (each carries the excess on); a restart leaves
+-- it. nil when nothing is owed: once the first catch-up is done (later ones, ticks
+-- missed mid-session, count for every timer), or once the minute changes with
+-- nothing missed. Weak keys: a deleted timer just drops out.
 local owesCatchUp ---@type table<Timer, true>?
 
 -- "Repeat sound until dismissed": the overlay shows its speaker button (compact:
@@ -176,16 +160,16 @@ function app.overlayShown()
 	return overlay.isBuilt()
 end
 
-local ribbon = Ribbon.create(app)
+local pluginWindow = PluginWindow.create(app)
 local popup = Popup.create(app)
 local buffBar = BuffBar.create(app)
+local settingsActions = SettingsActions.create(app, { overlay = overlay, pluginWindow = pluginWindow, popup = popup })
 local confirmDialog ---@type PrettyUI.Dialog?
 
--- Save the timers: running ones by their end time, with the time of the save.
 -- A timer's `now` for its end time: the latest the time can be (src/time/clock.lua),
 -- so one that counted real ticks errs late while the clock isn't exact; `wall` for
 -- one that owes the catch-up, whose time left already has the excess.
-local function endNow(t)
+local function nowFor(t)
 	if owesCatchUp and owesCatchUp[t] then
 		return clock.wall
 	end
@@ -195,11 +179,12 @@ end
 -- When a running timer ends (wall seconds), nil while the time isn't known (the
 -- compact tooltip's end time).
 function app.endsAt(t)
-	return clock.wall and endNow(t) + t.remaining
+	return clock.wall and nowFor(t) + t.remaining
 end
 
+-- Save the timers: running ones by their end time, with the time of the save.
 local function persist()
-	store.saveTimers(timers, clock.wall, Clock.saveValue(clock), endNow)
+	store.saveTimers(timers, clock.wall, Clock.saveValue(clock), nowFor)
 end
 
 local function indexOf(timer)
@@ -243,16 +228,9 @@ function actions.saveTimer(timer, fields)
 		end
 	else
 		local t = Timers.new(fields.name, fields.length)
-		t.notify = fields.notify == true
-		t.pulse = fields.pulse == true
-		t.sound = fields.sound or Timers.DEFAULT_SOUND
-		t.fillColour = Timers.cleanColour(fields.fillColour)
-		t.doneColour = Timers.cleanColour(fields.doneColour)
-		t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
 		-- A preset (actions.openEditor's `adding`) keeps its kind.
 		t.restartOn = timer and timer.restartOn or nil
-		t.repeats = fields.repeats == true and not t.restartOn
-		t.repeatSound = fields.repeatSound == true
+		Timers.applyEdit(t, fields) -- the other fields, by the same rules as an edit
 		timers[#timers + 1] = t
 	end
 	if finished then
@@ -262,7 +240,7 @@ function actions.saveTimer(timer, fields)
 	end
 	listenForRestarts()
 	overlay.invalidate() -- a row may have been added; rebuild on the next tick
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 function actions.togglePause(timer)
@@ -274,7 +252,7 @@ function actions.togglePause(timer)
 	end
 	persist()
 	overlay.refresh()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 -- The plugin window's "Add logout timer": a timer that restarts on any activity
@@ -309,7 +287,7 @@ function actions.restart(timer)
 	Timers.restart(timer)
 	persist()
 	overlay.refresh()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 function actions.deleteTimer(timer)
@@ -325,7 +303,7 @@ function actions.deleteTimer(timer)
 	end
 	persist()
 	overlay.invalidate()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 function actions.confirmDelete(timer)
@@ -353,31 +331,6 @@ function actions.confirmDelete(timer)
 	})
 end
 
-function actions.saveOverlay()
-	store.saveOverlay(app.overlaySettings)
-end
-
--- Change one overlay setting: saved, the overlay rebuilt (or `apply` instead, for
--- what it can change in place), and the plugin window's control following, for a
--- change made from the overlay. Nothing happens if it's unchanged.
-local function setOverlay(key, value, apply)
-	if app.overlaySettings[key] == value then
-		return
-	end
-	app.overlaySettings[key] = value
-	actions.saveOverlay()
-	if apply then
-		apply()
-	else
-		overlay.invalidate()
-	end
-	ribbon.refresh()
-end
-
-function actions.setOverlayVisible(visible)
-	setOverlay("visible", visible)
-end
-
 -- Move a timer one place up (-1) or down (+1) in the list. Returns true if it moved.
 function actions.moveTimer(timer, delta)
 	if not Timers.move(timers, timer, delta) then
@@ -386,161 +339,6 @@ function actions.moveTimer(timer, delta)
 	persist()
 	overlay.invalidate()
 	return true
-end
-
--- How long the popup stays, in whole seconds (0 = until closed). Returns false,
--- changing nothing, for anything else (blank, negative, fractional).
-function actions.setPopupSeconds(value)
-	local seconds = Settings.popupSeconds(value)
-	if not seconds then
-		return false
-	end
-	app.overlaySettings.popupSeconds = seconds
-	actions.saveOverlay()
-	return true
-end
-
--- Alarms (and previews) at master volume, past the game's sound sliders.
-function actions.setMasterAlarms(on)
-	app.overlaySettings.masterAlarms = on == true
-	sound.masterBus = on == true
-	actions.saveOverlay()
-end
-
--- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
--- default), keyed "fillColour" (running) and "doneColour" (finished); a key left
--- out is unchanged. One save and one rebuild for both.
-local DEFAULT_COLOURS = { fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE }
-function actions.setDefaultColours(colours)
-	local changed = false
-	for which, builtIn in pairs(DEFAULT_COLOURS) do
-		if colours[which] ~= nil then
-			local hex = Timers.cleanColour(colours[which])
-			if hex == builtIn then
-				hex = nil
-			end
-			if app.overlaySettings[which] ~= hex then
-				app.overlaySettings[which] = hex
-				changed = true
-			end
-		end
-	end
-	if changed then
-		actions.saveOverlay()
-		overlay.invalidate() -- the bars' colours (buff bar entries follow at the next sync)
-		ribbon.refresh()
-	end
-end
-
--- The plugin window's sliders apply as they move, and are saved once the slider has
--- been still for a moment (this many ticks), not on every step of a drag.
-local sliderSaveIn = 0
-
--- The overlay's background opacity, in percent (the plugin window's slider).
-function actions.setOverlayOpacity(percent)
-	local opacity = Settings.opacity(percent)
-	if not opacity or opacity == app.overlaySettings.opacity then
-		return
-	end
-	app.overlaySettings.opacity = opacity
-	overlay.setOpacity()
-	sliderSaveIn = 25
-end
-
--- The list's columns (the plugin window's slider).
-function actions.setOverlayColumns(columns)
-	local n = Settings.columns(columns)
-	if not n or n == app.overlaySettings.columns then
-		return
-	end
-	app.overlaySettings.columns = n
-	if app.overlaySettings.layout == "list" then
-		overlay.invalidate() -- rebuilt for the new number of columns
-	end
-	sliderSaveIn = 25
-end
-
--- Show a sample finish popup, so it can be dragged into place.
-function actions.showTestPopup()
-	popup.show("Test: drag the title bar to move it")
-end
-
-function actions.resetPopupPosition()
-	app.overlaySettings.popupX, app.overlaySettings.popupY = nil, nil
-	actions.saveOverlay()
-	popup.rebuild() -- a popup that's up moves there, keeping its names
-end
-
--- The overlay's height set by hand (its top and bottom edges), or fitted to its timers.
-function actions.setOverlayManualHeight(on)
-	app.overlaySettings.manualHeight = on == true
-	-- Either way, forget the saved height: switched on, it starts from the height
-	-- the overlay has now (fixed at the rebuild), not one left from an earlier time.
-	app.overlaySettings.height = nil
-	actions.saveOverlay()
-	overlay.invalidate()
-	ribbon.refresh()
-end
-
-function actions.setOverlayHeader(show)
-	setOverlay("showHeader", show == true)
-end
-
--- The overlay's frame shown, or only while the interface is unlocked or Alt is
--- held over the overlay.
-function actions.setOverlayBorder(show)
-	setOverlay("showBorder", show == true, overlay.applyBorder)
-end
-
--- "list" or "cards" (src/ui/overlay/layout.lua); rebuilt with it (its header icon
--- and menu too).
-function actions.setOverlayLayout(layout)
-	setOverlay("layout", layout)
-end
-
--- The smaller version of the layout, without buttons (src/ui/overlay/layout.lua).
-function actions.setOverlayCompact(on)
-	setOverlay("compact", on == true)
-end
-
--- Size the overlay's width to its timers (the plugin window's "Auto-fit width"),
--- moved left if it would run off the screen.
-function actions.fitOverlayWidth()
-	local width = overlay.fitWidth()
-	if not width then
-		return
-	end
-	local settings = app.overlaySettings
-	settings.width = width
-	local layer = app.layer()
-	local x = tonumber(settings.x)
-	if layer and x and x + width > layer.width then
-		settings.x = math.max(0, math.floor(layer.width - width))
-	end
-	actions.saveOverlay()
-	overlay.invalidate()
-end
-
--- The plugin window's dev-only "Reset all settings": every setting back to its
--- default, as a fresh install has them (nothing saved until the next change), to
--- test the defaults. Timers are kept. The settings table is refilled in place, so
--- the overlay and popups keep reading the same one.
-function actions.resetSettings()
-	-- Saves still pending (a slider's, or the overlay's after a resize) would write
-	-- the settings back before anything has changed.
-	sliderSaveIn = 0
-	overlay.dropPendingSave()
-	store.resetOverlay()
-	local settings = app.overlaySettings
-	for key in pairs(settings) do
-		settings[key] = nil
-	end
-	for key, value in pairs(store.loadOverlay()) do
-		settings[key] = value
-	end
-	overlay.invalidate()
-	popup.rebuild() -- a popup that's up moves back to the default spot
-	ribbon.remount() -- every control shows its default
 end
 
 -- Dev plugins: the plugin window's "Use PC clock" checkbox. From the next load (prl):
@@ -552,25 +350,11 @@ end
 
 -- Dev plugins: the plugin window's "Chat access" checkbox. Granted while timers
 -- wait for the time, the chat line goes out at the next refresh.
--- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
--- so a published plugin is never granted it and this never runs there; see
--- src/time/chat_clock.lua. Kept for when the PC's clock can't be used in
--- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
+-- DORMANT, as is all chat access (src/time/chat_clock.lua's header).
 function actions.setDevChatAccess(on)
 	app.devChatAccess = on == true
 	store.setDevChatAccess(app.devChatAccess)
 	sync.setDevChatAccess(app.devChatAccess)
-end
-
-function actions.resetOverlayPosition()
-	local d = Settings.DEFAULTS
-	app.overlaySettings.x, app.overlaySettings.y = d.x, d.y
-	app.overlaySettings.width = d.width
-	app.overlaySettings.height = nil -- by hand, start again from the timers' height
-	app.overlaySettings.visible = true
-	actions.saveOverlay()
-	overlay.invalidate()
-	ribbon.refresh()
 end
 
 ------------------------------------------------------------------- finish ----
@@ -598,7 +382,7 @@ function onFinished(list)
 	end
 	persist()
 	overlay.refresh()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 -- "Stop sound": a full cell's speaker button, or a click on a compact one, while
@@ -606,14 +390,14 @@ end
 function actions.stopSound(timer)
 	sound.stopRepeating(timer)
 	overlay.refresh() -- the main button is restart or pause again
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 -- The plugin window's "Stop sound": every timer's.
 function actions.stopAllSounds()
 	sound.stopAllRepeating()
 	overlay.refresh()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 -- The finish popup closed with its X: its timers' alarms stop.
@@ -624,7 +408,7 @@ function actions.dismissSounds(list)
 		end
 	end
 	overlay.refresh()
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 -- The time just became known: what's left of the timers that waited for it is
@@ -646,7 +430,7 @@ local function settle()
 		persist()
 	end
 	overlay.invalidate() -- the notice goes, and the rows show their times
-	ribbon.refresh()
+	pluginWindow.refresh()
 end
 
 ------------------------------------------------------------ lifecycle ----
@@ -675,21 +459,20 @@ function PluginShutdown()
 		sync.shutdown()
 	end
 	persist()
-	actions.saveOverlay()
+	actions.saveSettings()
 	if confirmDialog then
 		confirmDialog:Destroy()
 		confirmDialog = nil
 	end
 	editor.destroy()
-	ribbon.destroy()
+	pluginWindow.destroy()
 	overlay.destroy()
 	popup.destroy()
 	buffBar.destroy()
 	dev.log("shutdown: done (timers and the time saved)")
 end
 
-Event.ContentLayerReady.Subscribe(LAYER_SUB, ribbon.mount)
-
+Event.ContentLayerReady.Subscribe(LAYER_SUB, pluginWindow.mount)
 
 -- Count every timer down by `seconds`, firing finishes (together). `catchUp`: time
 -- the clock says was missed, not ticked here (once the minute changes after a game
@@ -766,17 +549,12 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	local refreshDue = tickCount % REFRESH_TICKS == 0
 	sync.onTick(refreshDue) -- the time's sources, the time notice and the clock warning
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
-	if app.overlaySettings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
+	if app.settings.visible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
 	end
-	if sliderSaveIn > 0 then
-		sliderSaveIn = sliderSaveIn - 1
-		if sliderSaveIn == 0 then
-			actions.saveOverlay()
-		end
-	end
+	settingsActions.onTick() -- a slider's save, once it's still
 	overlay.onTick(refreshDue)
-	ribbon.onTick()
+	pluginWindow.onTick()
 	popup.onTick(DT)
 	sound.repeatDue(tickCount, DT)
 	buffBar.onTick(tickCount)
@@ -792,12 +570,12 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 				end
 				popup.remove(wereDone)
 				overlay.refresh()
-				ribbon.refresh()
+				pluginWindow.refresh()
 			end
 		end
 	end
 	if refreshDue then
-		ribbon.refresh()
+		pluginWindow.refresh()
 		buffBar.sync()
 		listenForRestarts()
 		if not Clock.known(clock) and Timers.anyWaiting(timers) then

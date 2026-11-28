@@ -248,11 +248,15 @@
 ## Conventions
 - `src/timers.lua`, `src/settings.lua`, `src/time/clock.lua` and `src/ui/colour.lua` stay free of
   API calls so the specs run on plain Lua; PersistentDB is only touched in `src/store.lua`. State
-  changes go through the actions in `main.lua`.
+  changes go through the actions: the timers' in `main.lua`, the settings' (`app.settings`) in
+  `src/settings_actions.lua`.
 - `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them, and
   main.lua does what the timers do with the time), `triggers/` (what restarts timers), `sound/`,
-  and `ui/` (`ui/overlay/` splits the overlay: the panel, its layout arithmetic, notices, menus).
+  and `ui/` (`ui/overlay/` splits the overlay: the panel, its cells, its layout arithmetic,
+  notices, menus).
   The README's Layout section lists every file.
+- Modules `require` the modules they use; `app` (main.lua) carries only the session's state,
+  actions and callbacks, and each module's "app fields used" comment lists what it reads.
 - Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again): keep
   per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache that's
   refilled before it's read (src/ui/overlay/layout.lua's widths) can stay at module level.

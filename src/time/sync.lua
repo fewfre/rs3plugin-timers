@@ -94,10 +94,7 @@ function M.create(app, clock, host)
 
 	-- The exact time from the chat line (src/time/chat_clock.lua): catch up to it, and
 	-- return the line's text, a summary of what happened while away.
-	-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
-	-- so a published plugin is never granted it and this never runs there; see
-	-- src/time/chat_clock.lua. Kept for when the PC's clock can't be used in
-	-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
+	-- DORMANT, as is all chat access (src/time/chat_clock.lua's header).
 	local function onChatTime(seconds)
 		local behind, known = Clock.observeSeconds(clock, seconds)
 		if known then
@@ -119,10 +116,7 @@ function M.create(app, clock, host)
 
 	-- Whether chat access is granted: read at load, with the refresh and when the dev
 	-- checkbox changes it (not every tick).
-	-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
-	-- so a published plugin is never granted it and this never runs there; see
-	-- src/time/chat_clock.lua. Kept for when the PC's clock can't be used in
-	-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
+	-- DORMANT, as is all chat access (src/time/chat_clock.lua's header).
 	local chatAllowed = false
 	local chatLogged = false -- whether its value went to the console yet
 	-- Read it again; dev plugins log it at load and whenever it changes (the dev
@@ -188,10 +182,7 @@ function M.create(app, clock, host)
 	-- Seen in the client (Nov 2026) with the dev plugin's "Chat access" checkbox: the
 	-- line goes out and the timers settle. ponytail: granting it in the Plugin Hub
 	-- (a published plugin) mid-session, without a reload, isn't seen yet.
-	-- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` (optionalPermissions),
-	-- so a published plugin is never granted it and this never runs there; see
-	-- src/time/chat_clock.lua. Kept for when the PC's clock can't be used in
-	-- production (a Lua 5.5 client, a changed sandbox, moderation refusing it).
+	-- DORMANT, as is all chat access (src/time/chat_clock.lua's header).
 	local chatAskedAt = 0 -- the tick the chat line was posted
 	local function requestChatTime()
 		if host.ranAtLoad and clock.saved and not app.usesSystemTime and not pcPending and chatClock.request() then

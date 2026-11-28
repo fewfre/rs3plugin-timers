@@ -32,14 +32,14 @@ local SOUNDS = {
 	{ label = "H.A.M. base alarm", name = "CHOSEN_HAM_BASE_ALARM" },
 	{ label = "Heist alarm", name = "MAH3_HEIST_ALARM" },
 	{ label = "Obnoxious Buzz", name = "MTXFAIR17_ZOLTAN_MACHINE_HORN_SOUND" },
-	
+
 	{ label = "Info popup (Archaeology)", name = "ARCH_INFO_POPUP" },
 	{ label = "Research finished (Archaeology)", name = "ARCH_RESEARCH_FINISHED" },
 	{ label = "Discovery (Invention)", name = "INVENT_DISCOVERY_SUCCESS" },
 	{ label = "Whistle call (Agility)", name = "WHISTLE_CALL" },
 	{ label = "Ritual complete (Necromancy)", name = "NECRO_SFX_RITUAL_COMPLETE_01" },
 	{ label = "Skillcape fanfare (Crafting)", name = "SKILLCAPE_EMOTE_CRAFTING_FANFARE" },
-	
+
 	{ label = "Minigame alert", name = "DEVCOM_MINIGAME_ALERT" },
 	{ label = "Horn (Dominion Tower)", name = "DOM_ARENA_BLOW_HORN" },
 	{ label = "Whistle (Gnomeball)", name = "GNOME_IMP_GNOMEBALL_WHISTLE" },
@@ -51,7 +51,7 @@ local SOUNDS = {
 	{ label = "Time out (Conquest)", name = "VK_CONQ_TIME_OUT_01" },
 	{ label = "Warning (Conquest)", name = "VK_CONQ_WARNING_01" },
 	{ label = "Your turn (Conquest)", name = "VK_CONQ_YOUR_TURN_01" },
-	
+
 	{ label = "Rooster", name = "ROOSTER_1" },
 	{ label = "Cat meow", name = "MAH5_CAT_MEOW" },
 	{ label = "Dog bark", name = "DOG_BARK" },
@@ -60,7 +60,7 @@ local SOUNDS = {
 	{ label = "Parrot squawk", name = "PARROT_SQUAWK_1" },
 	{ label = "Howl (Helwyr)", name = "PVM_HUB_TAUNT_HELWYR" },
 	{ label = "Baby troll burp", name = "BABY_TROLL_EAT_BURP_1" },
-	
+
 	{ label = "Voice: Your timeline ends here (Kerapac)", name = "NOD_FRONT_KERAPAC_BOSS_VO_YOUR_TIMELINE_ENDS_HERE_01" },
 	{ label = "Voice: Flame wielder it is time (TzKal-Zuk)", name = "EGWD_VO_FUL_ZUK_FLAMEWIELDER_IT_IS_TIME" },
 	{ label = "Voice: Finally, after thousands (TzKal-Zuk)", name = "EGWD_VO_FUL_ZUK_FINALLY_AFTER_THOUSANDS" },

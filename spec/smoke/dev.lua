@@ -59,6 +59,9 @@ for _, a in ipairs(VIEW.added) do
   elseif a.o and a.o.min == 1 and a.o.max == 10 then r.columns = a:GetValue() end
 end
 assert(r.layout == "list" and r.compact == false and r.alarms == false and r.columns == 10, "the controls show the defaults")
+PLAY_PARAMS = nil
+require("src/sound/controller").play("CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3")
+assert(PLAY_PARAMS == nil, "alarms off the master bus again (it was on), as the checkbox shows")
 PluginShutdown()
 Plugin.RemoteID = nil
 print("OK: dev reset all settings")

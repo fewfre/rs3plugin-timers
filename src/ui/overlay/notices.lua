@@ -3,7 +3,7 @@
 
 local M = {}
 
--- While main.lua doesn't know the time yet (app.timeStatus, src/time/sync.lua), in
+-- While the time isn't known yet (app.timeStatus, src/time/sync.lua), in
 -- place of the "game clock hidden" warning: timers that were running wait for it.
 local TIME_NOTICES = {
 	checking = {
@@ -35,7 +35,6 @@ local WARN_TEXT = "Game clock hidden: timers will wait at login"
 local WARN_TIP = "The game only updates its clock while the clock is shown. If it's still"
 	.. " hidden at your next login, running timers wait until you show it (Settings >"
 	.. " Interfaces > Game Clock) to count the time you were away."
-M.WARN_TEXT = WARN_TEXT
 
 -- The notice line, { text, tip }, or nil for none. app fields used: timeStatus,
 -- chatOffered, clockStale.

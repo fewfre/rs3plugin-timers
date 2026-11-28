@@ -1,9 +1,9 @@
 -- src/settings.lua — The plugin's settings: their defaults and what's valid (no API calls).
 --
--- One table, app.overlaySettings: the overlay, the finish popup, alarms and the
+-- One table, app.settings: the overlay, the finish popup, alarms and the
 -- default bar colours (the plugin window's options). Pure, so the rules are the
--- same for what's loaded (src/store.lua) and what the plugin window sets (main.lua's
--- actions). Stored values hold only strings, numbers, booleans and tables, the
+-- same for what's loaded (src/store.lua) and what the plugin window sets
+-- (src/settings_actions.lua). Stored values hold only strings, numbers, booleans and tables, the
 -- types PersistentDB keeps.
 
 local Timers = require("src/timers") -- cleanColour

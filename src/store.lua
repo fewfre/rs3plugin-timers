@@ -13,7 +13,9 @@ local M = {}
 -- match. (Earlier builds kept them under two keys, "persistent-timers" and
 -- "persistent-timers-clock", no longer read.)
 local TIMERS_KEY = "persistent-timers-saved"
-local OVERLAY_KEY = "persistent-timers-overlay"
+-- Every setting (src/settings.lua), under the name it had when it held only the
+-- overlay's: renamed, it would lose the saved settings.
+local SETTINGS_KEY = "persistent-timers-overlay"
 local DEV_CHAT_KEY = "persistent-timers-dev-chat-access"
 local DEV_PC_CLOCK_KEY = "persistent-timers-dev-pc-clock"
 
@@ -42,7 +44,7 @@ end
 
 -- Dev plugins only (src/time/chat_clock.lua): the plugin window's "Chat access"
 -- checkbox, whether chatAccess is granted at every load (else revoked). On until
--- unticked. Not one of the overlay settings: "Reset all settings" keeps it.
+-- unticked. Not one of the settings (src/settings.lua): "Reset all settings" keeps it.
 -- DORMANT with the chat fallback (src/time/chat_clock.lua).
 function M.devChatAccess()
 	local stored = PersistentDB:GetStructuredData(DEV_CHAT_KEY)
@@ -66,18 +68,18 @@ function M.setDevPcClock(on)
 end
 
 -- The settings (src/settings.lua: missing or invalid fields take the defaults).
-function M.loadOverlay()
-	return Settings.fromStored(PersistentDB:GetStructuredData(OVERLAY_KEY))
+function M.loadSettings()
+	return Settings.fromStored(PersistentDB:GetStructuredData(SETTINGS_KEY))
 end
 
-function M.saveOverlay(settings)
-	PersistentDB:SetStructuredData(OVERLAY_KEY, Settings.toStored(settings))
+function M.saveSettings(settings)
+	PersistentDB:SetStructuredData(SETTINGS_KEY, Settings.toStored(settings))
 end
 
--- Forget the saved settings (overlay, popups, alarms, default colours): loadOverlay() gives the
--- defaults again, as for a fresh install. Timers are kept.
-function M.resetOverlay()
-	PersistentDB:Delete(OVERLAY_KEY)
+-- Forget the saved settings (overlay, popups, alarms, default colours): loadSettings()
+-- gives the defaults again, as for a fresh install. Timers are kept.
+function M.resetSettings()
+	PersistentDB:Delete(SETTINGS_KEY)
 end
 
 return M

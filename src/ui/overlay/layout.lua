@@ -2,8 +2,10 @@
 --
 -- The sizes (interface units), the layouts' cells (LAYOUTS), and the arithmetic
 -- that build, layout and the resize checks in src/ui/overlay/overlay.lua share, so
--- they agree. Measures text (src/ui/textfit.lua) but builds nothing.
+-- they agree, and the plugin window's "Auto-fit width" (fitWidth). Measures text
+-- (src/ui/textfit.lua) but builds nothing.
 
+local Timers = require("src/timers") -- names and countdowns, to measure
 local Settings = require("src/settings") -- the default width and columns
 local textfit = require("src/ui/textfit")
 
@@ -85,7 +87,7 @@ local LAYOUTS = {
 -- again before anything reads it, and a timer added since falls back to `minW`.
 -- timeWidths (above) is a plain cache, by the text's shape.
 local cardWidths = {} ---@type integer[]
-local function measureCards(spec, timers, Timers)
+local function measureCards(spec, timers)
 	local widths = {}
 	for i, t in ipairs(timers) do
 		local display = Timers.displayName(t)
@@ -219,6 +221,83 @@ local function fit(name, width, count, room, extra, columns)
 	return inner, per, lines, scrolls
 end
 
+-- The overlay width that shows `timers` without wrapping, for the plugin window's
+-- "Auto-fit width": cards, every card on one line; a list, its columns as wide as
+-- the longest name in full beside its countdown and the buttons (if any) need, and
+-- no narrower than a column gets. Too wide for the game window (`screenWidth`): the
+-- fewest lines that fit, split as evenly as possible. Frame included, and the
+-- scrollbar if the lines and `extra` (what scrolls with them) are taller than
+-- `room`, the height the overlay gives them.
+local function fitWidth(settings, timers, screenWidth, room, extra)
+	local name = layoutOf(settings)
+	local spec = LAYOUTS[name]
+	local count = #timers
+	local columns = columnsOf(settings)
+	local frame = 2 * PANEL_BORDER + 2 * PAD
+	if spec.fitsNames then
+		measureCards(spec, timers)
+	end
+	local cellW, per = nil, count
+	if spec.columns then
+		-- Each timer's name in full and the widest countdown it shows.
+		-- Centred, the countdown leaves each half the name (or the buttons) and
+		-- half of it; at the right (compact), the name, a gap and the countdown.
+		local buttonsW = spec.buttons and 2 * BTN + BTN_GAP + 4 + 6 or 0
+		local half, row = buttonsW, 0
+		for _, t in ipairs(timers) do
+			local display = Timers.displayName(t)
+			local nameW = textfit.width(display) or #display * 8
+			local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"),
+				timeWidth(Timers.countdownLabel(t.length or 0)), timeWidth(Timers.countdownLabel(t.remaining or 0)))
+			half = math.max(half, math.max(nameW + 10, buttonsW) + timeW / 2)
+			row = math.max(row, 6 + nameW + 6 + timeW + TIME_RIGHT_PAD)
+		end
+		cellW = math.max(spec.minW, spec.time == "right" and math.ceil(row) or 2 * math.ceil(half))
+		-- As many columns as it will show: no more than the timers.
+		per = math.min(columns, math.max(1, count))
+	end
+	-- The width that puts the timers on `lines` lines: cards, the narrowest width
+	-- they pack into that many; a list, its columns (its lines follow from them).
+	local function widthFor(lines)
+		if spec.fitsNames then
+			local lo, hi = 0, 0
+			for i = 1, count do
+				lo = math.max(lo, measuredWidth(i))
+				hi = hi + measuredWidth(i) + (i > 1 and CELL_GAP or 0)
+			end
+			while lo < hi do
+				local mid = (lo + hi) // 2
+				if select(3, packCards(mid, count, spec.minW)) <= lines then
+					hi = mid
+				else
+					lo = mid + 1
+				end
+			end
+			return lo + frame
+		end
+		return per * (cellW + CELL_GAP) - CELL_GAP + frame
+	end
+	-- Plus the scrollbar (it comes off the cells' width) when the lines don't fit
+	-- the overlay's height.
+	local function fittedWidth(lines)
+		local width = widthFor(lines)
+		local _, _, allLines = fit(name, width, count, nil, nil, columns)
+		if extra + linesHeight(name, allLines) > room then
+			width = width + SCROLLBAR
+		end
+		return width
+	end
+	-- The fewest lines that fit the screen, scrollbar included.
+	local most = spec.columns and 1 or math.max(1, count) -- a list's lines follow its columns
+	local lines, width = 1, fittedWidth(1)
+	while lines < most and width > screenWidth do
+		lines = lines + 1
+		width = fittedWidth(lines)
+	end
+	return clampWidth(width, screenWidth)
+end
+
+-- Sizes.
 M.DEFAULT_WIDTH = DEFAULT_WIDTH
 M.MIN_WIDTH = MIN_WIDTH
 M.PAD = PAD
@@ -228,27 +307,28 @@ M.ROW_H = ROW_H
 M.ROW_GAP = ROW_GAP
 M.BTN = BTN
 M.BTN_GAP = BTN_GAP
-M.timeWidth = timeWidth
-M.TIME_W_FALLBACK = TIME_W_FALLBACK
 M.CELL_GAP = CELL_GAP
 M.PILL_PAD = PILL_PAD
 M.SPEAKER = SPEAKER
 M.SPEAKER_GAP = SPEAKER_GAP
 M.LIST_WIDE_W = LIST_WIDE_W
-M.LAYOUTS = LAYOUTS
-M.measureCards = measureCards
-M.measuredWidth = measuredWidth
-M.cardWidth = cardWidth
-M.packCards = packCards
 M.TIME_RIGHT_PAD = TIME_RIGHT_PAD
+M.TIME_W_FALLBACK = TIME_W_FALLBACK
 M.SCROLLBAR = SCROLLBAR
 M.PANEL_BORDER = PANEL_BORDER
-M.clampWidth = clampWidth
+-- The layouts, and their arithmetic.
+M.LAYOUTS = LAYOUTS
 M.layoutOf = layoutOf
 M.columnsOf = columnsOf
+M.clampWidth = clampWidth
+M.timeWidth = timeWidth
+M.measureCards = measureCards
+M.cardWidth = cardWidth
+M.packCards = packCards
 M.perLineFor = perLineFor
 M.cellWidth = cellWidth
 M.linesHeight = linesHeight
 M.fit = fit
+M.fitWidth = fitWidth
 
 return M

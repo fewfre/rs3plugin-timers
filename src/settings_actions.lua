@@ -1,0 +1,236 @@
+-- src/settings_actions.lua — The actions that change the settings (app.settings,
+-- src/settings.lua's rules): the plugin window's controls, and the overlay's own
+-- (hide, layout, its size and place). Each saves the settings and brings the overlay,
+-- the popup and the plugin window in line. The timers' actions are main.lua's.
+
+local Timers = require("src/timers") -- cleanColour
+local Settings = require("src/settings")
+local Colour = require("src/ui/colour")
+local store = require("src/store")
+local sound = require("src/sound/controller") -- alarms at master volume or not
+
+local M = {}
+
+-- The plugin window's sliders apply as they move, and are saved once the slider has
+-- been still for this many Event.Logic ticks (half a second), not on every step of
+-- a drag.
+local SLIDER_SAVE_TICKS = 25
+
+-- The default bar colours' settings, and their built-in values (stored as none).
+local DEFAULT_COLOURS = { fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE }
+
+-- Adds the settings' actions to app.actions. `ui`: { overlay, pluginWindow, popup },
+-- what they bring in line.
+-- app fields used: settings (read at each call, as everything else reads it),
+-- actions, layer() -> the plugin layer (Auto-fit width keeps the overlay on it)
+-- Returns { onTick() }: per Event.Logic tick, for a slider's pending save.
+function M.create(app, ui)
+	local actions = app.actions
+	local overlay, pluginWindow, popup = ui.overlay, ui.pluginWindow, ui.popup
+	local sliderSaveIn = 0 -- ticks until a slider's change is saved (0: none pending)
+
+	function actions.saveSettings()
+		store.saveSettings(app.settings)
+	end
+
+	-- Change one overlay setting: saved, the overlay rebuilt (or `apply` instead, for
+	-- what it can change in place), and the plugin window's control following, for a
+	-- change made from the overlay. Nothing happens if it's unchanged.
+	local function setOverlay(key, value, apply)
+		if app.settings[key] == value then
+			return
+		end
+		app.settings[key] = value
+		actions.saveSettings()
+		if apply then
+			apply()
+		else
+			overlay.invalidate()
+		end
+		pluginWindow.refresh()
+	end
+
+	------------------------------------------------------------- overlay ----
+
+	function actions.setOverlayVisible(visible)
+		setOverlay("visible", visible)
+	end
+
+	function actions.setOverlayHeader(show)
+		setOverlay("showHeader", show == true)
+	end
+
+	-- The overlay's frame shown, or only while the interface is unlocked or Alt is
+	-- held over the overlay.
+	function actions.setOverlayBorder(show)
+		setOverlay("showBorder", show == true, overlay.applyBorder)
+	end
+
+	-- "list" or "cards" (src/ui/overlay/layout.lua); rebuilt with it (its header icon
+	-- and menu too).
+	function actions.setOverlayLayout(layout)
+		setOverlay("layout", layout)
+	end
+
+	-- The smaller version of the layout, without buttons (src/ui/overlay/layout.lua).
+	function actions.setOverlayCompact(on)
+		setOverlay("compact", on == true)
+	end
+
+	-- The overlay's height set by hand (its top and bottom edges), or fitted to its timers.
+	function actions.setOverlayManualHeight(on)
+		app.settings.manualHeight = on == true
+		-- Either way, forget the saved height: switched on, it starts from the height
+		-- the overlay has now (fixed at the rebuild), not one left from an earlier time.
+		app.settings.height = nil
+		actions.saveSettings()
+		overlay.invalidate()
+		pluginWindow.refresh()
+	end
+
+	-- The overlay's background opacity, in percent (the plugin window's slider).
+	function actions.setOverlayOpacity(percent)
+		local opacity = Settings.opacity(percent)
+		if not opacity or opacity == app.settings.opacity then
+			return
+		end
+		app.settings.opacity = opacity
+		overlay.setOpacity()
+		sliderSaveIn = SLIDER_SAVE_TICKS
+	end
+
+	-- The list's columns (the plugin window's slider).
+	function actions.setOverlayColumns(columns)
+		local n = Settings.columns(columns)
+		if not n or n == app.settings.columns then
+			return
+		end
+		app.settings.columns = n
+		if app.settings.layout == "list" then
+			overlay.invalidate() -- rebuilt for the new number of columns
+		end
+		sliderSaveIn = SLIDER_SAVE_TICKS
+	end
+
+	-- Size the overlay's width to its timers (the plugin window's "Auto-fit width"),
+	-- moved left if it would run off the screen.
+	function actions.fitOverlayWidth()
+		local width = overlay.fitWidth()
+		if not width then
+			return
+		end
+		app.settings.width = width
+		local layer = app.layer()
+		local x = tonumber(app.settings.x)
+		if layer and x and x + width > layer.width then
+			app.settings.x = math.max(0, math.floor(layer.width - width))
+		end
+		actions.saveSettings()
+		overlay.invalidate()
+	end
+
+	function actions.resetOverlayPosition()
+		local d = Settings.DEFAULTS
+		app.settings.x, app.settings.y = d.x, d.y
+		app.settings.width = d.width
+		app.settings.height = nil -- by hand, start again from the timers' height
+		app.settings.visible = true
+		actions.saveSettings()
+		overlay.invalidate()
+		pluginWindow.refresh()
+	end
+
+	-------------------------------------------------------- popup, alarms ----
+
+	-- How long the popup stays, in whole seconds (0 = until closed). Returns false,
+	-- changing nothing, for anything else (blank, negative, fractional).
+	function actions.setPopupSeconds(value)
+		local seconds = Settings.popupSeconds(value)
+		if not seconds then
+			return false
+		end
+		app.settings.popupSeconds = seconds
+		actions.saveSettings()
+		return true
+	end
+
+	-- Show a sample finish popup, so it can be dragged into place.
+	function actions.showTestPopup()
+		popup.show("Test: drag the title bar to move it")
+	end
+
+	function actions.resetPopupPosition()
+		app.settings.popupX, app.settings.popupY = nil, nil
+		actions.saveSettings()
+		popup.rebuild() -- a popup that's up moves there, keeping its names
+	end
+
+	-- Alarms (and previews) at master volume, past the game's sound sliders.
+	function actions.setMasterAlarms(on)
+		app.settings.masterAlarms = on == true
+		sound.masterBus = app.settings.masterAlarms
+		actions.saveSettings()
+	end
+
+	-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
+	-- default), keyed "fillColour" (running) and "doneColour" (finished); a key left
+	-- out is unchanged. One save and one rebuild for both.
+	function actions.setDefaultColours(colours)
+		local changed = false
+		for which, builtIn in pairs(DEFAULT_COLOURS) do
+			if colours[which] ~= nil then
+				local hex = Timers.cleanColour(colours[which])
+				if hex == builtIn then
+					hex = nil
+				end
+				if app.settings[which] ~= hex then
+					app.settings[which] = hex
+					changed = true
+				end
+			end
+		end
+		if changed then
+			actions.saveSettings()
+			overlay.invalidate() -- the bars' colours (buff bar entries follow at the next sync)
+			pluginWindow.refresh()
+		end
+	end
+
+	------------------------------------------------------------------ dev ----
+
+	-- The plugin window's dev-only "Reset all settings": every setting back to its
+	-- default, as a fresh install has them (nothing saved until the next change), to
+	-- test the defaults. Timers are kept.
+	function actions.resetSettings()
+		-- Saves still pending (a slider's, or the overlay's after a resize) would write
+		-- the settings back before anything has changed.
+		sliderSaveIn = 0
+		overlay.dropPendingSave()
+		store.resetSettings()
+		-- Refilled in place, so the overlay and popups keep reading the same table.
+		for key in pairs(app.settings) do
+			app.settings[key] = nil
+		end
+		for key, value in pairs(store.loadSettings()) do
+			app.settings[key] = value
+		end
+		sound.masterBus = app.settings.masterAlarms
+		overlay.invalidate()
+		popup.rebuild() -- a popup that's up moves back to the default spot
+		pluginWindow.remount() -- every control shows its default
+	end
+
+	return {
+		-- Per Event.Logic tick: save a slider's change once it has been still a moment.
+		onTick = function()
+			if sliderSaveIn > 0 then
+				sliderSaveIn = sliderSaveIn - 1
+				if sliderSaveIn == 0 then
+					actions.saveSettings()
+				end
+			end
+		end,
+	}
+end
+
+return M

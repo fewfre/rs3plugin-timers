@@ -5,7 +5,7 @@
 -- unlocked) and the position is saved; its X closes it. (PrettyUI's
 -- own AchievementPopup is fixed at the top centre and ignores the mouse.)
 -- Names of timers that finish while it is up collect in the one popup. It
--- closes after overlaySettings.popupSeconds (0 = only when closed), counted only
+-- closes after settings.popupSeconds (0 = only when closed), counted only
 -- while the pointer isn't over it, so it can't vanish mid-drag. The plugin
 -- window sets that and can show a test popup to place it.
 
@@ -26,8 +26,8 @@ local TITLE_BAR, BORDER, START_Y, LINE_H, LINE_GAP, PAD_BOTTOM = 32, 8, 12, 24, 
 local TEXT_W = WIDTH - 2 * 8 - 2 * 14
 
 -- app fields used:
---   overlaySettings ({ popupX?, popupY?, popupSeconds }), layer() -> parent, defer(fn)
---   actions: saveOverlay(), dismissSounds(timers)
+--   settings ({ popupX?, popupY?, popupSeconds }), layer() -> parent, defer(fn)
+--   actions: saveSettings(), dismissSounds(timers)
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local names = {} -- newest first
@@ -80,7 +80,7 @@ function M.create(app)
 		if not layer then
 			return
 		end
-		local settings = app.overlaySettings
+		local settings = app.settings
 		local lines = {}
 		for i = 1, math.min(#names, MAX_LINES) do
 			lines[#lines + 1] = names[i]
@@ -118,9 +118,9 @@ function M.create(app)
 				reset()
 				app.defer(app.actions.dismissSounds)(closed)
 			end,
-			onPositionChange = function(_, x, y)
-				settings.popupX, settings.popupY = x, y
-				app.defer(app.actions.saveOverlay)() -- PersistentDB fails in PrettyUI's context
+			onPositionChange = function(_, movedX, movedY)
+				settings.popupX, settings.popupY = movedX, movedY
+				app.defer(app.actions.saveSettings)() -- PersistentDB fails in PrettyUI's context
 			end,
 		})
 		window = w
@@ -134,8 +134,17 @@ function M.create(app)
 		w:Show()
 	end
 
+	-- Build it, or, with nothing to draw on (no plugin layer, e.g. a loading screen),
+	-- drop the names rather than keep them for some later, unrelated popup.
+	local function buildOrDrop()
+		build()
+		if not window then
+			reset()
+		end
+	end
+
 	local function showSeconds()
-		return app.overlaySettings.popupSeconds or 5
+		return app.settings.popupSeconds or 5
 	end
 
 	-- Show (or add to) the popup: one name, or a list of names that finished together.
@@ -166,12 +175,7 @@ function M.create(app)
 			return
 		end
 		remaining = showSeconds()
-		build()
-		if not window then
-			-- Nothing to draw on (no plugin layer, e.g. a loading screen): drop the
-			-- name rather than keep it for some later, unrelated popup.
-			reset()
-		end
+		buildOrDrop()
 	end
 
 	-- Take lines off the popup by their keys (as given to `show`), for timers that
@@ -197,10 +201,7 @@ function M.create(app)
 		if #names == 0 then
 			destroy()
 		else
-			build()
-			if not window then
-				reset() -- nothing to draw on: don't keep the names for a later popup
-			end
+			buildOrDrop()
 		end
 	end
 
@@ -224,17 +225,11 @@ function M.create(app)
 				destroy()
 			end
 		end,
-		isShown = function()
-			return window ~= nil
-		end,
 		-- Build the shown popup again, with the same names, where the settings now
 		-- put it (after its position is reset).
 		rebuild = function()
 			if window then
-				build()
-				if not window then
-					reset() -- nothing to draw on: don't keep the names for a later popup
-				end
+				buildOrDrop()
 			end
 		end,
 	}

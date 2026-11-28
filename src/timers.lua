@@ -7,7 +7,8 @@
 -- Model divergence from the original (intentional):
 --   * Alt1 stored {start, length, paused} as wall-clock epoch ms and computed
 --     progress from Date.now(). The plugin sandbox has no `os` clock: the real time
---     only comes from the game clock or a chat line (src/time/clock.lua). So in a session
+--     comes from the PC's clock at load, else from the game clock (or the dormant
+--     chat line), through src/time/sync.lua. So in a session
 --     `remaining` (seconds) counts down per logic tick (pause stops it), and a save
 --     stores a running timer's end time instead (Timers.toStored), the wall-clock
 --     second it finishes. Loaded, a running timer waits with that `endsAt` until the
@@ -28,8 +29,25 @@ local HOUR, MIN, SEC = 3600, 60, 1
 -- source of truth so the model (Timers.new/load) and the UI combo agree.
 Timers.DEFAULT_SOUND = ""
 
+---@class Timer
+---@field name string "" shows the duration instead (Timers.displayName)
+---@field length number seconds
+---@field remaining number seconds (while waiting: the full length, standing in)
+---@field endsAt number? wall seconds it ends: set while it waits for the time (Timers.isWaiting)
+---@field paused boolean
+---@field notify boolean popup when finished
+---@field pulse boolean pulse the row while finished
+---@field sound string its alarm, a src/sound/list.lua key ("" for none)
+---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
+---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
+---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
+---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/activity.lua, src/triggers/xp.lua)
+---@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
+---@field repeatSound boolean its alarm plays again every Timers.SOUND_EVERY s once finished, until dismissed
+
 -- Create a fresh timer. `length` is the total duration in seconds.
 -- A blank name is kept blank: Timers.displayName shows the duration instead.
+---@return Timer
 function Timers.new(name, length)
 	return {
 		name = Timers.cleanName(name) or "",
@@ -112,15 +130,6 @@ function Timers.anyWaiting(list)
 	return false
 end
 
-function Timers.anyRunning(list)
-	for _, t in ipairs(list) do
-		if Timers.isRunning(t) then
-			return true
-		end
-	end
-	return false
-end
-
 -- A timer whose time ran out `over` seconds ago: a repeating one is that far into
 -- its next round (so it keeps its rhythm, a logout included; rounds missed meanwhile
 -- finish as one), any other stays finished at 0.
@@ -193,6 +202,22 @@ function Timers.anyRestartOn(list, trigger)
 	return false
 end
 
+-- Move `timer` one place up (delta -1) or down (+1) in `list`, in place.
+-- Returns true if it moved (false at either end, or if it isn't in the list).
+function Timers.move(list, timer, delta)
+	for i, t in ipairs(list) do
+		if t == timer then
+			local j = i + delta
+			if j < 1 or j > #list then
+				return false
+			end
+			list[i], list[j] = list[j], list[i]
+			return true
+		end
+	end
+	return false
+end
+
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
 -- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound? }
 -- (sound nil keeps the current one). Like Alt1, which kept the start time:
@@ -203,7 +228,7 @@ end
 -- Repeat on: then it starts its first round. Pause state is otherwise kept.
 function Timers.applyEdit(t, fields)
 	local wasRepeating = t.repeats == true
-	t.name = fields.name or ""
+	t.name = Timers.cleanName(fields.name) or ""
 	t.notify = fields.notify == true
 	t.pulse = fields.pulse == true
 	t.repeats = fields.repeats == true and not t.restartOn
@@ -392,22 +417,6 @@ function Timers.displayName(t)
 end
 
 ----------------------------------------------------------- persistence ----
-
--- Move `timer` one place up (delta -1) or down (+1) in `list`, in place.
--- Returns true if it moved (false at either end, or if it isn't in the list).
-function Timers.move(list, timer, delta)
-	for i, t in ipairs(list) do
-		if t == timer then
-			local j = i + delta
-			if j < 1 or j > #list then
-				return false
-			end
-			list[i], list[j] = list[j], list[i]
-			return true
-		end
-	end
-	return false
-end
 
 -- A stored value as a finite number, else nil ("1e999" or "nan" would break the
 -- countdown and its labels). src/store.lua checks the save time with it too.

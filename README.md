@@ -187,50 +187,54 @@ No build step. A plugin is a folder the beta client reads:
 
 ```
 persistent-timers/
-  plugin.json          # manifest: name, version, contact, ribbon icon, PrettyUI dependency
-  main.lua             # entry: wiring, actions, Event.Logic loop, PluginShutdown
+  plugin.json            # manifest: name, version, contact, ribbon icon, PrettyUI dependency
+  main.lua               # entry: wiring, the timers' actions, Event.Logic loop, PluginShutdown
   src/
-    timers.lua         # pure model: tick/pause/restart, edit rules, formatting, parsing
-    settings.lua       # pure: the settings' defaults and what's valid
-    store.lua          # PersistentDB: timer list + settings
-    dev.lua            # tells a dev plugin from a published one
-    time/              # the wall-clock time:
-      clock.lua        #   pure tracking: the time, once known
-      sync.lua         #   reads it from the sources below (and the game clock) into clock.lua
-      system_clock.lua #   the time at load from the PC's clock (Lua's math.randomseed())
-      chat_clock.lua   #   exact time at login from a chat line (chatAccess; dormant)
-    triggers/          # what restarts timers:
-      activity.lua     #   player activity (keys, clicks, mouse) and the idle logout length
-      xp.lua           #   XP gains (Event.SkillTransmit), for the XP timer
+    timers.lua           # pure model: tick/pause/restart, edit rules, formatting, parsing
+    settings.lua         # pure: the settings' defaults and what's valid
+    settings_actions.lua # the actions that change the settings
+    store.lua            # PersistentDB: timer list + settings
+    dev.lua              # tells a dev plugin from a published one
+    time/                # the wall-clock time:
+      clock.lua          #   pure tracking: the time, once known
+      sync.lua           #   reads it from the sources below (and the game clock) into clock.lua
+      system_clock.lua   #   the time at load from the PC's clock (Lua's math.randomseed())
+      chat_clock.lua     #   exact time at login from a chat line (chatAccess; dormant)
+    triggers/            # what restarts timers:
+      activity.lua       #   player activity (keys, clicks, mouse) and the idle logout length
+      xp.lua             #   XP gains (Event.SkillTransmit), for the XP timer
     sound/
-      controller.lua   # alarm-sound lookup, audio.Play, previews, repeating alarms
-      list.lua         # the alarm sounds offered, and the fallbacks (data only)
+      controller.lua     # alarm-sound lookup, audio.Play, previews, repeating alarms
+      list.lua           # the alarm sounds offered, and the fallbacks (data only)
     ui/
-      overlay/         # the always-visible PrettyUI Panel of timers:
-        overlay.lua    #   building it, dragging, resizing, refreshing
-        layout.lua     #   its layouts, and how cells fit a width
-        notices.lua    #   the notice line (the time unknown, the game clock hidden)
-        menus.lua      #   a timer's action menu, and the layout menu
-      editor.lua       # PrettyUI add/edit Window
-      ribbon.lua       # ribbon window (Event.ContentLayerReady -> SimpleView)
-      popup.lua        # movable "timer finished" popup (PrettyUI Window)
-      buff_bar.lua     # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
-      colour.lua       # bar colours and the finished-timer pulse (pure)
-      interface.lua    # whether a game interface is still loaded
-      textfit.lua      # cut labels to a pixel width with "..."
-      info_icon.lua    # the game's info icon after a control, carrying its tooltip
-  spec/*_spec.lua     # offline tests of the pure modules (timers, settings and colours; the clock)
-  spec/ui_smoke.lua    # headless run of main.lua against a mocked client + PrettyUI:
-  spec/smoke/          #   the mock (mock.lua) and the checks, one file per area
-  types/               # editor-only type stubs (vendored, MIT) + local.d.lua additions
-  tools/sound_names.py # lists the game's sound names and numbers from the local cache
-  tools/launch-beta.cmd # starts the beta client through the Jagex Launcher
+      overlay/           # the always-visible PrettyUI Panel of timers:
+        overlay.lua      #   building it, dragging, resizing, refreshing
+        cells.lua        #   one timer's cell: built, placed, kept up to date
+        components.lua   #   the native parts and labels both build with
+        layout.lua       #   its layouts, how cells fit a width, and "Auto-fit width"
+        notices.lua      #   the notice line (the time unknown, the game clock hidden)
+        menus.lua        #   a timer's action menu, and the layout menu
+      editor.lua         # PrettyUI add/edit Window
+      plugin_window.lua  # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
+      popup.lua          # movable "timer finished" popup (PrettyUI Window)
+      buff_bar.lua       # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
+      colour.lua         # bar colours and the finished-timer pulse (pure)
+      interface.lua      # whether a game interface is still loaded
+      textfit.lua        # cut labels to a pixel width with "..."
+      info_icon.lua      # the game's info icon after a control, carrying its tooltip
+  spec/*_spec.lua        # offline tests of the pure modules (timers, settings and colours; the clock)
+  spec/ui_smoke.lua      # headless run of main.lua against a mocked client + PrettyUI:
+  spec/smoke/            #   the mock (mock.lua) and the checks, one file per area
+  types/                 # editor-only type stubs (vendored, MIT) + local.d.lua additions
+  tools/sound_names.py   # lists the game's sound names and numbers from the local cache
+  tools/launch-beta.cmd  # starts the beta client through the Jagex Launcher
 ```
 
 The split follows [Chore Tracker](https://github.com/UberMouse/rsplugins): a
 pure core (`timers.lua`, `settings.lua`, `time/clock.lua`, `ui/colour.lua`) with
 no API calls, tested on plain Lua, and a thin shell of client-facing modules.
-Every state change goes through the actions in `main.lua`.
+Every state change goes through an action: the timers' in `main.lua`, the
+settings' in `src/settings_actions.lua`.
 
 ### Run it in-game
 No separate download: the plugin beta is the normal client started with the

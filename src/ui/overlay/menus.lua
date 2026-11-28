@@ -5,7 +5,11 @@
 -- only extends the game's right-click menu), placed by src/ui/overlay/overlay.lua,
 -- which keeps track of the open one and closes it (`close`) on a choice or a click
 -- elsewhere.
+--
+-- app fields used: defer(fn), and actions: togglePause(t), restart(t), openEditor(t),
+-- confirmDelete(t), moveTimer(t, delta), setOverlayLayout(key), setOverlayCompact(bool)
 
+local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout")
 
 local M = {}
@@ -42,7 +46,7 @@ end
 -- reopen the menu under it after the rebuild) }. Returns the menu's panel.
 ---@return PrettyUI.Panel
 function M.actions(app, layer, x, y, t, o)
-	local Timers, actions = app.Timers, app.actions
+	local actions = app.actions
 	local reorder = o.count > 1
 	local lines = 3 + (reorder and 1 or 0) + (o.pause and 1 or 0)
 	local m = newPanel(layer, x, y, M.MENU_W, lines)

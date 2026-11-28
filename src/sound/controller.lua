@@ -128,7 +128,8 @@ function M.alarmID(key)
 end
 
 -- Play alarms and previews on the master bus (the plugin window's "at master
--- volume" option; main.lua keeps it in step with the saved setting). There they
+-- volume" option; main.lua and src/settings_actions.lua keep it in step with the
+-- saved setting). There they
 -- skip the game's Sound effects and Voice over sliders, and may play louder than those
 -- channels even at 100% (checked in the client). `volume` can't make them quieter
 -- (AGENTS.md), so this on/off is the only level control.

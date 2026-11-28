@@ -1,4 +1,4 @@
--- src/ui/ribbon.lua — Content for the client's plugin window (ribbon icon).
+-- src/ui/plugin_window.lua — The client's plugin window (opened from the ribbon icon).
 --
 -- "hasRibbonIcon": true gives the plugin a ribbon icon; clicking it opens the
 -- client's Plugins window and fires Event.ContentLayerReady with the layer to
@@ -6,6 +6,7 @@
 -- event.component (destroying the previous one on each remount). It is the
 -- way back to a hidden overlay, and a second place to add timers.
 
+local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout") -- the layout choices and their tooltips
 local Settings = require("src/settings") -- the sliders' ranges and steps, and the default columns
 local textfit = require("src/ui/textfit") -- to size the columns label
@@ -36,16 +37,19 @@ local function flipCaret(button, up)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings, isAnySoundRepeating(), devChatAccess and devPcClock
+--   timers, settings, isAnySoundRepeating(), devChatAccess and devPcClock
 --   (dev plugins),
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered (plugin.json
 --   offers chat access)
---   actions: openEditor(nil), setOverlayVisible(bool), fitOverlayWidth(), resetOverlayPosition(),
---            setMasterAlarms(bool), setDefaultColours({ fillColour?, doneColour? }),
---            addLogoutTimer(), addXpTimer(), stopAllSounds(), setDevChatAccess(bool), setDevPcClock(bool), ...
+--   overlayShown() (Auto-fit width needs the overlay built), defer(fn)
 --   layer() -> the plugin layer (the colour pickers' windows)
+--   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(), and the
+--            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
+--            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
+--            setOverlayColumns, setOverlayOpacity, fitOverlayWidth, resetOverlayPosition,
+--            setMasterAlarms, setPopupSeconds, showTestPopup, resetPopupPosition,
+--            setDefaultColours, resetSettings; setDevChatAccess, setDevPcClock (main.lua)
 function M.create(app)
-	local Timers = app.Timers
 	local actions = app.actions
 
 	local view ---@type PrettyUI.SimpleView?
@@ -75,18 +79,19 @@ function M.create(app)
 	local stopBtn ---@type PrettyUI.SpriteButton? the title line's speaker, shown while a sound repeats
 
 	local function opacityLabel()
-		return "Background opacity: " .. tostring(app.overlaySettings.opacity) .. "%"
+		return "Background opacity: " .. tostring(app.settings.opacity) .. "%"
 	end
 
-	local function columnStop()
-		return Settings.columns(app.overlaySettings.columns) or Settings.DEFAULTS.columns
+	-- The list's columns as set (the slider's value).
+	local function columnsSetting()
+		return Settings.columns(app.settings.columns) or Settings.DEFAULTS.columns
 	end
 	local function columnLabel()
-		return "Max columns: " .. tostring(columnStop())
+		return "Max columns: " .. tostring(columnsSetting())
 	end
 	-- Greyed out unless the list is the layout.
 	local function syncColumnSlider()
-		local disabled = app.overlaySettings.layout ~= "list"
+		local disabled = app.settings.layout ~= "list"
 		if columnSlider and columnDisabled ~= disabled then
 			columnSlider:SetDisabled(disabled)
 			columnDisabled = disabled
@@ -273,7 +278,7 @@ function M.create(app)
 				.. " have gone its length without any, say when AFK skilling stops.",
 				InfoIcon.BUTTON_ROW)
 		end
-		-- With the time from the PC's clock (main.lua), chat access and the game clock
+		-- With the time from the PC's clock (src/time/sync.lua), chat access and the game clock
 		-- aren't needed for it: only the first sentence. Chat access is suggested only
 		-- while plugin.json offers it (DORMANT: src/time/chat_clock.lua).
 		addHint(v, app.usesSystemTime and "Timers keep counting while you are logged out."
@@ -293,21 +298,21 @@ function M.create(app)
 				end),
 			})
 		end
-		overlayToggle = toggle("Show timers overlay", "overlay", app.overlaySettings.visible,
+		overlayToggle = toggle("Show timers overlay", "overlay", app.settings.visible,
 			actions.setOverlayVisible)
-		headerToggle = toggle("Show overlay header", "header", app.overlaySettings.showHeader ~= false,
+		headerToggle = toggle("Show overlay header", "header", app.settings.showHeader ~= false,
 			actions.setOverlayHeader,
 			"The TIMERS title with the add, layout, and hide buttons. Without it, use this"
 				.. " window for those; while the game's interface is unlocked, a thin bar along"
 				.. " the overlay's top drags it, and its X hides it.<br><br>Alt-drag moves the"
 				.. " overlay even while the game's interface is locked, so you can place it again"
 				.. " after its height changes.")
-		borderToggle = toggle("Show overlay border", "border", app.overlaySettings.showBorder ~= false,
+		borderToggle = toggle("Show overlay border", "border", app.settings.showBorder ~= false,
 			actions.setOverlayBorder,
 			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
 				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
 				.. " 50% opaque, so you can see its edges to move or resize it.")
-		heightToggle = toggle("Manual overlay height", "height", app.overlaySettings.manualHeight == true,
+		heightToggle = toggle("Manual overlay height", "height", app.settings.manualHeight == true,
 			actions.setOverlayManualHeight,
 			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
 				.. " its timers, up to the game window's height.", true)
@@ -323,13 +328,13 @@ function M.create(app)
 		end
 		layoutRadio = v:AddRadioButton(choices, {
 			inline = true,
-			selectedValue = app.overlaySettings.layout,
+			selectedValue = app.settings.layout,
 			marginBottom = 0,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayLayout(value)
 			end),
 		})
-		compactToggle = toggle("Compact", "compact", app.overlaySettings.compact == true,
+		compactToggle = toggle("Compact", "compact", app.settings.compact == true,
 			actions.setOverlayCompact, Layout.COMPACT_TIP, true)
 		-- The list's columns. Applied as the slider moves (the overlay rebuilds),
 		-- saved once it stops.
@@ -350,7 +355,7 @@ function M.create(app)
 			min = 1,
 			max = Settings.COLUMNS_MAX,
 			step = 1,
-			value = columnStop(),
+			value = columnsSetting(),
 			onChange = app.defer(function(_, value)
 				actions.setOverlayColumns(value)
 				-- A tick later: the window may have closed since.
@@ -367,7 +372,7 @@ function M.create(app)
 			min = 0,
 			max = 100,
 			step = Settings.OPACITY_STEP,
-			value = app.overlaySettings.opacity,
+			value = app.settings.opacity,
 			onChange = app.defer(function(_, value)
 				actions.setOverlayOpacity(value)
 				if opacityText and loaded() then
@@ -391,7 +396,7 @@ function M.create(app)
 
 		v:AddTitle("Alarms")
 		alarmToggle = v:AddCheckboxButton({
-			{ text = "Use master volume", value = "master", selected = app.overlaySettings.masterAlarms },
+			{ text = "Use master volume", value = "master", selected = app.settings.masterAlarms },
 		}, {
 			onChange = app.defer(function(_, _, _, selected)
 				actions.setMasterAlarms(selected)
@@ -410,7 +415,7 @@ function M.create(app)
 		local secondsField
 		secondsField = v:AddTextField({
 			width = 64,
-			text = tostring(app.overlaySettings.popupSeconds),
+			text = tostring(app.settings.popupSeconds),
 			filterMode = ui.InputFieldFilterMode.NUMERIC,
 			maxLength = 5,
 			onChange = app.defer(function()
@@ -439,12 +444,12 @@ function M.create(app)
 		-- yet seen in the client (the window's place, and closing with this one).
 		v:AddTitle("Default timer colours")
 		local LABEL_W = 64 -- as the edit window's
-		local function colourPicker(which, default, title, inline)
+		local function colourPicker(which, default, windowTitle, inline)
 			local picker = v:AddColourPicker({
 				inline = inline,
 				value = Colour.rgba(default),
 				buttonSize = 24,
-				windowTitle = title,
+				windowTitle = windowTitle,
 				windowParent = app.layer(),
 				onChange = app.defer(function(_, value)
 					actions.setDefaultColours({ [which] = Colour.hex(value) })
@@ -453,9 +458,9 @@ function M.create(app)
 			colourPickers[#colourPickers + 1] = picker
 			return picker
 		end
-		local fillPicker = colourPicker("fillColour", Colour.fillOf(nil, app.overlaySettings), "Default running colour")
+		local fillPicker = colourPicker("fillColour", Colour.fillOf(nil, app.settings), "Default running colour")
 		v:AddText({ text = "Running", inline = true, width = LABEL_W })
-		local donePicker = colourPicker("doneColour", Colour.doneOf(nil, app.overlaySettings), "Default finished colour", true)
+		local donePicker = colourPicker("doneColour", Colour.doneOf(nil, app.settings), "Default finished colour", true)
 		v:AddText({ text = "Finished", inline = true, width = LABEL_W })
 		v:AddSimpleButton("Reset", app.defer(function()
 			actions.setDefaultColours({ fillColour = Colour.DEFAULT_FILL, doneColour = Colour.DEFAULT_DONE })
@@ -493,6 +498,14 @@ function M.create(app)
 		end
 	end
 
+	-- Tick or untick a one-choice checkbox to match its setting, changed elsewhere
+	-- (the overlay, a reset), without firing its onChange.
+	local function syncCheckbox(checkbox, value, selected)
+		if checkbox and checkbox:IsSelected(value) ~= selected then
+			checkbox:SetSelected(value, selected, false)
+		end
+	end
+
 	-- Keep the summary and the toggles in step with changes made elsewhere.
 	local function refresh()
 		if not view then
@@ -515,39 +528,23 @@ function M.create(app)
 		if summary then
 			summary.content = summaryText()
 		end
-		if overlayToggle and overlayToggle:IsSelected("overlay") ~= app.overlaySettings.visible then
-			overlayToggle:SetSelected("overlay", app.overlaySettings.visible, false) -- no onChange
-		end
-		local header = app.overlaySettings.showHeader ~= false
-		if headerToggle and headerToggle:IsSelected("header") ~= header then
-			headerToggle:SetSelected("header", header, false)
-		end
-		local border = app.overlaySettings.showBorder ~= false
-		if borderToggle and borderToggle:IsSelected("border") ~= border then
-			borderToggle:SetSelected("border", border, false)
-		end
-		local manual = app.overlaySettings.manualHeight == true
-		if heightToggle and heightToggle:IsSelected("height") ~= manual then
-			heightToggle:SetSelected("height", manual, false)
-		end
-		local master = app.overlaySettings.masterAlarms == true
-		if alarmToggle and alarmToggle:IsSelected("master") ~= master then
-			alarmToggle:SetSelected("master", master, false)
-		end
-		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.overlaySettings.opacity then
-			opacitySlider:SetValue(app.overlaySettings.opacity, false) -- no onChange
+		local settings = app.settings
+		syncCheckbox(overlayToggle, "overlay", settings.visible)
+		syncCheckbox(headerToggle, "header", settings.showHeader ~= false)
+		syncCheckbox(borderToggle, "border", settings.showBorder ~= false)
+		syncCheckbox(heightToggle, "height", settings.manualHeight == true)
+		syncCheckbox(alarmToggle, "master", settings.masterAlarms == true)
+		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.settings.opacity then
+			opacitySlider:SetValue(app.settings.opacity, false) -- no onChange
 			opacityText.content = opacityLabel()
 		end
 		-- The layout and Compact, when picked from the overlay's header menu.
-		if layoutRadio and layoutRadio:GetSelectedValue() ~= app.overlaySettings.layout then
-			layoutRadio:SetSelectedValue(app.overlaySettings.layout, false) -- no onChange
+		if layoutRadio and layoutRadio:GetSelectedValue() ~= app.settings.layout then
+			layoutRadio:SetSelectedValue(app.settings.layout, false) -- no onChange
 		end
-		local compact = app.overlaySettings.compact == true
-		if compactToggle and compactToggle:IsSelected("compact") ~= compact then
-			compactToggle:SetSelected("compact", compact, false)
-		end
-		if columnText and columnSlider and columnSlider:GetValue() ~= columnStop() then
-			columnSlider:SetValue(columnStop(), false) -- no onChange
+		syncCheckbox(compactToggle, "compact", settings.compact == true)
+		if columnText and columnSlider and columnSlider:GetValue() ~= columnsSetting() then
+			columnSlider:SetValue(columnsSetting(), false) -- no onChange
 			columnText.content = columnLabel()
 		end
 		placeColumnIcon() -- also follows the label should the view's flow move it

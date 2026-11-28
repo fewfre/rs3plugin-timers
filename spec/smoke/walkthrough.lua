@@ -300,14 +300,14 @@ assert(db["persistent-timers-overlay"].x == 610)
 -- Alt-drag ignores the game's interface lock; resizing follows it (below)
 assert(PANEL.opts.respectInterfaceLock == false)
 
--- hide via HIDE, then show again from the ribbon window
+-- hide via HIDE, then show again from the plugin window
 btn("HIDE").action(); logic()
 assert(rowsShown() == 0 and db["persistent-timers-overlay"].visible == false, "hidden")
 layerSub({ component = comp() })
 local toggle; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then toggle = a end end
 assert(toggle:IsSelected("overlay") == false)
 toggle:click("overlay"); logic()
-assert(rowsShown() == 1, "shown again from ribbon")
+assert(rowsShown() == 1, "shown again from the plugin window")
 -- resize the overlay from its edge: rows lay out again, the time stays centred
 assert(PANEL.opts.resizable and PANEL.opts.minHeight == PANEL.opts.maxHeight and PANEL.opts.minWidth == 180, "resizable, width only, 180 at least")
 PANEL:SetSize(400, PANEL.opts.height); logic()
@@ -470,10 +470,10 @@ objs[VIEW] = nil -- the client unloaded it; the plugin forgot it rather than des
 for _, a in ipairs(VIEW.added) do if a.pick and a.GetValue then objs[a] = nil end end -- its pickers with it
 layerSub({ component = comp() }) -- reopening the plugin window mounts a fresh view
 
--- remounting the ribbon destroys the previous view
+-- remounting the plugin window destroys the previous view
 local oldView = VIEW
 layerSub({ component = comp() })
-assert(objs[oldView] == nil, "old ribbon view destroyed on remount")
+assert(objs[oldView] == nil, "old plugin window view destroyed on remount")
 
 -- a game clock that stops changing (hidden) puts a warning on the overlay; a change clears it
 local function warning()

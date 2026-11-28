@@ -1,17 +1,18 @@
 -- src/time/chat_clock.lua — The exact time at load, from a chat line's timestamp.
 --
 -- A fallback: usually the time is already known at load from the PC's clock
--- (src/time/system_clock.lua), and then main.lua posts no line. When that
--- can't be used, this is the exact source. The game clock variable gives whole
--- minutes, and only while the game clock is shown. A chat line's Event.ChatMessage carries `timestamp` in Unix seconds, and a
--- line the plugin adds itself (Chat.AddMessage) comes back with the current time
--- one logic tick later (checked in the client: same second as the chat box shows).
+-- (src/time/system_clock.lua), and then no line is posted. When that can't be
+-- used, this is the exact source. The game clock variable gives whole minutes, and
+-- only while the game clock is shown. A chat line's Event.ChatMessage carries
+-- `timestamp` in Unix seconds, and a line the plugin adds itself (Chat.AddMessage)
+-- comes back with the current time one logic tick later (checked in the client:
+-- same second as the chat box shows).
 -- So at load, when there's something to catch up, this posts one line, reads its
 -- timestamp, and rewrites the line (before it's drawn) into a short summary.
 -- Chat lines can't be removed or hidden: blanking the text leaves an empty line.
 --
 -- Needs the optional `chatAccess` permission. Without it, or with an unusable
--- timestamp, main.lua keeps using the game clock.
+-- timestamp, the time comes from the game clock (src/time/sync.lua).
 --
 -- DORMANT (Nov 2026): plugin.json doesn't list `chatAccess` in optionalPermissions,
 -- so the Plugin Hub doesn't offer it, and a published plugin never posts the line.

@@ -32,6 +32,7 @@
 -- entry). Beyond that, how PrettyUI's entries behave when the game moves, hides or
 -- reloads its bars is PrettyUI's (it looks each bar up once and keeps it).
 
+local Timers = require("src/timers")
 local Colour = require("src/ui/colour")
 local Interface = require("src/ui/interface") -- whether a bar's interface is loaded
 
@@ -143,9 +144,8 @@ local function barLoaded(kind)
 	return combined and Interface.loaded(combined >> 16) or false
 end
 
--- app fields used: Timers, timers (list), overlaySettings (the default colours)
+-- app fields used: timers (list), settings (the default colours)
 function M.create(app)
-	local Timers = app.Timers
 	local entries = {} -- timer -> { handle, kind, key, wash? }
 	local sprite -- resolved on first use
 	local waitSyncs = 0
@@ -174,7 +174,7 @@ function M.create(app)
 		end
 		-- Its finished colour (its own, else the default: amber unless changed in the
 		-- plugin window), so it stands out from the game's green-bordered buffs.
-		local hex = Colour.doneOf(t, app.overlaySettings)
+		local hex = Colour.doneOf(t, app.settings)
 		local colour = Colour.rgba(hex)
 		local border = t.buffBar == "buff" and colour or nil
 		local tip = "Timer finished: " .. Timers.displayName(t)

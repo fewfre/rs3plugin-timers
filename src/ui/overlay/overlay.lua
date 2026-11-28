@@ -5,16 +5,16 @@
 -- moved or resized; unlocked, drag its header (or, with the header hidden, the
 -- thin bar it then shows along its top) or hold Alt and drag anywhere to move it, and drag its
 -- left or right edge to resize it. Its height fits its timers, up to the game
--- window's height, then it scrolls; with overlaySettings.manualHeight its top and
+-- window's height, then it scrolls; with settings.manualHeight its top and
 -- bottom edges set the height instead. Position, width and that height are saved.
 -- The header (which the plugin window can hide) holds the title and Add / Hide
 -- buttons and stays put while the timers below it scroll; one cell per timer,
--- laid out as the plugin window chooses (overlaySettings.layout, and .compact for
+-- laid out as the plugin window chooses (settings.layout, and .compact for
 -- the smaller version of either):
 --
 --   list     one row each, countdown centred as in Alt1:
 --              [fill....] Name ...        12:34              (||) (:)
---            split into overlaySettings.columns side-by-side columns sharing the
+--            split into settings.columns side-by-side columns sharing the
 --            width evenly (fewer while the overlay is too narrow for them); filled
 --            along each line, then the next.
 --            Compact: shorter rows without the buttons, the countdown on the right:
@@ -33,11 +33,10 @@
 -- opens the menu, which then also has Pause / Resume, and its tooltip has the
 -- details. A click anywhere else on the overlay closes the menu.
 --
--- Rows are hand-built from native components (like Chore Tracker's rows),
--- because PrettyUI has no progress bar and its flow rows can't layer a fill
--- behind text. Buttons are PrettyUI SpriteButtons with tooltips. The action
--- menu is a second, small PrettyUI Panel on the plugin layer (PrettyUI's
--- MiniMenu only extends the game's right-click menu).
+-- Each timer's cell is src/ui/overlay/cells.lua (hand-built: PrettyUI has no
+-- progress bar); the action and layout menus, small PrettyUI Panels of their own,
+-- src/ui/overlay/menus.lua; the sizes and how cells fit a width,
+-- src/ui/overlay/layout.lua.
 --
 -- The header sits in the panel's frame container above PrettyUI's
 -- scroll area, which is moved down to start under it; only the cells scroll.
@@ -49,31 +48,41 @@
 -- scrollbar (by hand, the height decides that). refresh() updates the cells in
 -- place every 500 ms.
 
+local Timers = require("src/timers")
 local textfit = require("src/ui/textfit")
 local Layout = require("src/ui/overlay/layout") -- the layouts, and how cells fit a width
+local Cells = require("src/ui/overlay/cells") -- one timer's cell
+local Components = require("src/ui/overlay/components") -- native components and labels
 local Notices = require("src/ui/overlay/notices") -- the notice line under the timers
 local Menus = require("src/ui/overlay/menus") -- a timer's actions, and the layouts
 local InfoIcon = require("src/ui/info_icon") -- the notice line's (i), carrying its tooltip
-local Colour = require("src/ui/colour") -- bar colours and the finished-timer pulse
 local Interface = require("src/ui/interface") -- whether the plugin layer is still loaded
 
 local M = {}
 
--- Sizes and the layout's arithmetic (src/ui/overlay/layout.lua).
-local DEFAULT_WIDTH, MIN_WIDTH, PAD, HEADER_TOP, HEADER_H, ROW_H, ROW_GAP, BTN, BTN_GAP = Layout.DEFAULT_WIDTH,
-	Layout.MIN_WIDTH, Layout.PAD, Layout.HEADER_TOP, Layout.HEADER_H, Layout.ROW_H, Layout.ROW_GAP, Layout.BTN,
-	Layout.BTN_GAP
-local CELL_GAP, PILL_PAD, SPEAKER, SPEAKER_GAP, LIST_WIDE_W, TIME_RIGHT_PAD, SCROLLBAR, PANEL_BORDER =
-	Layout.CELL_GAP, Layout.PILL_PAD, Layout.SPEAKER, Layout.SPEAKER_GAP, Layout.LIST_WIDE_W,
-	Layout.TIME_RIGHT_PAD, Layout.SCROLLBAR, Layout.PANEL_BORDER
-local LAYOUTS, TIME_W_FALLBACK = Layout.LAYOUTS, Layout.TIME_W_FALLBACK
-local timeWidth, measureCards, cardWidth, packCards = Layout.timeWidth, Layout.measureCards, Layout.cardWidth,
-	Layout.packCards
-local clampWidth, layoutOf, columnsOf, perLineFor, cellWidth, linesHeight, fit = Layout.clampWidth,
-	Layout.layoutOf, Layout.columnsOf, Layout.perLineFor, Layout.cellWidth, Layout.linesHeight, Layout.fit
+local native, rect, text = Components.native, Components.rect, Components.text
+local HOOK_ID = Components.HOOK_ID
 
-local WARN_H = 20 -- the notice line under the rows (the time, or the game clock hidden)
-local WARN_ICON_GAP = 4 -- between the notice and its (i)
+-- Sizes (src/ui/overlay/layout.lua).
+local DEFAULT_WIDTH = Layout.DEFAULT_WIDTH
+local MIN_WIDTH = Layout.MIN_WIDTH
+local PAD = Layout.PAD
+local HEADER_TOP = Layout.HEADER_TOP
+local HEADER_H = Layout.HEADER_H
+local ROW_GAP = Layout.ROW_GAP
+local BTN = Layout.BTN
+local BTN_GAP = Layout.BTN_GAP
+local CELL_GAP = Layout.CELL_GAP
+local SCROLLBAR = Layout.SCROLLBAR
+local PANEL_BORDER = Layout.PANEL_BORDER
+-- The layouts, and how cells fit a width.
+local LAYOUTS = Layout.LAYOUTS
+local layoutOf, columnsOf, clampWidth = Layout.layoutOf, Layout.columnsOf, Layout.clampWidth
+local fit, linesHeight, perLineFor, cellWidth = Layout.fit, Layout.linesHeight, Layout.perLineFor, Layout.cellWidth
+local measureCards, cardWidth, packCards = Layout.measureCards, Layout.cardWidth, Layout.packCards
+
+local NOTICE_H = 20 -- the notice line under the cells (the time, or the game clock hidden)
+local NOTICE_ICON_GAP = 4 -- between the notice and its (i)
 -- The panel's frame sprites (PrettyUI's panel surface: src/panel.lua createSurface in
 -- 1.3.x, src/core/panel_surface.lua in 1.4.0), hidden with the border.
 local FRAME_PARTS = { "top", "bottom", "left", "right", "topLeft", "topRight", "bottomLeft", "bottomRight" }
@@ -93,71 +102,14 @@ local BAR_TOP = 0x341B0BFF -- its darker top line
 -- bars, which sits over the frame's top-right corner, flush with it (compared in
 -- the client). It hides the overlay, as the header's hide button does.
 local BAR_CLOSE = 12
-local HIDE_TIP = "Hide (show again from the plugin's ribbon window)"
-local HOOK_ID = "persistenttimers"
+local HIDE_TIP = "Hide (show again from the plugin window)"
 -- A drag by the header or bar with no ONHOLD for this many ticks has ended.
 local RELEASE_TICKS = 25
+-- Once a resize's edge has been still this many ticks, its new size is saved.
+local RESIZE_SAVE_TICKS = 25
 -- Finished-timer pulse (src/ui/colour.lua), updated every PULSE_EVERY ticks.
 local PULSE_EVERY = 2
-
--- Colours, 0xRRGGBBAA. TEXT is PrettyUI's default body colour.
-local TEXT = 0xE7D7B0FF
-local TEXT_PAUSED = 0x9A8F78FF
-local TEXT_DONE = 0xFFC04DFF
-local TITLE = 0xD2A84EFF
-local TRACK = 0x00000080
--- Bar colours ("RRGGBB": a timer's own, else the plugin window's defaults, else
--- DEFAULT_FILL / DEFAULT_DONE: src/ui/colour.lua) at FILL_ALPHA;
--- paused stays grey. The built-in finished amber pulses to FILL_DONE_BRIGHT.
-local FILL_ALPHA = 0xCC
-local FILL_PAUSED = 0x4A4A4ACC
-local FILL_DONE_BRIGHT = 0xD9A030CC -- the built-in amber's pulse: from it to this
-local ROW_BORDER = 0x8A7650C0 -- thin outline around each row
-
--- A native component, through PrettyUI's NewComponent (its component-ID guards).
--- Inside a PrettyUI host it takes the host's ID allocation. Made straight on the
--- plugin layer it's a root of its own, so `root` opts it in to automatic
--- allocation (categoryID = "auto"), as AGENTS.md asks of every root: else
--- PrettyUI uses its legacy allocation, to be dropped in PrettyUI v2.
-local function native(kind, parent, root)
-	return prettyui.NewComponent(kind, parent, root and { categoryID = "auto" } or nil)
-end
-
-local function rect(parent, rgba)
-	local r = native(ui.Rectangle, parent)
-	r.fill = true
-	r.rgba = rgba
-	r.clickthrough = true
-	return r
-end
-
-local function text(parent, x, y, w, h, colour, align)
-	return prettyui.Text.new(parent, {
-		text = "",
-		x = x,
-		y = y,
-		width = w,
-		height = h,
-		colour = colour,
-		font = id.Font[textfit.FONT_NAME],
-		maxLines = 1,
-		alignHorizontal = align,
-	})
-end
-
-local function runningFill(t, settings)
-	return Colour.rgba(Colour.fillOf(t, settings), FILL_ALPHA)
-end
-
--- A finished timer's colour, and its pulse's dim and bright ends.
-local function doneColours(t, settings)
-	local hex = Colour.doneOf(t, settings)
-	local c = Colour.rgba(hex, FILL_ALPHA)
-	if hex == Colour.DEFAULT_DONE then
-		return c, c, FILL_DONE_BRIGHT
-	end
-	return c, Colour.ends(c)
-end
+local TITLE = 0xD2A84EFF -- the header's TIMERS
 
 -- Width-only resizing. PrettyUI places all twelve resize handles (edges and both
 -- arms of each corner) whatever the min/max sizes, so the top, bottom and corners
@@ -257,45 +209,42 @@ local function screenScale(component, x, y, raw)
 end
 
 -- app fields used:
---   timers, Timers, overlaySettings ({ x, y, width, visible, showHeader, layout, columns,
---     opacity, manualHeight, height? }), layer() -> parent
---   clockStale: show the "game clock hidden" warning
---   timeStatus: nil (the time is known), "checking", "unknown" or "noChat": a notice instead
---   chatOffered: plugin.json offers chat access (the "checking" tip suggests it only then)
+--   timers, settings ({ x, y, width, visible, showHeader, showBorder, layout, compact,
+--     columns, opacity, manualHeight, height? }, and the default colours), layer() -> parent
+--   clockStale, timeStatus, chatOffered: the notice line (src/ui/overlay/notices.lua)
 --   defer(fn), ticks() -> Event.Logic ticks since load
 --   isSoundRepeating(t): its alarm keeps playing (the speaker button, or marker, shows)
 --   now() -> the wall-clock time in Unix seconds, nil while unknown (end times)
 --   endsAt(t) -> when a running timer ends (Unix seconds; late rather than early)
 --   actions: openEditor(t?), togglePause(t), restart(t), confirmDelete(t),
 --            moveTimer(t, delta), setOverlayVisible(bool), setOverlayLayout(key),
---            saveOverlay(), stopSound(t)
+--            setOverlayCompact(bool), saveSettings(), stopSound(t)
 function M.create(app)
-	local Timers = app.Timers
 	local actions = app.actions
 
 	local panel ---@type PrettyUI.Panel?
 
 	local buttons = {} ---@type PrettyUI.SpriteButton[] destroyed with the panel
 	local tooltips = {} -- Tooltip.attach handles, destroyed with the panel
-	local header -- { catcher, title, hideBtn, plusBtn, empty? }
-	-- Per timer: { layer, track, fill, border, name, time?, mainBtn?, menuBtn?, tip?,
-	-- w, h (cell size), anchorX, anchorY (bottom-right of what the menu drops from),
-	-- nameW, shown* }
-	local rows = {}
+	local header ---@type { hideBtn: PrettyUI.SpriteButton, plusBtn: PrettyUI.SpriteButton, layoutBtn: PrettyUI.SpriteButton }? nil while hidden
+	local catcher ---@type ui.Layer? behind the cells: takes the clicks nothing else does (closes a menu)
+	local emptyText -- "No timers yet...", with none
+	local notice ---@type { label: table, icon: ui.Sprite, text: string }? the notice line under the cells
+	local cells = {} -- per timer: its cell (src/ui/overlay/cells.lua)
 	local layoutName = "list" -- the layout the panel was built with
 	local builtColumns = 1 -- the list's columns it was built with
 	local builtPerLine = 1 -- cells per line it was built for
 	local builtScrolls = false -- whether it was built with a scrollbar
-	local builtManual = false -- built with overlaySettings.manualHeight (height resizable)
+	local builtManual = false -- built with settings.manualHeight (height resizable)
 	local builtLayerH -- the plugin layer's height it was built for (caps the height)
 	local builtCapped = false -- the height was cut to the plugin layer's
-	local builtExtra = 0 -- what scrolls with the lines of cells: their top gap, the warning, PAD
+	local builtExtra = 0 -- what scrolls with the lines of cells: their top gap, the notice line, PAD
 	local innerWidth = DEFAULT_WIDTH - 2 * PANEL_BORDER - 2 * PAD
 	local contentH = 0
 	local rawSetSize -- PrettyUI's Panel:SetSize, before build() wrapped it
 	local dirty = false -- rebuild requested (deferred to the next tick)
 	local resized = false -- the panel's width changed; lay out on the next tick
-	local saveIn = 0 -- ticks until the new width is saved (0 = nothing pending)
+	local saveIn = 0 -- ticks until a resize's new size is saved (0 = nothing pending)
 	local tickCount = 0
 	local reopenMenuFor ---@type Timer? reopen the menu for this timer after a rebuild
 	local menu ---@type { panel: PrettyUI.Panel, timer: Timer?, layout: boolean? }? the open menu (a timer's actions, or layouts)
@@ -314,9 +263,9 @@ function M.create(app)
 	local builtInterfaceID -- the plugin layer's interface, read at build while it was loaded
 	-- The background's alpha, 0 to 1, from the plugin window's opacity slider.
 	local function backgroundAlpha()
-		return (tonumber(app.overlaySettings.opacity) or 60) / 100
+		return (tonumber(app.settings.opacity) or 60) / 100
 	end
-	-- With the border hidden (overlaySettings.showBorder off), the frame shows only
+	-- With the border hidden (settings.showBorder off), the frame shows only
 	-- while the overlay can be moved or resized: the interface unlocked, Alt held
 	-- with the pointer over the overlay, or an Alt-drag going on. Then it's faint
 	-- (BORDER_REVEAL_FRAME), and the background at least BORDER_REVEAL_ALPHA, so its
@@ -358,7 +307,7 @@ function M.create(app)
 		if not (p and dock and interfaceLoaded(builtInterfaceID)) then
 			return
 		end
-		local hideable = app.overlaySettings.showBorder == false
+		local hideable = app.settings.showBorder == false
 		local alt = altDown()
 		if not alt then
 			-- Let go, the layer stops taking the mouse and may never see it leave.
@@ -416,7 +365,7 @@ function M.create(app)
 			return true
 		end)
 	end
-	local toggleMenu -- forward: rows' menu buttons call it
+	local toggleMenu -- forward: the cells' menu buttons call it (cellHost)
 	local toggleLayoutMenu -- forward: the header's layout button calls it
 	local refresh -- forward
 
@@ -440,7 +389,7 @@ function M.create(app)
 
 	-- `parent` must be a PrettyUI content container (the panel's content): the
 	-- button's tooltip builds its own container there, which PrettyUI refuses
-	-- inside a plain native layer such as a row. The action runs deferred
+	-- inside a plain native layer such as a cell. The action runs deferred
 	-- (app.defer) and closes the action menu first, unless `keepMenu`.
 	-- layout() places it.
 	local function button(parent, sprite, tooltip, action, keepMenu)
@@ -452,7 +401,7 @@ function M.create(app)
 		end
 		local b = prettyui.SpriteButton.new(parent, sprite, app.defer(run), {
 			size = BTN,
-			-- Above, so it doesn't cover the row's name and time. PrettyUI falls back
+			-- Above, so it doesn't cover the cell's name and time. PrettyUI falls back
 			-- to another side when there's no room. Later SetTooltip(string) calls
 			-- only change the text, so the placement stays.
 			tooltip = { text = tooltip, placement = "above" },
@@ -503,7 +452,8 @@ function M.create(app)
 	local function takeParts()
 		local parts = { panel = panel, buttons = buttons, tooltips = tooltips, dragLayer = dragLayer,
 			container = container, barClose = titleBar and titleBar.close, interfaceID = builtInterfaceID }
-		panel, buttons, tooltips, rows, header, resized = nil, {}, {}, {}, nil, false
+		panel, buttons, tooltips, cells, resized = nil, {}, {}, {}, false
+		header, catcher, emptyText, notice = nil, nil, nil, nil
 		partsHidden = false
 		dragLayer, container, titleBar, drag = nil, nil, nil, nil
 		return parts
@@ -512,49 +462,6 @@ function M.create(app)
 	local function destroyPanel()
 		closeMenu()
 		dropParts(takeParts())
-	end
-
-	-- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left; or
-	-- WAITING for a timer that waits for the time to be known.
-	local function statusOf(t)
-		return Timers.isWaiting(t) and "WAITING" or Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE"
-			or Timers.countdownLabel(t.remaining)
-	end
-
-	-- The notice line under the rows, { text, tip }, or nil: the time while it isn't
-	-- known, else the game clock hidden (src/ui/overlay/notices.lua).
-	local function notice()
-		return Notices.of(app)
-	end
-
-	-- List rows: place the countdown at its text's width, centred or (compact) at
-	-- the right, and return the name's width, the room left of it.
-	local function placeTime(r, status)
-		local tw = timeWidth(status)
-		local x = r.timeRight and r.w - TIME_RIGHT_PAD - tw or r.w // 2 - tw // 2
-		r.time:SetPos(x, r.textY)
-		r.time:SetSize(tw, 20)
-		r.timeW = tw
-		r.placedSound = r.soundShown
-		-- A full row's buttons: with a third (wide) or the speaker button showing, the
-		-- centred countdown moves left only as far as it must to clear them.
-		if r.stopBtn and not r.timeRight and (r.soundShown or r.wide) then
-			local n = r.wide and 3 or 2
-			local left = r.w - n * BTN - (n - 1) * BTN_GAP - 4
-			if r.soundShown then
-				left = left - BTN_GAP - BTN
-			end
-			x = math.min(x, left - 6 - tw)
-			r.time:SetPos(x, r.textY)
-		end
-		-- A compact row's speaker, while shown, between the name and the countdown.
-		if r.speaker and r.soundShown then
-			x = x - SPEAKER - SPEAKER_GAP
-			r.speaker:SetPos(x, ((r.h or SPEAKER) - SPEAKER) // 2)
-		end
-		-- Centred, its text is in the middle of the box; at the right, its end, so
-		-- the box's spare width is the gap to the name.
-		return math.max(20, x - (r.timeRight and 6 or 10))
 	end
 
 	-- Size the title bar to the frame, and put the drag layer over the bar or the
@@ -584,26 +491,26 @@ function M.create(app)
 
 	-- Position everything for the panel's current width (at build and after a resize).
 	local function layout()
-		if not panel or not header then
+		if not panel or not catcher then
 			return
 		end
 		-- Cells keep clear of the scrollbar.
 		innerWidth = panel.width - 2 * PANEL_BORDER - 2 * PAD - (showsScrollbar() and SCROLLBAR or 0)
-		header.catcher:SetSize(innerWidth + 2 * PAD, contentH)
+		catcher:SetSize(innerWidth + 2 * PAD, contentH)
 		-- The band spans the whole frame, over the scrollbar too.
 		local bandW = panel.width - 2 * PANEL_BORDER
-		local x = bandW - PAD - BTN
+		local hideX = bandW - PAD - BTN
 		dragW = bandW
-		if header.hideBtn then
-			header.hideBtn.root:SetPos(x, HEADER_TOP)
+		if header then
+			header.hideBtn.root:SetPos(hideX, HEADER_TOP)
 			-- Right to left: hide, layout, add.
-			header.layoutBtn.root:SetPos(x - BTN - BTN_GAP * 2, HEADER_TOP)
-			header.plusBtn.root:SetPos(x - 2 * (BTN + BTN_GAP * 2), HEADER_TOP)
-			dragW = x - 2 * (BTN + BTN_GAP * 2) - BTN_GAP -- up to the buttons
+			header.layoutBtn.root:SetPos(hideX - BTN - BTN_GAP * 2, HEADER_TOP)
+			header.plusBtn.root:SetPos(hideX - 2 * (BTN + BTN_GAP * 2), HEADER_TOP)
+			dragW = hideX - 2 * (BTN + BTN_GAP * 2) - BTN_GAP -- up to the buttons
 		end
 		placeHandles()
-		if header.empty then
-			header.empty:SetSize(innerWidth, 20)
+		if emptyText then
+			emptyText:SetSize(innerWidth, 20)
 		end
 
 		-- Cells in lines, as many per line as fit, left to right then the next line
@@ -617,86 +524,37 @@ function M.create(app)
 			per = perLineFor(layoutName, innerWidth, #app.timers, builtColumns)
 			lines = math.max(1, math.ceil(#app.timers / per))
 		end
-		if header.warning then
+		if notice then
 			-- Under the last line: a width drag can change the number of lines.
-			header.warning:SetPos(PAD, listTop + linesHeight(layoutName, lines) + ROW_GAP)
-			-- Its (i) right after the text, which is cut to leave room for it.
-			local textW = innerWidth - InfoIcon.SIZE - WARN_ICON_GAP
-			local fitted = textfit.fit(header.warningText or Notices.WARN_TEXT, textW)
-			header.warning:SetSize(textW, WARN_H)
-			header.warning.content = fitted
 			local y = listTop + linesHeight(layoutName, lines) + ROW_GAP
+			notice.label:SetPos(PAD, y)
+			-- Its (i) right after the text, which is cut to leave room for it.
+			local textW = innerWidth - InfoIcon.SIZE - NOTICE_ICON_GAP
+			local fitted = textfit.fit(notice.text, textW)
+			notice.label:SetSize(textW, NOTICE_H)
+			notice.label.content = fitted
 			local shownW = math.min(textW, textfit.width(fitted) or textW)
-			header.warningIcon:SetPos(PAD + shownW + WARN_ICON_GAP, y + (WARN_H - InfoIcon.SIZE) // 2)
+			notice.icon:SetPos(PAD + shownW + NOTICE_ICON_GAP, y + (NOTICE_H - InfoIcon.SIZE) // 2)
 		end
 		local cellW, h = per and cellWidth(innerWidth, per), spec.h
 		for i, t in ipairs(app.timers) do
-			local r = rows[t]
-			if r then
+			local cell = cells[t]
+			if cell then
 				local w, x, line
 				if pillX then
 					w, x, line = cardWidth(i, innerWidth, spec.minW), PAD + pillX[i], pillLine[i]
 				else
-					local col = (i - 1) % per
+					local column = (i - 1) % per
 					line = (i - 1) // per
-					w, x = cellW, PAD + col * (cellW + CELL_GAP)
+					w, x = cellW, PAD + column * (cellW + CELL_GAP)
 				end
-				local y = listTop + line * (h + CELL_GAP)
-				r.w, r.h = w, h
-				r.wide = r.restartBtn ~= nil and w >= LIST_WIDE_W -- refresh() follows it
-				r.layer:SetPos(x, y)
-				r.layer:SetSize(w, h)
-				r.track:SetSize(w, h)
-				r.border:SetSize(w, h)
-				local nameW
-				if r.timeW then
-					nameW = placeTime(r, statusOf(t))
-				elseif spec.time == "below" then
-					-- Two lines, each with one button on the right: the name beside the
-					-- pause / restart button, the countdown beside the menu button.
-					nameW = w - 12 - BTN - 4
-					-- The countdown line, less the speaker button while it shows (refresh()).
-					r.timeLineW = w - 12 - BTN - 4
-					r.time:SetSize(r.timeLineW - (r.soundShown and BTN + BTN_GAP or 0), 20)
-				else
-					nameW = w - 2 * PILL_PAD
-					if r.speaker then
-						r.speaker:SetPos((w - SPEAKER) // 2, (h - SPEAKER) // 2) -- the pill's middle
-					end
-				end
-				r.name:SetSize(nameW, 20)
-				if r.mainBtn and spec.time == "below" then
-					-- Stacked on the right: pause / restart by the name, the menu below.
-					local btnX = x + w - BTN - 4
-					r.mainBtn.root:SetPos(btnX, y + 2)
-					r.menuBtn.root:SetPos(btnX, y + 22)
-					r.stopBtn.root:SetPos(btnX - BTN - BTN_GAP, y + 22) -- by the menu, under the name
-					r.anchorX, r.anchorY = btnX + BTN, y + 22 + BTN
-				elseif r.mainBtn then
-					-- Pause (or the shared Pause / Restart), Restart when wide, the menu.
-					local n = r.wide and 3 or 2
-					local btnX = x + w - n * BTN - (n - 1) * BTN_GAP - 4
-					local btnY = y + (h - BTN) // 2
-					r.mainBtn.root:SetPos(btnX, btnY)
-					if r.restartBtn then
-						r.restartBtn.root.hidden = not r.wide
-						r.restartBtn.root:SetPos(btnX + BTN + BTN_GAP, btnY)
-					end
-					r.menuBtn.root:SetPos(btnX + (n - 1) * (BTN + BTN_GAP), btnY)
-					r.stopBtn.root:SetPos(btnX - BTN - BTN_GAP, btnY)
-					r.anchorX, r.anchorY = btnX + n * BTN + (n - 1) * BTN_GAP, btnY + BTN
-				else
-					r.anchorX, r.anchorY = x + w, y + h
-				end
-				if r.nameW ~= nameW then
-					r.nameW = nameW
-					r.shownName = nil -- re-fit the name to the new width
-				end
+				Cells.place(cell, t, x, listTop + line * (h + CELL_GAP), w, h)
 			end
 		end
 	end
 
-	-- The header, in the frame container (`content` here) above the scrolling cells.
+	-- The header, in the frame container (`content` here) above the scrolling cells:
+	-- its title and buttons.
 	local function buildHeader(content)
 		local title = text(content, PAD, HEADER_TOP, 90, 20, TITLE) -- clear of the header buttons at MIN_WIDTH
 		title.content = "TIMERS"
@@ -708,17 +566,19 @@ function M.create(app)
 			text = "Unlock the game's interface to resize the overlay or drag it by its header. Alt-drag moves it either way.",
 			placement = "above",
 		})
-		header.hideBtn = button(content, "HIDE", HIDE_TIP, function()
-			actions.setOverlayVisible(false)
-		end)
-		header.plusBtn = button(content, "PLUS", "Add timer", function()
-			actions.openEditor(nil)
-		end)
-		-- The layout choice, as in the plugin window: a menu of them under the icon.
-		header.layoutBtn = button(content, LAYOUTS[layoutName].base == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
-			"Layout<br>" .. Layout.LAYOUT_TIP .. "<br>- Compact: " .. Layout.COMPACT_TIP, function()
-				toggleLayoutMenu()
-			end, true)
+		return {
+			hideBtn = button(content, "HIDE", HIDE_TIP, function()
+				actions.setOverlayVisible(false)
+			end),
+			plusBtn = button(content, "PLUS", "Add timer", function()
+				actions.openEditor(nil)
+			end),
+			-- The layout choice, as in the plugin window: a menu of them under the icon.
+			layoutBtn = button(content, LAYOUTS[layoutName].base == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
+				"Layout<br>" .. Layout.LAYOUT_TIP .. "<br>- Compact: " .. Layout.COMPACT_TIP, function()
+					toggleLayoutMenu()
+				end, true),
+		}
 	end
 
 	-- With the header hidden and the interface unlocked: the thin bar along the
@@ -779,9 +639,9 @@ function M.create(app)
 		end
 		layout() -- the drag layer back over the band
 		if d.moved and panel then
-			local settings = app.overlaySettings
+			local settings = app.settings
 			settings.x, settings.y = panel.root.x, panel.root.y
-			app.defer(actions.saveOverlay)()
+			app.defer(actions.saveSettings)()
 		end
 		return false
 	end
@@ -888,113 +748,34 @@ function M.create(app)
 		return d
 	end
 
-	-- One timer's cell for the current layout; layout() places and sizes it.
-	local function buildCell(content, t)
-		local cell = native(ui.Layer, content)
-		cell.clickthrough = true
-
-		local track = rect(cell, TRACK)
-		local fill = rect(cell, runningFill(t, app.overlaySettings))
-		local border = rect(cell, ROW_BORDER)
-		border.fill = false -- outline, drawn inward
-		border.outlineThickness = 1
-
-		local spec = LAYOUTS[layoutName]
-		local r = { layer = cell, track = track, fill = fill, border = border, textY = spec.textY }
-		if spec.time == "centre" or spec.time == "right" then
-			r.timeRight = spec.time == "right"
-			r.timeW = TIME_W_FALLBACK -- placed and sized by layout()
-			r.name = text(cell, 6, spec.textY, 20, 20, TEXT)
-			r.time = text(cell, 0, spec.textY, TIME_W_FALLBACK, 20, TEXT,
-				r.timeRight and ui.AlignMode.BOTTOMRIGHT or ui.AlignMode.CENTRE)
-		elseif spec.time == "below" then -- the name over the countdown
-			r.name = text(cell, 6, 2, 20, 20, TEXT)
-			r.time = text(cell, 6, 22, 20, 20, TEXT)
-		else -- a pill: just the name
-			r.name = text(cell, PILL_PAD, 1, 20, 20, TEXT)
-		end
-		-- Let clicks on the labels through to the cell or the catcher behind.
-		r.name.clickthrough = true
-		if r.time then
-			r.time.clickthrough = true
-		end
-		if not spec.buttons then
-			-- No buttons: the cell takes the click (opens the menu) and shows the
-			-- details in a tooltip, which refresh() keeps up to date. While its alarm
-			-- keeps playing, the click also stops it (Restart is then one more click,
-			-- as without the alarm).
-			cell.clickthrough = false
-			local openMenu = app.defer(function()
-				if app.isSoundRepeating(t) then
-					actions.stopSound(t)
-					if menu and menu.timer == t then
-						return -- already open: stopping it doesn't close it
-					end
-				end
-				toggleMenu(t)
-			end)
-			cell:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function()
-				openMenu()
-				return true
-			end)
-			forwardsWheel(cell)
-			r.speaker = native(ui.Sprite, cell) -- shown by refresh() while the alarm repeats
-			r.speaker.spriteID = id.Sprite.RS3_AUDIO_OPTION_ICONS_5
-			r.speaker:SetSize(SPEAKER, SPEAKER)
-			r.speaker.clickthrough = true
-			r.speaker.hidden = true
-			r.tip = prettyui.Tooltip.attach(cell, content, { text = Timers.displayName(t), placement = "above" })
-			tooltips[#tooltips + 1] = r.tip
-		else
-			-- Buttons go on the panel content, not the cell (see button()).
-			-- Pause / resume, or restart once done (refresh() keeps the icon in step).
-			r.mainBtn = button(content, "PAUSE", "Pause", function()
-				if t.remaining <= 0 then
-					if not r.wide then -- wide, it's greyed out: Restart is its own button
-						actions.restart(t)
-					end
-				else
-					actions.togglePause(t)
-				end
-			end)
-			r.menuBtn = button(content, "MENU", "More actions", function()
-				toggleMenu(t)
-			end, true)
-			-- While its alarm keeps playing ("Repeat sound until dismissed"): the game's
-			-- speaker, left of the main button (a card's: of the menu button, by the
-			-- countdown). Silences it without restarting, or pausing a repeating timer.
-			r.stopBtn = button(content, "AUDIO", "Stop sound", function()
-				actions.stopSound(t)
-			end)
-			r.stopBtn.root.hidden = true -- refresh() shows it
-			-- A wide list row's own Restart (layout() shows it), so the main button
-			-- can stay Pause / Resume.
-			if spec.time == "centre" then
-				r.restartBtn = button(content, "REFRESH", "Restart", function()
-					actions.restart(t)
-				end)
-				r.restartBtn.root.hidden = true
-				forwardsWheel(r.restartBtn.root)
-			end
-			forwardsWheel(r.mainBtn.root)
-			forwardsWheel(r.menuBtn.root)
-			forwardsWheel(r.stopBtn.root)
-		end
-		rows[t] = r
-	end
+	-- What the cells borrow from the overlay (src/ui/overlay/cells.lua).
+	local cellHost = {
+		app = app,
+		button = button,
+		track = function(tip)
+			tooltips[#tooltips + 1] = tip
+		end,
+		forwardsWheel = forwardsWheel,
+		toggleMenu = function(t)
+			toggleMenu(t)
+		end,
+		menuOpenFor = function(t)
+			return menu ~= nil and menu.timer == t
+		end,
+	}
 
 	-- Open the action menu under a cell's menu button (or under a compact cell), or close
 	-- it if it is open for that timer.
 	toggleMenu = function(t)
 		local wasFor = menu and menu.timer
 		closeMenu()
-		local row = rows[t]
+		local cell = cells[t]
 		local layer = app.layer()
-		if wasFor == t or not row or not panel or not layer then
+		if wasFor == t or not cell or not panel or not layer then
 			return
 		end
-		local x = panel.root.x + PANEL_BORDER + row.anchorX - Menus.MENU_W -- right edges line up
-		local y = panel.root.y + PANEL_BORDER + band + row.anchorY + 2 - scrollOffset()
+		local x = panel.root.x + PANEL_BORDER + cell.anchorX - Menus.MENU_W -- right edges line up
+		local y = panel.root.y + PANEL_BORDER + band + cell.anchorY + 2 - scrollOffset()
 		local index, count = 0, #app.timers
 		for i, other in ipairs(app.timers) do
 			if other == t then
@@ -1028,13 +809,25 @@ function M.create(app)
 		local wasOpen = menu and menu.layout
 		closeMenu()
 		local layer = app.layer()
-		if wasOpen or not panel or not header or not header.layoutBtn or not layer then
+		if wasOpen or not panel or not header or not layer then
 			return
 		end
 		local btnRoot = header.layoutBtn.root
 		local x = panel.root.x + PANEL_BORDER + btnRoot.x + BTN - Menus.LAYOUT_MENU_W -- right edges line up
 		local y = panel.root.y + PANEL_BORDER + btnRoot.y + BTN + 2 -- the header doesn't scroll
 		menu = { panel = Menus.layouts(app, layer, x, y, LAYOUTS[layoutName], closeMenu), layout = true }
+	end
+
+	-- The panel's heights at `width`, frame and band included, for the layout as
+	-- built: the least (one line of cells), the one that shows every line, and the most
+	-- (the game window's height, `layerH`; nil: no limit); and the cells per line
+	-- and lines at that width.
+	local function heightsFor(width, layerH)
+		local _, per, lines = fit(layoutName, width, #app.timers, nil, nil, builtColumns)
+		local chrome = band + 2 * PANEL_BORDER + builtExtra
+		local minH = chrome + linesHeight(layoutName, 1)
+		local allH = chrome + linesHeight(layoutName, lines)
+		return minH, allH, math.max(minH, math.floor(layerH or allH)), per, lines
 	end
 
 	local function build()
@@ -1055,7 +848,7 @@ function M.create(app)
 			dropParts(old)
 		end
 
-		local settings = app.overlaySettings
+		local settings = app.settings
 		local layer = app.layer()
 		if not settings.visible or not layer then
 			dropOld()
@@ -1066,7 +859,7 @@ function M.create(app)
 		layoutName = layoutOf(settings)
 		builtColumns = columnsOf(settings)
 		if LAYOUTS[layoutName].fitsNames then
-			measureCards(LAYOUTS[layoutName], app.timers, Timers)
+			measureCards(LAYOUTS[layoutName], app.timers)
 		end
 		-- Drawn no wider than the screen, but the saved width stays as chosen: a game
 		-- window made narrower for a while mustn't shrink the overlay for good. Only
@@ -1080,18 +873,15 @@ function M.create(app)
 		builtLocked = interfaceLocked()
 		band = showHeader and HEADER_H or not builtLocked and BAR_BAND or 0
 		listTop = showHeader and 0 or PAD
-		local warnH = notice() and ROW_GAP + WARN_H or 0
-		builtExtra = listTop + warnH + PAD
+		local shownNotice = Notices.of(app)
+		local noticeH = shownNotice and ROW_GAP + NOTICE_H or 0
+		builtExtra = listTop + noticeH + PAD
 		-- The height, frame (PANEL_BORDER top and bottom) included: all the lines,
 		-- or as set by hand (at least one line), and no taller than the game window;
 		-- the rest scrolls. Like the width, a height set by hand is kept as chosen.
 		builtManual = settings.manualHeight == true
 		builtLayerH = layer.height
-		local chrome = band + 2 * PANEL_BORDER
-		local _, _, allLines = fit(layoutName, width, #app.timers, nil, nil, builtColumns)
-		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
-		local maxH = math.max(minH, math.floor(layer.height))
-		local height = chrome + builtExtra + linesHeight(layoutName, allLines)
+		local minH, height, maxH = heightsFor(width, layer.height)
 		if builtManual then
 			local chosen = tonumber(settings.height)
 			if chosen then
@@ -1100,7 +890,7 @@ function M.create(app)
 				-- Just switched to by hand (or reset): fix the height it has now, so
 				-- it stops following the timers before the first drag of an edge.
 				settings.height = math.max(minH, math.min(math.floor(height), maxH))
-				app.defer(actions.saveOverlay)()
+				app.defer(actions.saveSettings)()
 			end
 		end
 		local wanted = math.max(minH, math.floor(height))
@@ -1109,7 +899,7 @@ function M.create(app)
 		local _, per, lines, scrolls = measure(width, height)
 		builtPerLine, builtScrolls = per, scrolls
 		local listH = linesHeight(layoutName, lines)
-		contentH = listTop + listH + warnH + PAD -- what scrolls: everything under the band
+		contentH = listTop + listH + noticeH + PAD -- what scrolls: everything under the band
 
 		local p = prettyui.Panel.new(layer, {
 			categoryID = "auto",
@@ -1130,13 +920,13 @@ function M.create(app)
 			-- Alt-drag moves it even while the game's interface is locked. PrettyUI's
 			-- lock would also stop resizing, which `resizable` above sees to instead.
 			respectInterfaceLock = false,
-			onPositionChange = function(_, x, y)
-				settings.x, settings.y = x, y
+			onPositionChange = function(_, movedX, movedY)
+				settings.x, settings.y = movedX, movedY
 				-- Deferred: PersistentDB fails in PrettyUI's context. The menu would be
 				-- left behind where the overlay was, so close it.
 				app.defer(function()
 					closeMenu()
-					actions.saveOverlay()
+					actions.saveSettings()
 				end)()
 			end,
 		})
@@ -1187,21 +977,19 @@ function M.create(app)
 			registerTipContext(p, container, layer)
 			closesMenu(container)
 		end
-		header = {}
 		-- A click anywhere on the overlay that no button takes closes the action menu.
-		-- Made first, so it sits behind everything; rows and labels are clickthrough,
+		-- Made first, so it sits behind everything; cells and labels are clickthrough,
 		-- so their clicks land here. The frame's clicks reach the panel root. (The game
 		-- API has no global click event.)
-		local catcher = native(ui.Layer, content)
+		catcher = native(ui.Layer, content)
 		catcher:SetPos(0, 0)
 		catcher.clickthrough = false
 		closesMenu(catcher)
 		forwardsWheel(catcher)
 		closesMenu(p.root)
-		header.catcher = catcher
 
 		if showHeader then
-			buildHeader(frame)
+			header = buildHeader(frame)
 		end
 		if not builtLocked then
 			-- Unlocked: drag by the header, or by the thin bar.
@@ -1214,21 +1002,21 @@ function M.create(app)
 			end
 		end
 		if #app.timers == 0 then
-			local empty = text(content, PAD, listTop + 4, 20, 20, TEXT_PAUSED)
-			empty.content = showHeader and "No timers yet. Click + to add one."
+			emptyText = text(content, PAD, listTop + 4, 20, 20, Components.TEXT_PAUSED)
+			emptyText.content = showHeader and "No timers yet. Click + to add one."
 				or "No timers yet. Add one from the plugin window."
-			header.empty = empty
 		end
+		local spec = LAYOUTS[layoutName]
 		for _, t in ipairs(app.timers) do
-			buildCell(content, t)
+			cells[t] = Cells.build(cellHost, content, t, spec)
 		end
-		local shown = notice()
-		if shown then
-			-- main.lua sets timeStatus and clockStale, and asks for a rebuild when they change.
-			local warn = text(content, PAD, listTop + listH + ROW_GAP, 20, WARN_H, TEXT_DONE)
-			warn.enabled = true -- a click on it closes a menu, as anywhere on the overlay
-			closesMenu(warn)
-			forwardsWheel(warn)
+		if shownNotice then
+			-- src/time/sync.lua sets timeStatus and clockStale, and asks for a rebuild
+			-- when they change.
+			local label = text(content, PAD, listTop + listH + ROW_GAP, 20, NOTICE_H, Components.TEXT_DONE)
+			label.enabled = true -- a click on it closes a menu, as anywhere on the overlay
+			closesMenu(label)
+			forwardsWheel(label)
 			-- The tooltip goes on an (i) after the text (placed by layout()), as in the
 			-- plugin window: hovering plain text for one isn't obvious.
 			local icon = native(ui.Sprite, content)
@@ -1237,10 +1025,8 @@ function M.create(app)
 			icon.enabled = true -- receive hover, for the tooltip
 			closesMenu(icon) -- the tooltip makes it take clicks
 			forwardsWheel(icon)
-			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(icon, content, { text = shown.tip, placement = "above" })
-			header.warning = warn
-			header.warningIcon = icon
-			header.warningText = shown.text
+			tooltips[#tooltips + 1] = prettyui.Tooltip.attach(icon, content, { text = shownNotice.tip, placement = "above" })
+			notice = { label = label, icon = icon, text = shownNotice.text }
 		end
 		layout()
 		-- contentHeight is set through the options: Panel itself has no SetContentHeight
@@ -1252,86 +1038,16 @@ function M.create(app)
 	end
 
 	-- The width that shows the timers without wrapping, for the plugin window's
-	-- "Auto-fit width": cards, every card on one line; a list, its columns as wide
-	-- as the longest name in full beside its countdown and the buttons (if any)
-	-- need, and no narrower than a column gets. Too wide for the
-	-- game window (the layer): the fewest lines that fit, split as evenly as possible.
-	-- Frame included, and the scrollbar if the lines are taller than the overlay can
-	-- be. Measured against the overlay as built (its header, the warning line): nil
-	-- while it isn't (hidden), as without a layer.
+	-- "Auto-fit width" (Layout.fitWidth), measured against the overlay as built (its
+	-- header, the notice line): nil while it isn't (hidden), as without a layer.
 	local function fitWidth()
 		local layer = app.layer()
 		if not layer or not panel then
 			return nil
 		end
-		local settings = app.overlaySettings
-		local name = layoutOf(settings)
-		local spec = LAYOUTS[name]
-		local count = #app.timers
-		local columns = columnsOf(settings)
-		local frame = 2 * PANEL_BORDER + 2 * PAD
-		if spec.fitsNames then
-			measureCards(spec, app.timers, Timers)
-		end
-		local cellW, per = nil, count
-		if spec.columns then
-			-- Each timer's name in full and the widest countdown it shows.
-			-- Centred, the countdown leaves each half the name (or the buttons) and
-			-- half of it; at the right (compact), the name, a gap and the countdown.
-			local buttons = spec.buttons and 2 * BTN + BTN_GAP + 4 + 6 or 0
-			local half, row = buttons, 0
-			for _, t in ipairs(app.timers) do
-				local display = Timers.displayName(t)
-				local nameW = textfit.width(display) or #display * 8
-				local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"),
-					timeWidth(Timers.countdownLabel(t.length or 0)), timeWidth(Timers.countdownLabel(t.remaining or 0)))
-				half = math.max(half, math.max(nameW + 10, buttons) + timeW / 2)
-				row = math.max(row, 6 + nameW + 6 + timeW + TIME_RIGHT_PAD)
-			end
-			cellW = math.max(spec.minW, spec.time == "right" and math.ceil(row) or 2 * math.ceil(half))
-			-- As many columns as it will show: no more than the timers.
-			per = math.min(columns, math.max(1, count))
-		end
-		-- The width that puts the timers on `lines` lines: cards, the narrowest width
-		-- they pack into that many; a list, its columns (its lines follow from them).
-		local function widthFor(lines)
-			if spec.fitsNames then
-				local lo, hi = 0, 0
-				for i = 1, count do
-					lo = math.max(lo, Layout.measuredWidth(i))
-					hi = hi + Layout.measuredWidth(i) + (i > 1 and CELL_GAP or 0)
-				end
-				while lo < hi do
-					local mid = (lo + hi) // 2
-					if select(3, packCards(mid, count, spec.minW)) <= lines then
-						hi = mid
-					else
-						lo = mid + 1
-					end
-				end
-				return lo + frame
-			end
-			return per * (cellW + CELL_GAP) - CELL_GAP + frame
-		end
-		-- Plus the scrollbar (it comes off the cells' width) when the lines don't fit
-		-- the overlay's height.
-		local tallest = builtManual and panel and panel.height or layer.height
-		local function fittedWidth(lines)
-			local width = widthFor(lines)
-			local _, _, allLines = fit(name, width, count, nil, nil, columns)
-			if builtExtra + linesHeight(name, allLines) > tallest - band - 2 * PANEL_BORDER then
-				width = width + SCROLLBAR
-			end
-			return width
-		end
-		-- The fewest lines that fit the screen, scrollbar included.
-		local most = spec.columns and 1 or math.max(1, count) -- a list's lines follow its columns
-		local lines, width = 1, fittedWidth(1)
-		while lines < most and width > layer.width do
-			lines = lines + 1
-			width = fittedWidth(lines)
-		end
-		return clampWidth(width, layer.width)
+		-- The lines get the overlay's height (set by hand), else up to the game window's.
+		local tallest = builtManual and panel.height or layer.height
+		return Layout.fitWidth(app.settings, app.timers, layer.width, tallest - band - 2 * PANEL_BORDER, builtExtra)
 	end
 
 	-- While the width is dragged, with the height not set by hand: the height follows
@@ -1347,11 +1063,7 @@ function M.create(app)
 			return
 		end
 		local layer = app.layer()
-		local _, per, lines = fit(layoutName, panel.width, #app.timers, nil, nil, builtColumns)
-		local chrome = band + 2 * PANEL_BORDER
-		local minH = chrome + builtExtra + linesHeight(layoutName, 1)
-		local wanted = chrome + builtExtra + linesHeight(layoutName, lines)
-		local maxH = math.max(minH, math.floor(layer and layer.height or wanted))
+		local _, wanted, maxH, per, lines = heightsFor(panel.width, layer and layer.height)
 		local height = math.min(wanted, maxH)
 		builtCapped = height < wanted
 		builtPerLine = per -- so the settled resize doesn't rebuild for it
@@ -1366,7 +1078,7 @@ function M.create(app)
 		-- Taller, PrettyUI may push it up to stay on screen (without onPositionChange,
 		-- so the saved y stays). Shorter again, back down towards where it was put, as
 		-- a rebuild would place it, rather than staying up until the next rebuild.
-		local savedY = tonumber(app.overlaySettings.y)
+		local savedY = tonumber(app.settings.y)
 		local root = panel.root
 		if savedY and layer then
 			local y = math.max(0, math.min(savedY, math.floor(layer.height) - height))
@@ -1396,7 +1108,7 @@ function M.create(app)
 		followHeight()
 		layout()
 		refresh()
-		local settings = app.overlaySettings
+		local settings = app.settings
 		settings.width = panel.width
 		settings.x = panel.root.x
 		if builtManual then
@@ -1409,14 +1121,14 @@ function M.create(app)
 				settings.y = y
 			end
 		end
-		saveIn = 25
+		saveIn = RESIZE_SAVE_TICKS
 	end
 
 	-- Once a resize has settled: rebuild to add or drop the scrollbar (by hand, the
 	-- height decides it), or for a different number of cells per line that
 	-- followHeight() didn't take in (while it scrolls, or by hand).
 	local function settledResize()
-		actions.saveOverlay()
+		actions.saveSettings()
 		if panel then
 			local _, per, _, scrolls = measure(panel.width, panel.height or 0)
 			if per ~= builtPerLine or scrolls ~= builtScrolls then
@@ -1425,124 +1137,25 @@ function M.create(app)
 		end
 	end
 
-	-- The fill colour of a finished row: steady, or pulsing if the timer asks to.
-	local function doneFill(t)
-		local steady, dim, bright = doneColours(t, app.overlaySettings)
-		if not t.pulse then
-			return steady
-		end
-		return Colour.mix(dim, bright, Colour.amount(app.ticks()))
-	end
-
 	local function pulse()
 		for _, t in ipairs(app.timers) do
-			local row = rows[t]
-			if row and t.remaining <= 0 and t.pulse then
-				row.fill.rgba = doneFill(t)
+			local cell = cells[t]
+			if cell then
+				Cells.pulse(cell, t, app)
 			end
 		end
 	end
 
-	-- Update every cell in place: name, countdown, progress fill, colours, the
-	-- pause/play button, and a compact cell's tooltip.
+	-- Update every cell in place (src/ui/overlay/cells.lua): name, countdown,
+	-- progress fill, colours, buttons, and a compact cell's tooltip.
 	refresh = function()
 		if not panel or not interfaceLoaded(builtInterfaceID) then
 			return
 		end
 		for _, t in ipairs(app.timers) do
-			local row = rows[t]
-			if row then
-				local paused = Timers.isPaused(t)
-				local done = t.remaining <= 0
-				local status = statusOf(t)
-				local soundRepeating = app.isSoundRepeating(t)
-				-- Compact: the speaker while its alarm keeps playing; a pill shows it
-				-- instead of its name, a row beside the countdown (placed below).
-				-- Full: the speaker button, the same way (a list row's countdown clears it).
-				if (row.speaker or row.stopBtn) and row.soundShown ~= soundRepeating then
-					row.soundShown = soundRepeating
-					if row.speaker then
-						row.speaker.hidden = not soundRepeating
-						if not row.time then
-							row.name.hidden = soundRepeating
-						end
-					else
-						row.stopBtn.root.hidden = not soundRepeating
-						-- A card's countdown line makes room for it (the card keeps its width;
-						-- a long countdown is cut meanwhile, below).
-						if row.timeLineW then
-							row.time:SetSize(row.timeLineW - (soundRepeating and BTN + BTN_GAP or 0), 20)
-						end
-						-- Hidden under the pointer (just clicked), it gets no mouse-leave, so
-						-- its tooltip would stay up: take it down too.
-						local tip = row.stopBtn.tooltip
-						if not soundRepeating and type(tip) == "table" and tip.Hide then
-							tip:Hide()
-						end
-					end
-				end
-				-- Column rows: a countdown that changed width (format, or PAUSED / DONE)
-				-- is re-centred, and the name gets the room it leaves.
-				if row.timeW and row.w and (timeWidth(status) ~= row.timeW or row.placedSound ~= row.soundShown) then
-					local nameW = placeTime(row, status)
-					row.name:SetSize(nameW, 20)
-					if row.nameW ~= nameW then
-						row.nameW = nameW
-						row.shownName = nil
-					end
-				end
-
-				local display = Timers.displayName(t)
-				if row.shownName ~= display then -- measuring text isn't free
-					row.name.content = textfit.fit(display, row.nameW)
-					row.shownName = display
-				end
-
-				local colour = done and TEXT_DONE or paused and TEXT_PAUSED or TEXT
-				row.name.rgba = colour
-				row.fill.rgba = done and doneFill(t) or paused and FILL_PAUSED or runningFill(t, app.overlaySettings)
-				row.fill:SetSize(math.floor((row.w or innerWidth) * Timers.progress(t) + 0.5), row.h or ROW_H)
-				if row.time then
-					-- A card's countdown, while the speaker button shortens its line, cut
-					-- to fit ("DONE" always does; a repeating timer's time may not).
-					row.time.content = row.timeLineW and soundRepeating
-						and textfit.fit(status, row.timeLineW - BTN - BTN_GAP) or status
-					row.time.rgba = colour
-				end
-
-				-- Main button: restart once done (its alarm stops with it), else resume /
-				-- pause; on a wide row, with its own Restart beside it, only resume / pause,
-				-- greyed out once done. Greyed out too while the timer waits for the time
-				-- (what's left isn't known, so it can't pause).
-				if row.mainBtn then
-					local restarts = done and not row.wide
-					local mode = restarts and "REFRESH" or paused and "PLAY" or "PAUSE"
-					if row.modeShown ~= mode then
-						row.mainBtn:SetSprite(mode)
-						row.mainBtn:SetTooltip(restarts and "Restart" or paused and "Resume" or "Pause")
-						row.modeShown = mode
-					end
-					local disabled = Timers.isWaiting(t) or (row.wide and done) or false
-					if row.disabledShown ~= disabled then
-						row.mainBtn:SetDisabled(disabled)
-						row.disabledShown = disabled
-					end
-				end
-
-				-- Compact: the full name and the countdown in its tooltip, and while it
-				-- runs, when it ends (once the time is known).
-				if row.tip then
-					local now = app.now()
-					local tipText = soundRepeating and display .. ": sound playing, click to stop it"
-						or display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
-						or paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
-						or done and "done" or Timers.countdownLabel(t.remaining) .. " left"
-						.. (now and ", " .. Timers.endTimeLabel(app.endsAt(t), now) or ""))
-					if row.tipShown ~= tipText then
-						row.tip:SetText(tipText)
-						row.tipShown = tipText
-					end
-				end
+			local cell = cells[t]
+			if cell then
+				Cells.refresh(cell, t, app)
 			end
 		end
 	end
@@ -1554,7 +1167,7 @@ function M.create(app)
 		invalidate = function()
 			dirty = true
 		end,
-		-- Forget a resized width still waiting to be saved (main.lua's settings reset).
+		-- Forget a resized size still waiting to be saved ("Reset all settings").
 		dropPendingSave = function()
 			saveIn = 0
 		end,
@@ -1626,7 +1239,7 @@ function M.create(app)
 					restY, restBottom = panel.root.y, panel.root.y + (panel.height or 0)
 				end
 			end
-			if panel and app.overlaySettings.showBorder == false then
+			if panel and app.settings.showBorder == false then
 				applyFrame() -- Alt pressed or let go
 			end
 			if dirty then
@@ -1650,7 +1263,7 @@ function M.create(app)
 		isBuilt = function()
 			return panel ~= nil
 		end,
-		-- Apply overlaySettings.opacity to the background, without a rebuild (the
+		-- Apply settings.opacity to the background, without a rebuild (the
 		-- plugin window's slider calls this as it moves).
 		setOpacity = function()
 			if not interfaceLoaded(builtInterfaceID) then
@@ -1663,7 +1276,7 @@ function M.create(app)
 			end
 			applyFrame(true)
 		end,
-		-- Apply overlaySettings.showBorder, without a rebuild.
+		-- Apply settings.showBorder, without a rebuild.
 		applyBorder = function()
 			applyFrame(true)
 		end,
