@@ -22,8 +22,9 @@ or PAUSED / DONE) and its buttons:
 - **The game's speaker icon**, while the timer's alarm keeps playing: it stops the
   sound without restarting.
 - **The action menu**: Restart, Edit, Delete (it asks first), and with more than
-  one timer, up and down arrows to reorder (the menu stays open under the moved
-  timer). A click elsewhere on the overlay closes it.
+  one timer, arrows to reorder: up and down while the overlay shows one timer
+  per line, else left and right (the menu stays open under the moved timer). A
+  click elsewhere on the overlay closes it.
 
 The header holds **+** (add a timer), the eye (hide the overlay) and the layout
 button, which opens a menu of the layouts and Compact. The plugin window can hide
@@ -213,15 +214,17 @@ persistent-timers/
       controller.lua     # alarm-sound lookup, audio.Play, previews, repeating alarms
       list.lua           # the alarm sounds offered, and the fallbacks (data only)
     ui/
-      overlay/           # the always-visible PrettyUI Panel of timers:
-        overlay.lua      #   building it, dragging, resizing, refreshing
-        cells.lua        #   one timer's cell: built, placed, kept up to date
-        components.lua   #   the native parts and labels both build with
-        layout.lua       #   its layouts, how cells fit a width, and "Auto-fit width"
-        notices.lua      #   the notice line (the time unknown, the game clock hidden)
-        menus.lua        #   a timer's action menu, and the layout menu
+      overlay/             # the always-visible PrettyUI Panel of timers:
+        overlay.lua        #   building it, dragging, resizing, refreshing
+        cells.lua          #   one timer's cell: built, placed, kept up to date
+        components.lua     #   the native parts and labels both build with
+        layout.lua         #   its layouts, how cells fit a width, and "Auto-fit width"
+        notices.lua        #   the notice line (the time unknown, the game clock hidden)
+        menus.lua          #   a timer's action menu, and the layout menu
+        resize_handles.lua #   width-only resizing (PrettyUI's resize handles, changed)
       editor.lua           # PrettyUI add/edit Window
       fancy_combo_box.lua  # PrettyUI's combo box with our list fixes (filtering, closing, icons)
+      delayed_tooltip.lua  # PrettyUI tooltips that wait a moment before showing
       plugin_window.lua    # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
       popup.lua            # movable "timer finished" popup (PrettyUI Window)
       buff_bar.lua         # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
@@ -411,7 +414,9 @@ Not yet confirmed:
   (the latter revokes `chatAccess` with `ppd`), no chat line, catch-up from the
   game clock only, and the notice when the clock is hidden.
 - **PrettyUI internals**, read from its source (1.3.x; each also in 1.4.0) rather
-  than its docs, so an update could change them: the `dockResize` handles,
+  than its docs, so an update could change them: the `dockResize` handles
+  (src/ui/overlay/resize_handles.lua), `Tooltip.attach`'s hover handlers
+  (src/ui/delayed_tooltip.lua),
   `panel.dock.scroll` (its `scrollbarVisible`, and the `_onScrollWheel` handler
   wheel turns are forwarded to), `panel.dock.container`, the frame sprites
   (`panel.dock.top` ... `bottomRight`, hidden with the border),

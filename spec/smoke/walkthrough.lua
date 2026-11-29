@@ -32,7 +32,14 @@ rz.off = true; rz:_Refresh(false); rz.off = false; rz:_Refresh(false)
 checkHandles("after re-enable")
 -- overlay tooltips sit above what they label, so a row's name and time stay visible
 local more = btn("MENU")
-assert(type(more.tooltip) == "table" and more.tooltip.placement == "above" and more.tooltip.text == "More actions", "row tooltip above")
+assert(type(more.tooltip) == "table" and more.tooltip.spec.placement == "above" and more.tooltip.text == "More actions", "row tooltip above")
+-- a button's tooltip, too, waits a moment (as a compact cell's)
+more.tooltip:over(); ticks(3)
+assert(not more.tooltip.shown, "not at once")
+ticks(10)
+assert(more.tooltip.shown, "once the pointer has stayed")
+more.tooltip:leave()
+assert(not more.tooltip.shown, "gone as it leaves")
 -- a row has pause and the menu button, and (284 wide: room for it) its own restart;
 -- edit / delete live in the menu
 assert(btn("PAUSE") and btn("REFRESH") and btn("REFRESH").tooltip.text == "Restart"
@@ -56,8 +63,8 @@ btn("MENU").action(); logic()
 assert(objs[MENU], "menu open")
 catcher.hooks[ui.Hook.ONCLICK](catcher, 10, 10); logic()
 assert(not objs[MENU], "clicking the overlay closes the menu")
-local hint; for _, t in ipairs(TIPS) do if type(t.text) == "table" and t.text.text:find("Unlock the game's interface") and t.text.text:find("resize") then hint = t end end
-assert(hint and hint.text.placement == "above", "move hint above the title")
+local hint; for _, t in ipairs(TIPS) do if type(t.text) == "string" and t.text:find("Unlock the game's interface") and t.text:find("resize") then hint = t end end
+assert(hint and hint.spec.placement == "above", "move hint above the title")
 
 -- add a timer via +: 0h 1m, name with markup, notify, Reception Bell
 -- clicks run as PrettyUI, so their effects land on our next tick
@@ -155,7 +162,7 @@ assert(labels[1] == "None" and #labels == #Sound.SOUNDS - 1 and Sound.SOUNDS[#So
 for i, e in ipairs(Sound.SOUNDS) do assert(e.devTest or labels[i] == e.label, "dropdown order matches the catalog at " .. i) end
 -- a game sound is looked up by name and played by its number, with no parameters
 local function pickLabel(label) for _, e in ipairs(combo.o.entries) do if e.label == label then combo:pick(e.id) end end; logic() end
-pickLabel("Info popup (Archaeology)")
+pickLabel("Info popup")
 assert(playingNames() == "#99" and PLAY_VOLUME == nil, "game sound by name (mock id.Sound.ARCH_INFO_POPUP = 99): " .. playingNames())
 pickLabel("Level up sparkle")
 assert(playingNames() == "#12", "preview plays: " .. playingNames())
@@ -207,10 +214,10 @@ ALT = true; logic()
 assert(not btn("ARROW_UP") and not btn("ARROW_DOWN"), "no reorder arrows on the overlay")
 ALT = false
 
--- the action menu has Up and Down on one line, with the ends disabled
+-- the action menu has Up and Down on one line (one timer per line), with the ends disabled
 btn("MENU", 2).action(); logic()
 local upItem, downItem = MENU:find(501), MENU:find(502) -- arrow icons
-assert(upItem.o.tooltip == "Move up" and downItem.o.tooltip == "Move down", "arrows explained")
+assert(upItem.o.tooltip == nil and downItem.o.tooltip == nil, "the arrows need no tooltips")
 assert(upItem and downItem and downItem.o.inline and not upItem.o.inline, "Up and Down share a line")
 assert(not upItem.disabled and downItem.disabled, "the last timer can't move down")
 assert(MENU.opts.height == 2 * 4 + 2 * 6 + 4 * 24 + 3 * 4, "four lines tall: " .. MENU.opts.height)
@@ -249,7 +256,7 @@ assert(#BUFFS == 1, "and back in the buff bar")
 -- pause the first timer: sprite flips to PLAY
 btn("PAUSE").action(); logic()
 assert(db["persistent-timers"][1].paused == true)
-assert(btn("PLAY") and btn("PLAY").tooltip == "Resume", "play sprite shown when paused")
+assert(btn("PLAY") and btn("PLAY").tooltip.text == "Resume", "play sprite shown when paused")
 
 -- the action menu opens under row 2's menu button, right edges aligned
 btn("MENU", 2).action(); logic()
@@ -490,7 +497,7 @@ ticks(20 * 50)
 local w = warning()
 assert(w, "warning after 75 s without a change")
 assert(PANEL.opts.height == plainHeight + 4 + 20, "the overlay grows to fit it: " .. PANEL.opts.height)
-local tipFound; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "table" and t.text.text:find("Settings > Interfaces > Game Clock") then tipFound = true end end
+local tipFound; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("Settings > Interfaces > Game Clock") then tipFound = true end end
 assert(tipFound, "its tooltip says how to show the clock")
 nextMinute(); ticks(25)
 assert(not warning() and PANEL.opts.height == plainHeight, "cleared as soon as the clock changes")

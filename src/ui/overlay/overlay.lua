@@ -57,10 +57,13 @@ local Notices = require("src/ui/overlay/notices") -- the notice line under the t
 local Menus = require("src/ui/overlay/menus") -- a timer's actions, and the layouts
 local InfoIcon = require("src/ui/info_icon") -- the notice line's (i), carrying its tooltip
 local Interface = require("src/ui/interface") -- whether the plugin layer is still loaded
+local DelayedTooltip = require("src/ui/delayed_tooltip") -- a timer's tooltips, shown after a moment
+local ResizeHandles = require("src/ui/overlay/resize_handles") -- width-only resizing
 
 local M = {}
 
 local native, rect, text = Components.native, Components.rect, Components.text
+local setCursor = Components.setCursor
 local HOOK_ID = Components.HOOK_ID
 
 -- Sizes (src/ui/overlay/layout.lua).
@@ -110,62 +113,6 @@ local RESIZE_SAVE_TICKS = 25
 -- Finished-timer pulse (src/ui/colour.lua), updated every PULSE_EVERY ticks.
 local PULSE_EVERY = 2
 local TITLE = 0xD2A84EFF -- the header's TIMERS
-
--- Width-only resizing. PrettyUI places all twelve resize handles (edges and both
--- arms of each corner) whatever the min/max sizes, so the top, bottom and corners
--- would show resize cursors that can't do anything. PrettyUI's handle geometry is
--- kept (it re-places handles every tick); only what each handle does changes:
---   * top/bottom edges and their corner arms ("n", "s", "*_h"): hidden and
---     clickthrough, so they show no cursor and can't be grabbed (clickthrough alone
---     still shows the vertical cursor in the client). PrettyUI shows an enabled
---     handle again on every refresh, so they're hidden again after each;
---   * the corner arms on the left/right edges ("*_v"): the horizontal cursor. With
---     the height fixed, dragging one only changes the width, like the side edges.
--- PrettyUI resets a handle's clickthrough and cursor only when it enables or
--- disables it, so those are re-applied just then, not every tick. Relies on PrettyUI
--- 1.3.0 internals (panel.dockResize and its handles); skipped if they aren't there.
-local function setCursor(component, cursor)
-	local cursorID = type(cursor) == "number" and cursor or cursor and cursor.id
-	if not cursorID then
-		return
-	end
-	pcall(function() -- as PrettyUI's Cursor.apply does
-		component.opConfig:ClearOpCursors()
-		component.cursorConfig.mouseOverCursor = cursorID
-		component.opConfig:SetOpCursor(0, cursorID)
-	end)
-end
-
-local function horizontalResizeOnly(p)
-	local resize = p.dockResize
-	if not (resize and resize.handles and resize._Refresh) then
-		return
-	end
-	local horizontal = config.Cursor and config.Cursor.TOPLEVEL_V2_SCALE_HORZ
-	local adjustedFor = {} -- handle key -> the enabled state last adjusted for
-	local base = resize._Refresh
-	resize._Refresh = function(self, raise)
-		base(self, raise)
-		for key, handle in pairs(self.handles or {}) do
-			local enabled = handle.enabled == true
-			local vertical = key ~= "e" and key ~= "w" and key:sub(-2) ~= "_v"
-			if vertical and not handle.hidden then
-				handle.hidden = true
-			end
-			if adjustedFor[key] ~= enabled then
-				adjustedFor[key] = enabled
-				if enabled and key ~= "e" and key ~= "w" then
-					if key:sub(-2) == "_v" then
-						setCursor(handle, horizontal)
-					else
-						handle.clickthrough = true
-					end
-				end
-			end
-		end
-	end
-	resize:Refresh()
-end
 
 -- The game's "lock interface" setting, read as PrettyUI reads it for its own
 -- windows and panels (src/core/native_interface_settings.lua). If the client
@@ -234,6 +181,7 @@ function M.create(app)
 	local layoutName = "list" -- the layout the panel was built with
 	local builtColumns = 1 -- the list's columns it was built with
 	local builtPerLine = 1 -- cells per line it was built for
+	local builtLines = 1 -- lines of cells it was built for (or laid out for since)
 	local builtScrolls = false -- whether it was built with a scrollbar
 	local builtManual = false -- built with settings.overlayManualHeight (height resizable)
 	local builtLayerH -- the plugin layer's height it was built for (caps the height)
@@ -246,6 +194,8 @@ function M.create(app)
 	local resized = false -- the panel's width changed; lay out on the next tick
 	local saveIn = 0 -- ticks until a resize's new size is saved (0 = nothing pending)
 	local tickCount = 0
+	-- The cells' and buttons' tooltips, shown once the pointer has stayed a moment.
+	local delayedTips = DelayedTooltip.new()
 	local reopenMenuFor ---@type Timer? reopen the menu for this timer after a rebuild
 	local menu ---@type { panel: PrettyUI.Panel, timer: Timer?, layout: boolean? }? the open menu (a timer's actions, or layouts)
 	local band = 0 -- height of the fixed top band (the header, or 0 for none)
@@ -387,6 +337,15 @@ function M.create(app)
 		end)
 	end
 
+	-- A tooltip on `target` that shows once the pointer has stayed a moment
+	-- (src/ui/delayed_tooltip.lua), above it so it doesn't cover a cell's name and
+	-- time; destroyed with the panel.
+	local function delayedTip(target, parent, text)
+		local tip = delayedTips.attach(target, parent, text)
+		tooltips[#tooltips + 1] = tip
+		return tip
+	end
+
 	-- `parent` must be a PrettyUI content container (the panel's content): the
 	-- button's tooltip builds its own container there, which PrettyUI refuses
 	-- inside a plain native layer such as a cell. The action runs deferred
@@ -399,13 +358,9 @@ function M.create(app)
 			end
 			action()
 		end
-		local b = prettyui.SpriteButton.new(parent, sprite, app.defer(run), {
-			size = BTN,
-			-- Above, so it doesn't cover the cell's name and time. PrettyUI falls back
-			-- to another side when there's no room. Later SetTooltip(string) calls
-			-- only change the text, so the placement stays.
-			tooltip = { text = tooltip, placement = "above" },
-		})
+		-- Its tooltip waits a moment too (not PrettyUI's own, which shows at once).
+		local b = prettyui.SpriteButton.new(parent, sprite, app.defer(run), { size = BTN })
+		tooltips[#tooltips + 1] = delayedTips.onButton(b, parent, tooltip)
 		buttons[#buttons + 1] = b
 		return b
 	end
@@ -425,11 +380,12 @@ function M.create(app)
 	-- PrettyUI's own Destroy checks that its interface is still loaded; the plain
 	-- components (the drag layer, the bar's X) are only touched while it is.
 	local function dropParts(parts)
-		for _, b in ipairs(parts.buttons) do
-			b:Destroy()
-		end
+		-- The tooltips first: they unhook from their targets, the buttons among them.
 		for _, tip in ipairs(parts.tooltips) do
 			tip:Destroy()
+		end
+		for _, b in ipairs(parts.buttons) do
+			b:Destroy()
 		end
 		if interfaceLoaded(parts.interfaceID) then
 			if parts.barClose then
@@ -456,6 +412,7 @@ function M.create(app)
 		header, catcher, emptyText, notice = nil, nil, nil, nil
 		partsHidden = false
 		dragLayer, container, titleBar, drag = nil, nil, nil, nil
+		delayedTips.forget()
 		return parts
 	end
 
@@ -752,9 +709,7 @@ function M.create(app)
 	local cellHost = {
 		app = app,
 		button = button,
-		track = function(tip)
-			tooltips[#tooltips + 1] = tip
-		end,
+		delayedTip = delayedTip,
 		forwardsWheel = forwardsWheel,
 		toggleMenu = function(t)
 			toggleMenu(t)
@@ -793,6 +748,7 @@ function M.create(app)
 				pause = pause,
 				index = index,
 				count = count,
+				oneColumn = builtLines >= count, -- one timer per line, whatever the layout
 				close = closeMenu,
 				moved = function()
 					reopenMenuFor = t
@@ -897,7 +853,7 @@ function M.create(app)
 		height = math.min(wanted, maxH)
 		builtCapped = height < wanted
 		local _, per, lines, scrolls = measure(width, height)
-		builtPerLine, builtScrolls = per, scrolls
+		builtPerLine, builtLines, builtScrolls = per, lines, scrolls
 		local listH = linesHeight(layoutName, lines)
 		contentH = listTop + listH + noticeH + PAD -- what scrolls: everything under the band
 
@@ -947,7 +903,7 @@ function M.create(app)
 			end)
 		end
 		if not builtManual then
-			horizontalResizeOnly(p)
+			ResizeHandles.widthOnly(p)
 		end
 		-- PrettyUI has no resize callback, but its resize handles call SetSize.
 		-- That runs as PrettyUI, so only note it; onTick lays out and saves.
@@ -1066,7 +1022,7 @@ function M.create(app)
 		local _, wanted, maxH, per, lines = heightsFor(panel.width, layer and layer.height)
 		local height = math.min(wanted, maxH)
 		builtCapped = height < wanted
-		builtPerLine = per -- so the settled resize doesn't rebuild for it
+		builtPerLine, builtLines = per, lines -- so the settled resize doesn't rebuild for it
 		if height == panel.height then
 			return
 		end
@@ -1257,6 +1213,7 @@ function M.create(app)
 			if tickCount % PULSE_EVERY == 0 then
 				pulse()
 			end
+			delayedTips.onTick()
 		end,
 		destroy = destroyPanel,
 		fitWidth = fitWidth,

@@ -64,6 +64,7 @@ id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_L
   Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3,
     NOTOSANS_BOLD_12=12, NOTOSANS_BOLD_11=11, NOTOSANS_BOLD_10=10, NOTOSANS_10=100, NOTOSANS_9=9}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_INFO_21PX_2=503, AIF_DROP_DOWN_ARROW=318, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
+    RS3_ICON_DIRECTION_LEFT_32PX_2=511, RS3_ICON_DIRECTION_RIGHT_32PX_2=512,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
     RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432,
     RS3_AUDIO_OPTION_ICONS_5=505, BP3_MISSION_ICON_SKILL_ATTACK=4588, BP3_MISSION_ICON_SKILL_FLETCHING=6904,
@@ -406,7 +407,17 @@ prettyui = {
     return kind.new(parent)
   end,
   Text = { new = function(p, o) local t = comp(p); t.content = o.text; t.o = o; return t end },
-  Tooltip = { attach = function(target, parent, v) local t = track({ text = v, target = target, parent = parent }); function t:SetText(x) self.text = x end; TIPS[#TIPS+1] = t; return t end,
+  -- `hover` (PrettyUI's hoverHandlers) replaces showing on mouse-over and hiding on
+  -- leave; t:over() and t:leave() stand in for the pointer.
+  Tooltip = { attach = function(target, parent, v, hover)
+      -- `text` is the text, whether given as a string or in options (`spec`: its options)
+      local t = track({ text = type(v) == "table" and v.text or v, spec = v, target = target, parent = parent, hover = hover, shown = false })
+      function t:SetText(x) self.text = x end
+      function t:Show() self.shown = true end
+      function t:Hide() self.shown = false; self.hides = (self.hides or 0) + 1 end
+      function t:over() if self.hover and self.hover.onMouseOver then self.hover.onMouseOver(self) else self:Show() end end
+      function t:leave() if self.hover and self.hover.onMouseLeave then self.hover.onMouseLeave(self) else self:Hide() end end
+      TIPS[#TIPS+1] = t; return t end,
     -- tooltip contexts by collection (PrettyUI registers one for each panel's content)
     registerContext = function(c, parent, position) CONTEXTS[c] = { parent = parent, position = position } end,
     unregisterContext = function(c) CONTEXTS[c] = nil end },

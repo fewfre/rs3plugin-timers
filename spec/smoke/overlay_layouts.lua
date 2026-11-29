@@ -151,6 +151,15 @@ local tipOne; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string
 assert(tipOne and tipOne.text:find("left"), "pill tooltip: name and time left: " .. tostring(tipOne and tipOne.text))
 local tipTwo; for _, t in ipairs(TIPS) do if objs[t] and type(t.text) == "string" and t.text:find("^two: ") then tipTwo = t end end
 assert(tipTwo and tipTwo.text:find("paused"), "paused pill says so")
+-- a pill's tooltip shows only once the pointer stays a moment: sweeping across doesn't flash it
+tipOne:over(); ticks(3); tipOne:leave(); tipTwo:over(); ticks(3)
+assert(not tipOne.shown and not tipTwo.shown, "no tooltip while sweeping across pills")
+ticks(10)
+assert(not tipOne.shown and tipTwo.shown, "the tooltip shows once the pointer has stayed")
+tipTwo:leave()
+assert(not tipTwo.shown, "and goes when it leaves")
+tipOne:over(); tipOne:leave(); ticks(15)
+assert(not tipOne.shown, "left before the delay: never shown")
 -- a running one says when it ends (the time is known: the mock game clock), a paused one doesn't
 assert(tipOne.text:find(", ends [%w ,]-%d%d:%d%d UTC$") and not tipTwo.text:find("ends"),
   "running pill: its end time: " .. tipOne.text)
@@ -158,6 +167,7 @@ assert(tipOne.text:find(", ends [%w ,]-%d%d:%d%d UTC$") and not tipTwo.text:find
 c[1].hooks[ui.Hook.ONCLICK](); logic()
 assert(MENU and objs[MENU] and MENU.added[1].label == "Pause", "pill menu has Pause first")
 assert(MENU.opts.x == 40 + 4 + (4 + 40) - 110 and MENU.opts.y == 120 + 4 + 26 + 22 + 2, "menu under the pill")
+assert(MENU:find(511) and MENU:find(512) and not MENU:find(501), "several per line: left / right arrows")
 MENU:find("Pause").fn(); logic()
 assert(LIVE["persistent-timers"][1].paused == true, "paused from the pill menu")
 c = cells(); c[2].hooks[ui.Hook.ONCLICK](); logic()

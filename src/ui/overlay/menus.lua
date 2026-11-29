@@ -40,10 +40,12 @@ local function newPanel(layer, x, y, width, lines)
 	})
 end
 
--- Timer `t`'s action menu at x, y on `layer`: Restart, Edit, Delete, and Up / Down
--- to reorder (with more than one timer). o: { pause (add Pause / Resume), index
--- and count (its place in the list), close() (closes this menu), moved() (it moved:
--- reopen the menu under it after the rebuild) }. Returns the menu's panel.
+-- Timer `t`'s action menu at x, y on `layer`: Restart, Edit, Delete, and arrows
+-- to reorder (with more than one timer): up / down while the overlay shows one
+-- timer per line, else left / right. o: { pause (add Pause / Resume), index and
+-- count (its place in the list), oneColumn (one timer per line), close() (closes
+-- this menu), moved() (it moved: reopen the menu under it after the rebuild) }.
+-- Returns the menu's panel.
 ---@return PrettyUI.Panel
 function M.actions(app, layer, x, y, t, o)
 	local actions = app.actions
@@ -65,12 +67,13 @@ function M.actions(app, layer, x, y, t, o)
 	item("Edit", actions.openEditor)
 	item("Delete", actions.confirmDelete)
 	if reorder then
-		-- Up and Down share a line. The menu reopens under the moved timer, so it
-		-- can be moved again straight away.
+		-- Back and forward share a line. The menu reopens under the moved timer, so
+		-- it can be moved again straight away.
 		local halfW = (itemW - MENU_GAP) // 2
 		-- A number makes SimpleButton draw that sprite as a centred icon: the game's
-		-- direction arrows (the ones PrettyUI's ARROW_UP / ARROW_DOWN buttons use).
-		local function move(icon, tip, delta, disabled, inline)
+		-- direction arrows (up / down are the ones PrettyUI's ARROW_UP / ARROW_DOWN
+		-- buttons use).
+		local function move(icon, delta, disabled, inline)
 			local b = m:AddSimpleButton(icon, app.defer(function()
 				o.close()
 				-- Only when it moved: no move means no rebuild, and a leftover
@@ -78,11 +81,13 @@ function M.actions(app, layer, x, y, t, o)
 				if actions.moveTimer(t, delta) then
 					o.moved()
 				end
-			end), { width = halfW, height = MENU_ITEM_H, iconSize = 16, inline = inline, tooltip = tip })
+			end), { width = halfW, height = MENU_ITEM_H, iconSize = 16, inline = inline })
 			b:SetDisabled(disabled)
 		end
-		move(id.Sprite.RS3_ICON_DIRECTION_UP_32PX_2, "Move up", -1, o.index == 1, false)
-		move(id.Sprite.RS3_ICON_DIRECTION_DOWN_32PX_2, "Move down", 1, o.index == o.count, true)
+		local back = o.oneColumn and id.Sprite.RS3_ICON_DIRECTION_UP_32PX_2 or id.Sprite.RS3_ICON_DIRECTION_LEFT_32PX_2
+		local forward = o.oneColumn and id.Sprite.RS3_ICON_DIRECTION_DOWN_32PX_2 or id.Sprite.RS3_ICON_DIRECTION_RIGHT_32PX_2
+		move(back, -1, o.index == 1, false)
+		move(forward, 1, o.index == o.count, true)
 	end
 	return m
 end

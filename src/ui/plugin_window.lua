@@ -338,7 +338,7 @@ function M.create(app)
 		-- The list's columns. Applied as the slider moves (the overlay rebuilds),
 		-- saved once it stops.
 		local columnHelp = "List only. Timers fill each line left to right, then the next, and the columns share"
-			.. " the overlay's width, never more of them than timers. While it's too narrow for"
+			.. " the overlay's width, never more of them than timers. While the overlay is too narrow for"
 			.. " them all, fewer show; widen it"
 			.. " to see the rest."
 		-- The label, with the game's info icon just after its text: hover the icon for

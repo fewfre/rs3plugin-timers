@@ -108,7 +108,8 @@ end
 --     endsAt(t) (a compact cell's end time), isSoundRepeating(t), and
 --     actions: restart(t), togglePause(t), stopSound(t)
 --   button(parent, sprite, tip, action, keepMenu) -> a SpriteButton the overlay keeps
---   track(tooltip)        a Tooltip.attach handle, destroyed with the panel
+--   delayedTip(target, parent, text) -> a tooltip that shows after a short
+--                         delay, destroyed with the panel
 --   forwardsWheel(component)  wheel turns over it scroll the cells
 --   toggleMenu(t)         open (or close) the timer's action menu under its cell
 --   menuOpenFor(t)        whether that menu is open
@@ -167,8 +168,7 @@ function M.build(host, content, t, spec)
 		cell.speaker:SetSize(SPEAKER, SPEAKER)
 		cell.speaker.clickthrough = true
 		cell.speaker.hidden = true
-		cell.tip = prettyui.Tooltip.attach(root, content, { text = Timers.displayName(t), placement = "above" })
-		host.track(cell.tip)
+		cell.tip = host.delayedTip(root, content, Timers.displayName(t))
 	else
 		-- Buttons go on the panel content, not the cell (the overlay's button()).
 		-- Pause / resume, or restart once done (refresh() keeps the icon in step).

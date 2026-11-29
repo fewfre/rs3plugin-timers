@@ -35,7 +35,7 @@ ticks(600 * 50 + 30)
 assert(#played == before + 1 and played[#played] == "#11", "all three finish: the fallback plays once: " .. (#played - before))
 -- the fallback the game no longer has is skipped for the next; with none left, nothing plays
 REMOVED_SOUNDS.CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3 = true
-assert(Sound2.alarmID("DOG_BARK_1") == 99 and Sound2.fallbackLabel() == "Info popup (Archaeology)", "next fallback: Info popup")
+assert(Sound2.alarmID("DOG_BARK_1") == 99 and Sound2.fallbackLabel() == "Info popup", "next fallback: Info popup")
 REMOVED_SOUNDS.ARCH_INFO_POPUP = true; REMOVED_SOUNDS.MTX91_CHALLENGE_GEMS_WIN = true
 assert(Sound2.alarmID("DOG_BARK_1") == nil and Sound2.fallbackLabel() == nil, "no fallback left: silent")
 REMOVED_SOUNDS.CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3 = nil; REMOVED_SOUNDS.ARCH_INFO_POPUP = nil; REMOVED_SOUNDS.MTX91_CHALLENGE_GEMS_WIN = nil

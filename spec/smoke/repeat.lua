@@ -133,7 +133,7 @@ assert(not stop.root.hidden and cell.x + timeText.x + timeText.width + 6 <= stop
 btn("AUDIO").action(); logic(); ticks(25)
 assert(timeText.x == cell.width // 2 - timeText.width // 2, "silenced: centred again: " .. timeText.x) end
 -- narrow (164), Pause and Restart share one button: Restart once done
-assert(btn("REFRESH") and btn("REFRESH").tooltip == "Restart" and not btn("PAUSE"), "narrow: the shared button restarts")
+assert(btn("REFRESH") and btn("REFRESH").tooltip.text == "Restart" and not btn("PAUSE"), "narrow: the shared button restarts")
 -- widened to 300 (284 inside): Pause, greyed out once done, and Restart of its own
 PANEL:SetSize(300, PANEL.opts.height); ticks(27)
 assert(btn("PAUSE") and btn("PAUSE").disabled and btn("REFRESH") and btn("REFRESH").tooltip.text == "Restart",

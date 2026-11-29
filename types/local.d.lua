@@ -114,3 +114,14 @@ function prettyui.FancyButton.getSize(text, options) end
 ---@param options? { categoryID?: "auto" }
 ---@return any
 function prettyui.NewComponent(nativeType, parent, options) end
+
+--- Shows a tooltip over `target` on hover. `hoverHandlers` (in the 1.3.x source,
+--- not the definitions) replaces that: `onMouseOver` instead of Show, and
+--- `onMouseLeave` instead of Hide; with an `onMouseLeave`, Hide only hides it,
+--- keeping it built for the next hover. Both run as PrettyUI.
+---@param target ui.Component
+---@param parent any
+---@param value string|PrettyUI.TooltipOptions|nil
+---@param hoverHandlers? { onMouseOver?: fun(tip: PrettyUI.Tooltip), onMouseLeave?: fun(tip: PrettyUI.Tooltip), followCursor?: boolean }
+---@return PrettyUI.Tooltip|nil
+function prettyui.Tooltip.attach(target, parent, value, hoverHandlers) end

@@ -23,7 +23,7 @@ local function warnIcon()
   for _, k in ipairs(PANEL.content.kids) do if k.spriteID == 503 then return k end end
 end
 local warnTip; for _, t in ipairs(TIPS) do if objs[t] and t.target == warnIcon() then warnTip = t end end
-assert(warnIcon() and warnIcon().enabled and warnTip and warnTip.text.text:find("only updates its clock"), "the (i) carries the tooltip")
+assert(warnIcon() and warnIcon().enabled and warnTip and warnTip.text:find("only updates its clock"), "the (i) carries the tooltip")
 assert(warnIcon().x == 4 + #warnLine().content * 7 + 4 and warnIcon().y == warnLine().y + 1,
   "...placed after the text: " .. tostring(warnIcon().x) .. ", " .. tostring(warnIcon().y))
 for _, t in ipairs(TIPS) do assert(not (objs[t] and t.target == warnLine()), "no tooltip on the text itself") end

@@ -34,7 +34,7 @@ local SOUNDS = {
 	{ label = "Heist alarm", name = "MAH3_HEIST_ALARM" },
 	{ label = "Obnoxious Buzz", name = "MTXFAIR17_ZOLTAN_MACHINE_HORN_SOUND" },
 
-	{ label = "Info popup (Archaeology)", name = "ARCH_INFO_POPUP" },
+	{ label = "Info popup", name = "ARCH_INFO_POPUP" },
 	{ label = "Research finished (Archaeology)", name = "ARCH_RESEARCH_FINISHED" },
 	{ label = "Discovery (Invention)", name = "INVENT_DISCOVERY_SUCCESS" },
 	{ label = "Whistle call (Agility)", name = "WHISTLE_CALL" },

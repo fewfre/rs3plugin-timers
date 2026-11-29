@@ -23,6 +23,20 @@ function M.native(kind, parent, root)
 	return prettyui.NewComponent(kind, parent, root and { categoryID = "auto" } or nil)
 end
 
+-- Set `component`'s mouse-over cursor (a config.Cursor entry or its number), as
+-- PrettyUI's Cursor.apply does; nothing if there's none.
+function M.setCursor(component, cursor)
+	local cursorID = type(cursor) == "number" and cursor or cursor and cursor.id
+	if not cursorID then
+		return
+	end
+	pcall(function()
+		component.opConfig:ClearOpCursors()
+		component.cursorConfig.mouseOverCursor = cursorID
+		component.opConfig:SetOpCursor(0, cursorID)
+	end)
+end
+
 -- A filled rectangle that lets clicks through.
 function M.rect(parent, rgba)
 	local r = M.native(ui.Rectangle, parent)
