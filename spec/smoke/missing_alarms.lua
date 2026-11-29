@@ -22,10 +22,10 @@ local mcombo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then mcombo
 assert(mcombo.o.entries[1].label == "Missing: DOG_BARK_1" and mcombo.o.entries[1].order == 0, "a Missing entry first: " .. mcombo.o.entries[1].label)
 assert(mcombo:GetSelectedID() == Sound2.MISSING_ID, "and selected")
 local note; for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("no longer available") then note = a end end
-assert(note and note.content:find("Achievement", 1, true), "the editor says it's missing and what plays instead: " .. tostring(note and note.content))
+assert(note and note.content:find("Twinkle", 1, true), "the editor says it's missing and what plays instead: " .. tostring(note and note.content))
 for _, i in ipairs(INSTANCES) do i.playing = false end
 mcombo:pick(Sound2.MISSING_ID); logic()
-assert(playingNames() == "#11", "previewing the Missing entry plays the fallback (Achievement): " .. playingNames())
+assert(playingNames() == "#11", "previewing the Missing entry plays the fallback (Twinkle): " .. playingNames())
 for _, i in ipairs(INSTANCES) do i.playing = false end
 WINDOW:find("Save").fn(); logic()
 assert(L()[1].sound == "DOG_BARK_1", "saving without a new pick keeps the key")

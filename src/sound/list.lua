@@ -15,9 +15,10 @@
 -- first of FALLBACK_SOUNDS the game has plays instead, and the editor says so.
 local SOUNDS = {
 	{ label = "None", key = "" },
-	{ label = "Achievement", name = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" },
+	-- The old achievement sound.
+	{ label = "Twinkle", name = "CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3" },
 	{ label = "Church bell", name = "CHURCH_BELL" },
-	{ label = "Carousel ding", name = "MTXFEST17_CAROUSEL_DINGNOCHEER_01" },
+	{ label = "Ship bell", name = "MTXFEST17_CAROUSEL_DINGNOCHEER_01" },
 	{ label = "Gem challenge win", name = "MTX91_CHALLENGE_GEMS_WIN" },
 	{ label = "Honk honk", name = "EASTER16_HONK_HONK" },
 	{ label = "Discordant horn", name = "AZZ_QUEST_DISCORDANT_HORN_01" },
@@ -108,7 +109,7 @@ local SOUNDS = {
 -- this list or from the game (until another is picked). The first of these the
 -- game still has, in case a game update removes one.
 local FALLBACK_SOUNDS = {
-	"CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3", -- Achievement
+	"CHEEVO_ACHIEVEMENT_COMPLETE_SOUND_V3", -- Twinkle
 	"ARCH_INFO_POPUP", -- Info popup
 	"MTX91_CHALLENGE_GEMS_WIN", -- Gem challenge win
 }

@@ -11,13 +11,13 @@ local function fresh(compact, layout)
   layerSub({ component = comp() })
   ticks(25)
 end
--- add a timer of `seconds` with the Achievement alarm and these checkboxes ticked
+-- add a timer of `seconds` with the Twinkle alarm and these checkboxes ticked
 local function add(name, seconds, boxes)
   VIEW:find("Add timer").fn(); logic()
   local f = fieldsOf(WINDOW)
   f[1].text = name; f[4].text = tostring(seconds)
   for _, a in ipairs(WINDOW.added) do
-    if a.GetSelectedID then for _, e in ipairs(a.o.entries) do if e.label == "Achievement" then a:pick(e.id) end end end
+    if a.GetSelectedID then for _, e in ipairs(a.o.entries) do if e.label == "Twinkle" then a:pick(e.id) end end end
     if a.IsSelected and boxes[a.choices[1].value] then a:click(a.choices[1].value) end
   end
   logic()

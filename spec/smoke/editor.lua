@@ -38,7 +38,7 @@ VIEW:find("Add timer").fn(); logic()
 local f = fieldsOf(WINDOW)
 f[1].text = "Shorten"; f[3].text = "1"; f[4].text = "30"
 local sc; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then sc = a end end
-for _, e in ipairs(sc.o.entries) do if e.label == "Achievement" then sc:pick(e.id) end end; logic()
+for _, e in ipairs(sc.o.entries) do if e.label == "Twinkle" then sc:pick(e.id) end end; logic()
 for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "notify" then a:click("notify") end end
 WINDOW:find("Add timer").fn(); logic()
 assert(db["persistent-timers"][1].notify == true, "the popup ticked")
