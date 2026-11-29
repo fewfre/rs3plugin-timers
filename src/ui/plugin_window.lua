@@ -273,8 +273,8 @@ function M.create(app)
 				actions.addXpTimer()
 				remount()
 			end))
-			InfoIcon.add(v, "A timer that starts over whenever you gain XP in any skill, and finishes once you"
-				.. " have gone its length without any, say when AFK skilling stops.",
+			InfoIcon.add(v, "A timer that starts over whenever you gain XP (in any skill, or one you pick),"
+				.. " and finishes once you have gone its length without any, say when AFK skilling stops.",
 				InfoIcon.BUTTON_ROW)
 		end
 		-- With the time from the PC's clock (src/time/sync.lua), neither chat access

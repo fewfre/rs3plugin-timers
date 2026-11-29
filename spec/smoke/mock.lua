@@ -66,7 +66,8 @@ id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_L
   Sprite={RS3_ICON_INFO_21PX_2=503, AIF_DROP_DOWN_ARROW=318, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_HUD_WINDOW_TOP_TILE=18196, RS3_HUD_WINDOW_BOTTOM_TILE=18197,
     RS3_CHILD_COMPACT_CLOSE_BUTTON=18444, RS3_CHILD_COMPACT_CLOSE_BUTTON_OVER=18445, RS3_ICON_TIMER_23PX=10432,
-    RS3_AUDIO_OPTION_ICONS_5=505} }
+    RS3_AUDIO_OPTION_ICONS_5=505, BP3_MISSION_ICON_SKILL_ATTACK=4588, BP3_MISSION_ICON_SKILL_FLETCHING=6904,
+    BP3_MISSION_ICON_SKILL_CONSTITUTION=4589} }
 config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) return #s * 7 end },
     -- "DONE": 36, 32, 31, 31, 24 (as in the client)
     NOTOSANS_BOLD_12 = { GetStringWidth = function(_, s) return #s * 9 end },
@@ -285,12 +286,23 @@ local function host(root)
   function h:AddComboBox(o) local c = { id = o.selectedID, o = o, entries = o.entries }
     function c:GetSelectedID() return self.id end
     local onChange = asPrettyUI(o.onChange)
-    function c:pick(i) self.id = i; onChange(self, i, "x") end
+    function c:pick(i) self.id = i; if onChange then onChange(self, i, "x") end end
     -- PrettyUI 1.3.0's ordered combo box: its list's entry-click handler selects, then closes
     if o.entries[1] and o.entries[1].order then
       c.open = false
-      function c:_Open() self.open = true; self.dropdown.root:MoveToFront() end
-      function c:Select(entryID, trigger) self.id = entryID; if trigger then onChange(self, entryID, "x") end return true end
+      -- opening empties the field: queued as PrettyUI's own text, whose content event
+      -- never comes (as in the client), then filtered
+      c._pendingInputContents = {}
+      function c:_Open() self.open = true; self._pendingInputContents[#self._pendingInputContents + 1] = ""
+        self:_Filter(""); self.dropdown.root:MoveToFront() end
+      -- the player's typing: PrettyUI's content handler skips its own queued text
+      function c:typeText(s)
+        for i, pending in ipairs(self._pendingInputContents) do
+          if pending == s then for _ = 1, i do table.remove(self._pendingInputContents, 1) end return end
+        end
+        self:_Filter(s)
+      end
+      function c:Select(entryID, trigger) self.id = entryID; if trigger and onChange then onChange(self, entryID, "x") end return true end
       function c:_Close() self.open = false end
       c.dropdown = { _onEntryClick = function(_, entryID) c:Select(entryID, true); c:_Close() end,
         entriesByID = {}, rebuilds = 0, root = comp(LAYER) }

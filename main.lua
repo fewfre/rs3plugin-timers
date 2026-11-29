@@ -32,7 +32,9 @@ local dev = require("src/dev")
 local activity = require("src/triggers/activity")
 local xp = require("src/triggers/xp")
 -- What restarts timers, by Timers.RESTART_ON key; each listens only while some
--- timer restarts on it (setActive), and take() says whether it happened this tick.
+-- timer restarts on it (setActive), and take() says whether it happened this tick
+-- (truthy). A source with matches(t, taken) restarts only the timers it accepts
+-- (an XP timer's skill).
 local restartSources = { activity = activity, xp = xp }
 -- One per trigger: a timer whose trigger had none would load but never restart.
 for trigger in pairs(Timers.RESTART_ON) do
@@ -549,8 +551,12 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- finished shows at once (and leaves the popup), the others at the next
 	-- refresh. Not saved: they start over at load.
 	for trigger, source in pairs(restartSources) do
-		if source.take() then
-			local wereDone = Timers.restartAllOn(timers, trigger)
+		local taken = source.take()
+		if taken then
+			local accepts = source.matches and function(t)
+				return source.matches(t, taken)
+			end
+			local wereDone = Timers.restartAllOn(timers, trigger, accepts)
 			if #wereDone > 0 then
 				for _, t in ipairs(wereDone) do
 					sound.stopRepeating(t)

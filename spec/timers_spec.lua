@@ -270,6 +270,44 @@ do
     "normalise: an unknown trigger is dropped")
   ok_(T.normalise({ { name = "x", length = 60, restartOn = "xp" } })[1].restartOn == "xp",
     "normalise: an XP timer is kept")
+  -- an XP timer's skill: kept only for an XP timer and a known skill
+  local sk = T.normalise({ { length = 60, restartOn = "xp", xpSkill = "FLETCHING" },
+    { length = 60, restartOn = "xp", xpSkill = "COMBAT" }, { length = 60, restartOn = "activity", xpSkill = "FLETCHING" } })
+  ok_(sk[1].xpSkill == "FLETCHING" and sk[2].xpSkill == nil and sk[3].xpSkill == nil,
+    "normalise: xpSkill kept for an XP timer's known skill, else any")
+  ok_(T.toStored({ sk[1] })[1].xpSkill == "FLETCHING", "toStored: xpSkill kept")
+  T.applyEdit(sk[1], { name = "x", length = 60, xpSkill = "MINING" })
+  ok_(sk[1].xpSkill == "MINING", "applyEdit: the skill changes")
+  T.applyEdit(sk[1], { name = "x", length = 60 })
+  ok_(sk[1].xpSkill == nil, "applyEdit: no skill is any skill")
+  T.applyEdit(sk[3], { name = "x", length = 60, xpSkill = "MINING" })
+  ok_(sk[3].xpSkill == nil, "applyEdit: only an XP timer takes a skill")
+  -- saving a timer with restartOn starts it over, whatever its state; paused stays paused
+  sk[1].remaining, sk[1].paused = 20, true
+  eq(T.applyEdit(sk[1], { name = "x", length = 90 }), false, "applyEdit: a restartOn timer doesn't finish")
+  ok_(sk[1].length == 90 and sk[1].remaining == 90 and sk[1].paused, "applyEdit: a paused restartOn timer starts over, paused")
+  sk[1].paused = false
+  T.applyEdit(sk[1], { name = "x", length = 90 })
+  ok_(sk[1].remaining == 90 and not sk[1].paused, "applyEdit: a running restartOn timer keeps running")
+  sk[3].remaining = 0
+  T.applyEdit(sk[3], { name = "x", length = 30 })
+  ok_(sk[3].length == 30 and sk[3].remaining == 30, "applyEdit: a finished restartOn timer starts over too")
+  ok_(#T.SKILLS == 29, "29 skills")
+  local seenIds = {}
+  for _, s in ipairs(T.SKILLS) do seenIds[s.id] = true end
+  local allIds = true
+  for i = 0, 28 do allIds = allIds and seenIds[i] == true end
+  ok_(allIds, "SKILLS: every SkillType number 0 to 28 once")
+  -- restartAllOn with a filter, as src/triggers/xp.lua's matches gives it
+  local xp = require("src/triggers/xp")
+  local fl, anyXp = T.new("f", 100), T.new("a", 100)
+  fl.restartOn, fl.xpSkill, anyXp.restartOn = "xp", "FLETCHING", "xp"
+  fl.remaining, anyXp.remaining = 10, 10
+  local attack = { [0] = true }
+  T.restartAllOn({ fl, anyXp }, "xp", function(t) return xp.matches(t, attack) end)
+  ok_(fl.remaining == 10 and anyXp.remaining == 100, "restartAllOn: Attack XP restarts the any-skill timer only")
+  T.restartAllOn({ fl }, "xp", function(t) return xp.matches(t, { [9] = true }) end)
+  ok_(fl.remaining == 100, "restartAllOn: Fletching XP restarts the Fletching timer")
   c.remaining = 50
   local pausedBack = T.normalise(T.toStored({ c }, 1000))[1]
   ok_(pausedBack.paused and pausedBack.remaining == 50, "normalise: a paused activity timer keeps what it had left")

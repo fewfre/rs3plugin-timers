@@ -153,6 +153,36 @@ local function filterInOneRebuild(combo, list)
 	end
 end
 
+-- Emptying the field after typing shows the whole list again. PrettyUI 1.3.3
+-- skips the field's content events for text it set itself, queueing that text
+-- (`_pendingInputContents`) until its event comes. Opening the list empties the
+-- field and queues "", but that event seems not to come in the client: the ""
+-- stays queued, and the player's own empty field is later skipped as it, so the
+-- list stays filtered (seen in the client, Nov 2026). Events come in order, so
+-- once the player's own text arrives (a _Filter call outside _Open), anything
+-- still queued is never coming: drop it. Runs as PrettyUI: upvalues only.
+local function dropStaleEchoes(combo)
+	if not (combo._Filter and combo._Open and type(combo._pendingInputContents) == "table") then
+		return
+	end
+	local filter, open = combo._Filter, combo._Open
+	local opening = false
+	combo._Filter = function(self, value)
+		if not opening then
+			self._pendingInputContents = {}
+		end
+		filter(self, value)
+	end
+	combo._Open = function(self, clearInput)
+		opening = true
+		local ok, err = pcall(open, self, clearInput)
+		opening = false -- also after an error, or the clearing would stop for good
+		if not ok then
+			error(err, 0)
+		end
+	end
+end
+
 -- Keep the list open after a pick, so sounds can be previewed one after another.
 -- PrettyUI closes the list from the handler it gives it for entry clicks (select,
 -- then close); swap in one that only selects. It closes with its arrow button,
@@ -219,11 +249,49 @@ local function closeOnClickElsewhere(combo, list, w)
 	end
 end
 
+-- An XP timer's skill list: each skill's icon beside its name, from the cache's
+-- BP3_MISSION_ICON_SKILL_ sprites (one style, every skill); the key, except where
+-- the game's name for the skill differs.
+local SKILL_SPRITES = { HITPOINTS = "CONSTITUTION" }
+
+-- A skill's icon (a sprite number), or nil if the client doesn't know the name.
+local function skillSprite(key)
+	local name = "BP3_MISSION_ICON_SKILL_" .. (SKILL_SPRITES[key] or key)
+	local ok, value = pcall(function()
+		return id.Sprite[name]
+	end)
+	return ok and math.type(value) == "integer" and value > 0 and value or nil
+end
+
+-- Put the skills' icons on the skill list's rows (entry i is Timers.SKILLS[i]).
+-- The combo passes only labels on to its list, so they're set on the list itself
+-- (PrettyUI 1.3.x internals: `dropdown`, its `entriesByID`, which its rows are
+-- drawn from with a 16 px icon each, and _RebuildRows), with one rebuild for all;
+-- List:SetEntryIcon would rebuild every row for each. Skipped if they aren't there.
+local function addSkillIcons(combo)
+	local list = (combo --[[@as table]]).dropdown
+	if type(list) ~= "table" or type(list.entriesByID) ~= "table" or type(list._RebuildRows) ~= "function" then
+		return
+	end
+	local any = false
+	for i, skill in ipairs(Timers.SKILLS) do
+		local entry = list.entriesByID[i]
+		local sprite = type(entry) == "table" and skillSprite(skill.key)
+		if sprite then
+			entry.icon = sprite
+			any = true
+		end
+	end
+	if any then
+		list:_RebuildRows()
+	end
+end
+
 -- app fields used:
 --   layer() -> parent, settings (the default colours), defer(fn)
 --   actions: saveTimer(timer?, fields)
 --     fields = { name, length, notify, pulse, repeats, repeatSound, buffBar?,
---                fillColour?, doneColour?, sound? } (Timers.applyEdit)
+--                fillColour?, doneColour?, sound?, xpSkill? } (Timers.applyEdit)
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local editing = nil -- the timer being edited, or the preset being added; nil when adding a blank one
@@ -295,10 +363,32 @@ function M.create(app)
 			w:AddText("Starts over whenever you click, press a key, or move the mouse over the"
 				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
 				.. current)
-		elseif timer and timer.restartOn == "xp" then
-			-- An XP timer (the plugin window's "Add XP timer", src/triggers/xp.lua).
-			w:AddText("Starts over whenever you gain XP in any skill, so it finishes once you have"
-				.. " gone this long without any.")
+		end
+		-- An XP timer (the plugin window's "Add XP timer", src/triggers/xp.lua): the
+		-- skill whose XP restarts it, or any (entry 0; the rest are Timers.SKILLS).
+		local skillCombo ---@type PrettyUI.ComboBox?
+		if timer and timer.restartOn == "xp" then
+			w:AddText("Starts over whenever you gain XP in the skill below (or any skill), so it"
+				.. " finishes once you have gone this long without any.")
+			w:AddText({ text = "Skill", marginTop = 4 })
+			local entries, selected = { { label = "Any skill", id = 0, order = 0 } }, 0
+			for i, skill in ipairs(Timers.SKILLS) do
+				entries[#entries + 1] = { label = skill.label, id = i, order = i }
+				if skill.key == timer.xpSkill then
+					selected = i
+				end
+			end
+			-- `order` keeps "Any skill" first and the skills A to Z, as listed.
+			skillCombo = w:AddComboBox({ entries = entries, selectedID = selected, maxVisibleEntries = 14 })
+			addSkillIcons(skillCombo)
+			-- Typing filters it in one rebuild (emptied, the whole list again), and a
+			-- click elsewhere closes it, as the alarm list does (below).
+			local skillInternals = skillCombo --[[@as table]]
+			if type(skillInternals.dropdown) == "table" then
+				filterInOneRebuild(skillInternals, skillInternals.dropdown)
+				dropStaleEchoes(skillInternals)
+				closeOnClickElsewhere(skillInternals, skillInternals.dropdown, w)
+			end
 		end
 		local errorText = w:AddText({ text = "", colour = ERROR_COLOUR, maxLines = 1 })
 
@@ -439,12 +529,14 @@ function M.create(app)
 			end
 		end), { inline = true })
 
-		-- The alarm list: filtered with one rebuild, kept open after a pick so sounds can
-		-- be previewed one after another, and closed by a click elsewhere in the window.
+		-- The alarm list: filtered with one rebuild (emptied, the whole list again), kept
+		-- open after a pick so sounds can be previewed one after another, and closed by
+		-- a click elsewhere in the window.
 		local comboInternals = soundCombo --[[@as table]]
 		local list = comboInternals.dropdown
 		if type(list) == "table" then
 			filterInOneRebuild(comboInternals, list)
+			dropStaleEchoes(comboInternals)
 			keepOpenAfterPick(comboInternals, list)
 			closeOnClickElsewhere(comboInternals, list, w)
 		end
@@ -490,6 +582,8 @@ function M.create(app)
 				doneColour = ownColour(donePicker, colours.done, Colour.doneOf(nil, app.settings)),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
+				-- An XP timer's skill (nil: any skill).
+				xpSkill = skillCombo and (Timers.SKILLS[skillCombo:GetSelectedID()] or {}).key,
 			})
 			-- Close (destroyOnClose) rather than Destroy: it is PrettyUI's own path
 			-- for closing a window from one of its buttons.

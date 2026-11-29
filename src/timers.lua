@@ -40,6 +40,7 @@ Timers.DEFAULT_SOUND = ""
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
 ---@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/)
+---@field xpSkill string? an XP timer's skill (a Timers.SKILLS key; nil: any skill)
 ---@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
 ---@field repeatSound boolean once finished, its alarm plays every Timers.SOUND_EVERY s until dismissed
 
@@ -72,6 +73,8 @@ function Timers.new(name, length)
 		-- logout), "xp" for its "Add XP timer". Set only on such a preset; the add
 		-- window keeps it when saving one (actions.saveTimer).
 		restartOn = nil,
+		-- An XP timer's skill (Timers.SKILLS), nil for any: only XP in it restarts it.
+		xpSkill = nil,
 	}
 end
 
@@ -82,10 +85,57 @@ Timers.SOUND_EVERY = 5
 Timers.BUFF_BARS = { buff = true, debuff = true }
 
 -- What can restart a timer (its `restartOn`): "activity", any player input
--- (src/triggers/activity.lua); "xp", an XP gain in any skill (src/triggers/xp.lua). Such a timer
+-- (src/triggers/activity.lua); "xp", an XP gain (in its `xpSkill`, else any skill:
+-- src/triggers/xp.lua). Such a timer
 -- counts from login: it starts over at load, and clock catch-ups skip it. Each
 -- needs its module in main.lua's restartSources (checked at load).
 Timers.RESTART_ON = { activity = true, xp = true }
+
+-- The skills an XP timer can watch, in the editor's order: the key is the
+-- SkillType name, `id` its number (the official docs' SkillType, which
+-- Event.SkillTransmit's `skill` gives), and `label` the game's name for it.
+Timers.SKILLS = {
+	{ key = "AGILITY", id = 16, label = "Agility" },
+	{ key = "ARCHAEOLOGY", id = 27, label = "Archaeology" },
+	{ key = "ATTACK", id = 0, label = "Attack" },
+	{ key = "HITPOINTS", id = 3, label = "Constitution" },
+	{ key = "CONSTRUCTION", id = 22, label = "Construction" },
+	{ key = "COOKING", id = 7, label = "Cooking" },
+	{ key = "CRAFTING", id = 12, label = "Crafting" },
+	{ key = "DEFENCE", id = 1, label = "Defence" },
+	{ key = "DIVINATION", id = 25, label = "Divination" },
+	{ key = "DUNGEONEERING", id = 24, label = "Dungeoneering" },
+	{ key = "FARMING", id = 19, label = "Farming" },
+	{ key = "FIREMAKING", id = 11, label = "Firemaking" },
+	{ key = "FISHING", id = 10, label = "Fishing" },
+	{ key = "FLETCHING", id = 9, label = "Fletching" },
+	{ key = "HERBLORE", id = 15, label = "Herblore" },
+	{ key = "HUNTER", id = 21, label = "Hunter" },
+	{ key = "INVENTION", id = 26, label = "Invention" },
+	{ key = "MAGIC", id = 6, label = "Magic" },
+	{ key = "MINING", id = 14, label = "Mining" },
+	{ key = "NECROMANCY", id = 28, label = "Necromancy" },
+	{ key = "PRAYER", id = 5, label = "Prayer" },
+	{ key = "RANGED", id = 4, label = "Ranged" },
+	{ key = "RUNECRAFTING", id = 20, label = "Runecrafting" },
+	{ key = "SLAYER", id = 18, label = "Slayer" },
+	{ key = "SMITHING", id = 13, label = "Smithing" },
+	{ key = "STRENGTH", id = 2, label = "Strength" },
+	{ key = "SUMMONING", id = 23, label = "Summoning" },
+	{ key = "THIEVING", id = 17, label = "Thieving" },
+	{ key = "WOODCUTTING", id = 8, label = "Woodcutting" },
+}
+-- Timers.SKILLS entries by key.
+Timers.SKILL_BY_KEY = {}
+for _, skill in ipairs(Timers.SKILLS) do
+	Timers.SKILL_BY_KEY[skill.key] = skill
+end
+
+-- A valid xpSkill for a timer that restarts on `restartOn`: `key` for an XP timer
+-- and a known skill, else nil (any skill).
+local function cleanSkill(restartOn, key)
+	return restartOn == "xp" and Timers.SKILL_BY_KEY[key] and key or nil
+end
 
 -- A bar colour as stored (src/ui/colour.lua): six hex digits, upper case ("2F5F7F"),
 -- or nil for none (anything else). Strings, as PersistentDB keeps numbers as 32-bit
@@ -175,13 +225,15 @@ function Timers.restart(t)
 end
 
 -- Restart the timers that restart on `trigger` (a Timers.RESTART_ON key) and are
--- counting or finished (paused ones stay as they are), as it happens. Returns the
--- ones that had finished (a list, maybe empty), so the caller can redraw at once
--- and take them off the popup; the rest is only a new time, drawn at the next refresh.
-function Timers.restartAllOn(list, trigger)
+-- counting or finished (paused ones stay as they are), as it happens. `accepts(t)`
+-- (optional) narrows it further (an XP timer's skill). Returns the ones that had
+-- finished (a list, maybe empty), so the caller can redraw at once and take them
+-- off the popup; the rest is only a new time, drawn at the next refresh.
+function Timers.restartAllOn(list, trigger, accepts)
 	local wereDone = {}
 	for _, t in ipairs(list) do
-		if t.restartOn == trigger and not t.paused and t.remaining < t.length then
+		if t.restartOn == trigger and not t.paused and t.remaining < t.length
+			and (not accepts or accepts(t)) then
 			if t.remaining <= 0 then
 				wereDone[#wereDone + 1] = t
 			end
@@ -218,9 +270,11 @@ function Timers.move(list, timer, delta)
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
--- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound? }
--- (sound nil keeps the current one). Like Alt1, which kept the start time:
--- elapsed time is kept when the length changes. A timer whose new length is
+-- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound?, xpSkill? }
+-- (sound nil keeps the current one; xpSkill counts only for an XP timer). A timer
+-- with `restartOn` starts over, as at its trigger (a paused one stays paused).
+-- Otherwise, like Alt1, which kept the start time: elapsed time is kept when the
+-- length changes. A timer whose new length is
 -- already used up finishes there and then (paused or not): returns true, so the
 -- caller fires its finish (alarm, popup); a repeating one goes on into its next
 -- round. A finished timer stays finished until restarted, unless the edit turns
@@ -235,8 +289,16 @@ function Timers.applyEdit(t, fields)
 	t.fillColour = Timers.cleanColour(fields.fillColour)
 	t.doneColour = Timers.cleanColour(fields.doneColour)
 	t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
+	t.xpSkill = cleanSkill(t.restartOn, fields.xpSkill)
 	if fields.sound ~= nil then
 		t.sound = fields.sound
+	end
+	if t.restartOn then
+		local paused = t.paused
+		t.length = fields.length or t.length
+		Timers.restart(t)
+		t.paused = paused
+		return false
 	end
 	if fields.length and fields.length ~= t.length then
 		if Timers.isWaiting(t) then
@@ -456,6 +518,7 @@ function Timers.normalise(list)
 				doneColour = Timers.cleanColour(t.doneColour),
 				buffBar = Timers.BUFF_BARS[t.buffBar] and t.buffBar or nil,
 				restartOn = Timers.RESTART_ON[t.restartOn] and t.restartOn or nil,
+				xpSkill = cleanSkill(t.restartOn, t.xpSkill),
 				repeats = t.repeats == true and not Timers.RESTART_ON[t.restartOn],
 				repeatSound = t.repeatSound == true,
 			}
@@ -493,6 +556,7 @@ function Timers.toStored(list, now, nowFor)
 			doneColour = t.doneColour,
 			buffBar = t.buffBar,
 			restartOn = t.restartOn,
+			xpSkill = t.xpSkill,
 			repeats = t.repeats == true,
 			repeatSound = t.repeatSound == true,
 		}

@@ -81,9 +81,10 @@ Picked in the plugin window or from the header's layout button.
 - **Bar colours**, running and finished: colour pickers. Default puts both back
   to the plugin window's defaults.
 
-Editing keeps the time already elapsed, as Alt1 did. A running timer whose new
-length is already used up finishes at once (alarm and popup as usual); a finished
-timer stays finished, unless the edit turns Repeat on, which starts it.
+Saving a logout or XP timer starts it over (a paused one stays paused). Editing
+any other keeps the time already elapsed, as Alt1 did. A running timer whose new length is already used up
+finishes at once (alarm and popup as usual); a finished timer stays finished,
+unless the edit turns Repeat on, which starts it.
 
 ### When a timer finishes
 
@@ -130,9 +131,11 @@ The ribbon icon opens it:
   (4 if it can't be read). It starts over at login, which resets the game's idle
   timer. The game doesn't log you out in combat, so it may go off while you're
   still fighting.
-- **XP timer**: starts over whenever you gain XP in any skill, so it goes off once
-  you've gone its length (2 minutes to start with) without any: AFK skilling that
-  stopped, say.
+- **XP timer**: starts over whenever you gain XP, so it goes off once you've gone
+  its length (2 minutes to start with) without any: AFK skilling that stopped, say.
+  Its Skill list (in the add or edit window, each skill with its icon) picks the
+  skill that counts, or Any skill, so combat XP doesn't keep a "fletching stopped"
+  timer going.
 
 Both open in the add window, filled in, so you can pick how they tell you, and
 both start over at login.
@@ -393,8 +396,10 @@ Not yet confirmed:
   drag, thin bar and resize edges follow the game's lock in either mode.
 - **The logout timer** as a whole (what it sees of your activity was checked in
   the client with a probe; see src/triggers/activity.lua).
-- **The XP timer** beyond its restart (gaining XP resets it in the client): whether
-  Event.SkillTransmit fires for every skill at login (src/triggers/xp.lua).
+- **The XP timer** beyond its restart (gaining XP resets it in the client, any
+  skill or a picked one): whether Event.SkillTransmit fires for every skill at
+  login, and that its `skill` is the docs' SkillType number for every skill, not
+  only the few tried (src/triggers/xp.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
 - **Chat access allowed in the Plugin Hub mid-session** (only should it be offered
@@ -411,8 +416,11 @@ Not yet confirmed:
   (`panel.dock.top` ... `bottomRight`, hidden with the border),
   `panel.dockDragLayer` (Alt over the overlay shows the hidden border),
   `panel.dockBounds`, `Window.titleDrag`, the combo box's `dropdown._onEntryClick`,
-  `_Filter`, `_Open`, `_Close` and `dropdown._RebuildRows`, and a BuffBar entry's
+  `_Filter`, `_Open`, `_Close`, `dropdown._RebuildRows` and `dropdown.entriesByID`
+  (the skill list's icons), and a BuffBar entry's
   background through `handle._bar.entriesByID[handle._id]`, as PrettyUI's own
-  handle methods find it. They're declared, marked internal, in `types/local.d.lua`,
-  except the BuffBar entry, read through checks in src/ui/buff_bar.lua (without it,
-  the buff bar entry doesn't pulse).
+  handle methods find it. The panel and window ones are declared, marked
+  internal, in `types/local.d.lua`; the combo box's are read through checks in
+  src/ui/editor.lua (without them, the lists work as PrettyUI's own), and the
+  BuffBar entry through checks in src/ui/buff_bar.lua (without it, the buff bar
+  entry doesn't pulse).

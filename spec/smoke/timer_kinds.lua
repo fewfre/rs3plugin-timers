@@ -126,11 +126,17 @@ assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
 assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
 assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "02", "filled in: No XP, 2 minutes")
 r.note = false
-for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in any skill", 1, true) then r.note = true end end
+for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in the skill below", 1, true) then r.note = true end end
 assert(r.note, "the edit window says what it does")
+r.skillCombo = function() for _, a in ipairs(WINDOW.added) do if a.GetSelectedID and a.o.entries[1].label == "Any skill" then return a end end end
+assert(r.skillCombo() and r.skillCombo():GetSelectedID() == 0 and #r.skillCombo().o.entries == 30,
+  "a skill list: Any skill (picked) and the 29 skills")
+-- picked before adding: kept (Attack, which the XP below is in)
+for _, e in ipairs(r.skillCombo().o.entries) do if e.label == "Attack" then r.skillCombo():pick(e.id) end end
 WINDOW:find("Add timer").fn(); logic()
 r.t = db["persistent-timers"][3]
-assert(r.t and r.t.restartOn == "xp" and r.t.length == 120, "added: an XP timer, 2 minutes")
+assert(r.t and r.t.restartOn == "xp" and r.t.length == 120 and r.t.xpSkill == "ATTACK",
+  "added: an XP timer for Attack, 2 minutes")
 assert(PROBE_SUBS.SkillTransmit[r.sub] and PROBE_SUBS.KeyDown["persistent-timers-activity"],
   "listening for XP, and for activity (the logout timer)")
 r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
@@ -161,3 +167,59 @@ assert(PROBE_SUBS.SkillTransmit[r.sub], "after a reload: listening again")
 assert(r.time() == "02:00" or r.time() == "01:59", "after a reload: the full length: " .. tostring(r.time()))
 PluginShutdown()
 print("OK: XP timer")
+
+-- an XP timer for one skill: XP in another (combat) doesn't restart it, its own does
+db["persistent-timers"] = { { name = "Fletch", length = 120, remaining = 120, restartOn = "xp", xpSkill = "FLETCHING" } }
+db["persistent-timers-clock"] = {}
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+r.fletchTime = function() local row = r.row("Fletch"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
+ticks(30 * 50)
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 600, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+ticks(25)
+assert(tostring(r.fletchTime()):find("^01:2"), "Attack XP: keeps counting: " .. tostring(r.fletchTime()))
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 9, oldXP = 500, newXP = 510, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+ticks(25)
+assert(r.fletchTime() == "02:00" or r.fletchTime() == "01:59", "Fletching XP: starts over: " .. tostring(r.fletchTime()))
+-- the edit window shows it picked; saving starts it over; switched to Any skill,
+-- Attack XP restarts it too
+ticks(30 * 50)
+btn("MENU").action(); logic()
+MENU:find("Edit").fn(); logic()
+r.fletching = 0; for i, e in ipairs(r.skillCombo().o.entries) do if e.label == "Fletching" then r.fletching = e.id end end
+assert(r.fletching > 0 and r.skillCombo():GetSelectedID() == r.fletching, "the edit window has Fletching picked")
+r.rows = r.skillCombo().dropdown
+r.agility = r.skillCombo().o.entries[2] -- Agility: no sprite of that name in the mock
+assert(r.rows.entriesByID[r.fletching].icon == 6904 and r.rows.entriesByID[0].icon == nil
+  and r.agility.label == "Agility" and r.rows.entriesByID[r.agility.id].icon == nil and r.rows.rebuilds == 1,
+  "skill icons on the list's rows (none for Any skill, or a name the client lacks), in one rebuild")
+-- typing filters in one rebuild; a click elsewhere in the window closes it
+r.skillCombo():_Filter("fle")
+assert(r.rows.rebuilds == 2 and r.rows.entriesByID[r.fletching].visible and not r.rows.entriesByID[r.agility.id].visible,
+  "skill filter: one rebuild, Fletching shown, Agility hidden")
+r.skillCombo():_Filter("")
+-- one letter typed, then deleted: the whole list again (PrettyUI's queued "" from
+-- opening, whose event never came, would skip the empty field)
+r.skillCombo():_Open()
+r.skillCombo():typeText("f"); r.skillCombo():typeText("")
+r.shown = 0; for _, e in pairs(r.rows.entriesByID) do if e.visible then r.shown = r.shown + 1 end end
+assert(r.shown == 30, "typed and deleted: the whole list: " .. r.shown)
+r.skillCombo():_Close()
+r.skillCombo():_Open()
+r.catcher = nil
+for _, k in ipairs(WINDOW.root.kids) do if k.hooks and k.hooks[ui.Hook.ONCLICK] and not k.hidden and not k.dead then r.catcher = k end end
+assert(r.skillCombo().open and r.catcher, "skill list open: a click catcher shown")
+r.catcher.hooks[ui.Hook.ONCLICK]()
+assert(not r.skillCombo().open and r.catcher.hidden, "a click elsewhere closes the skill list")
+assert(tostring(r.fletchTime()):find("^01:"), "before saving: 01:xx: " .. tostring(r.fletchTime()))
+r.skillCombo():pick(0); logic()
+WINDOW:find("Save").fn(); logic()
+assert(db["persistent-timers"][1].xpSkill == nil, "saved for any skill")
+assert(r.fletchTime() == "02:00", "saved: starts over: " .. tostring(r.fletchTime()))
+ticks(30 * 50)
+PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 600, newXP = 700, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
+ticks(25)
+assert(r.fletchTime() == "02:00" or r.fletchTime() == "01:59", "any skill: Attack XP starts it over: " .. tostring(r.fletchTime()))
+PluginShutdown()
+print("OK: XP timer for one skill")
