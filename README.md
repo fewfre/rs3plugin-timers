@@ -220,14 +220,15 @@ persistent-timers/
         layout.lua       #   its layouts, how cells fit a width, and "Auto-fit width"
         notices.lua      #   the notice line (the time unknown, the game clock hidden)
         menus.lua        #   a timer's action menu, and the layout menu
-      editor.lua         # PrettyUI add/edit Window
-      plugin_window.lua  # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
-      popup.lua          # movable "timer finished" popup (PrettyUI Window)
-      buff_bar.lua       # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
-      colour.lua         # bar colours and the finished-timer pulse (pure)
-      interface.lua      # whether a game interface is still loaded
-      textfit.lua        # cut labels to a pixel width with "..."
-      info_icon.lua      # the game's info icon after a control, carrying its tooltip
+      editor.lua           # PrettyUI add/edit Window
+      fancy_combo_box.lua  # PrettyUI's combo box with our list fixes (filtering, closing, icons)
+      plugin_window.lua    # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
+      popup.lua            # movable "timer finished" popup (PrettyUI Window)
+      buff_bar.lua         # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
+      colour.lua           # bar colours and the finished-timer pulse (pure)
+      interface.lua        # whether a game interface is still loaded
+      textfit.lua          # cut labels to a pixel width with "..."
+      info_icon.lua        # the game's info icon after a control, carrying its tooltip
   spec/*_spec.lua        # offline tests of the pure modules (timers, settings and colours; the clock)
   spec/ui_smoke.lua      # headless run of main.lua against a mocked client + PrettyUI:
   spec/smoke/            #   the mock (mock.lua) and the checks, one file per area
@@ -416,11 +417,11 @@ Not yet confirmed:
   (`panel.dock.top` ... `bottomRight`, hidden with the border),
   `panel.dockDragLayer` (Alt over the overlay shows the hidden border),
   `panel.dockBounds`, `Window.titleDrag`, the combo box's `dropdown._onEntryClick`,
-  `_Filter`, `_Open`, `_Close`, `dropdown._RebuildRows` and `dropdown.entriesByID`
-  (the skill list's icons), and a BuffBar entry's
-  background through `handle._bar.entriesByID[handle._id]`, as PrettyUI's own
-  handle methods find it. The panel and window ones are declared, marked
-  internal, in `types/local.d.lua`; the combo box's are read through checks in
-  src/ui/editor.lua (without them, the lists work as PrettyUI's own), and the
-  BuffBar entry through checks in src/ui/buff_bar.lua (without it, the buff bar
-  entry doesn't pulse).
+  `_Filter`, `_Open`, `_Close`, `_pendingInputContents`, `dropdown._RebuildRows`
+  and `dropdown.entriesByID` (the skill list's icons) with its window's `overlays`,
+  and a BuffBar entry's background through `handle._bar.entriesByID[handle._id]`,
+  as PrettyUI's own handle methods find it. The panel and window ones are
+  declared, marked internal, in `types/local.d.lua`; the combo box's are read
+  through checks in src/ui/fancy_combo_box.lua (without them, the lists work as
+  PrettyUI's own), and the BuffBar entry through checks in src/ui/buff_bar.lua
+  (without it, the buff bar entry doesn't pulse).
