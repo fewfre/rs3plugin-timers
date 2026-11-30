@@ -128,6 +128,10 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   the resize edges stop showing and Alt-drag stops.
 - `AddSprite` (PrettyUI 1.3.0's Sprite) sets `root.sprite`, which the client doesn't draw:
   set `root.spriteID` too (src/ui/info_icon.lua does).
+- A Slider places its handle from its track's width when made, before the client has
+  sized a full-width track, and again only when its value changes: at its max the handle
+  didn't show. src/ui/plugin_window.lua sets each slider to another value and back a tick
+  after building (seen in the client, Nov 2026).
 - A SpriteButton (anything with a tooltip) needs a PrettyUI content container as its parent
   (`panel.content`, `window.content`), not a native layer made with `NewComponent`: its
   tooltip builds a container there, and PrettyUI errors "this parent cannot host a content

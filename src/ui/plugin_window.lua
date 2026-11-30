@@ -250,6 +250,29 @@ function M.create(app)
 		end
 	end
 
+	-- The sliders' handles placed again, a tick after the window is built. PrettyUI
+	-- places a handle from its track's width when the slider is made, before the client
+	-- has sized that track (it's a share of the window's width): the max columns
+	-- slider's handle, at its default (the max), didn't show. Set to another value and
+	-- back (no onChange), as only a change places it again. That shows it (seen in the
+	-- client, Nov 2026).
+	local relayoutSliders = app.defer(function()
+		if not loaded() then
+			return
+		end
+		-- Each to a bound it isn't at (any other value could round to the same).
+		local function relayout(slider, low, high)
+			if slider then
+				local value = slider:GetValue()
+				slider:SetValue(value == low and high or low, false)
+				slider:SetValue(value, false)
+			end
+		end
+		relayout(columnSlider, 1, Settings.COLUMNS_MAX)
+		relayout(opacitySlider, 0, 100)
+		relayout(customVolumeSlider, 0, 100)
+	end)
+
 	-- Event.ContentLayerReady handler.
 	-- `keepMore`: keep the other timer kinds showing (a rebuild); a fresh window
 	-- starts with them hidden.
@@ -569,6 +592,7 @@ function M.create(app)
 			end))
 			addHint(v, "Dev plugins only. Crashes the game client, with no shutdown and no save: to test what a crash leaves behind, such as the login music volume Custom volume holds.")
 		end
+		relayoutSliders()
 	end
 
 	-- Tick or untick a one-choice checkbox to match its setting, changed elsewhere
