@@ -4,7 +4,7 @@ Usage (from anywhere; reads the cache read-only, writes only the CSV):
     python -I tools/sound_names.py out.csv [path\\to\\js5-67.jcache]
 
 The default cache path is the beta client's. The CSV (id,name) is Jagex data:
-keep it out of the repo. See README.md, "Game sound IDs", for the format.
+keep it out of the repo. See tools/README.md, "Game sound IDs", for the format.
 """
 
 import csv

@@ -1,0 +1,72 @@
+# What's been checked in the client
+
+What has been seen working in the beta client, and what has only run headless
+(`spec/ui_smoke.lua`) or been read from source. In the code, `ponytail:` comments
+mark behaviour not yet verified in the client.
+
+## Seen working in the beta client
+
+- the overlay (rows, buttons, action menu, Alt-drag, resizing, tooltips), the list
+  and cards layouts and their compact versions, and wide rows' own Restart button;
+- the add/edit window, the game-sound alarms (looked up by name) and the
+  missing-sound fallback, and finish popups;
+- timers' own bar colours and their in-step pulse (not yet the plugin window's
+  default colours);
+- buff bar entries: the font per icon size, the background pulse, removal on restart
+  or delete, and switching interface mode, hopping worlds or logging out with one
+  showing (src/ui/buff_bar.lua says what guards the logout);
+- catch-up for time logged out, from the game clock (shown) and from chat
+  timestamps (also with chat timestamps hidden);
+- repeating timers (Repeat, and turning it on for a finished one), and "Repeat
+  sound until dismissed" with its ways to stop (the speaker buttons on rows and
+  cards, the compact marker and click, the popup's X, the plugin window's speaker).
+
+## Not yet confirmed
+
+- **Loading screens.** Timers count down per `Event.Logic` tick. If ticks pause
+  during loading screens, the time lost is only corrected by the game clock's next
+  minute change, which needs the clock shown; with only chat access, nothing
+  corrects it mid-session. Probably seconds at most.
+- **The row padding** and the "game clock hidden" notice line.
+- **PrettyUI 1.4.0** (tagged 24 Nov 2026, in review; the client has 1.3.3). From
+  its source: on the world map it hides every top-level component it built,
+  including the panel, our drag layer and the thin bar's X, and the overlay also
+  hides those two with the panel. It wraps titles and text, which may change the
+  plugin window's and the edit window's layout, and snaps dragged windows (the
+  editor and the finish popup) to screen edges and other windows.
+- **Classic UI mode.** PrettyUI 1.3.2+ ignores the game's interface lock there,
+  and 1.4.0 locks its components there unless its own "Unlock PrettyUI in classic
+  UI mode" setting is on (Alt-drag and resizing included). The overlay's header
+  drag, thin bar and resize edges follow the game's lock in either mode.
+- **The logout timer** as a whole (what it sees of your activity was checked in
+  the client with a probe; see src/triggers/activity.lua).
+- **The XP timer** beyond its restart (gaining XP resets it in the client, any
+  skill or a picked one): whether Event.SkillTransmit fires for every skill at
+  login, and that its `skill` is the docs' SkillType number for every skill, not
+  only the few tried (src/triggers/xp.lua).
+- **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
+  (spec/ui_smoke.lua).
+- **Chat access allowed in the Plugin Hub mid-session** (only should it be offered
+  again; while timers wait for the time): whether the client grants it without a
+  reload. Granted from a dev plugin's "Chat access" checkbox instead, the line goes
+  out and the timers settle (seen in the client, Nov 2026).
+- **The game clock alone**: with "Use PC clock" and "Chat access" both unticked
+  (the latter revokes `chatAccess` with `ppd`), no chat line, catch-up from the
+  game clock only, and the notice when the clock is hidden.
+- **PrettyUI internals**, read from its source (1.3.x; each also in 1.4.0) rather
+  than its docs, so an update could change them: the `dockResize` handles
+  (src/ui/overlay/resize_handles.lua), `Tooltip.attach`'s hover handlers
+  (src/ui/delayed_tooltip.lua),
+  `panel.dock.scroll` (its `scrollbarVisible`, and the `_onScrollWheel` handler
+  wheel turns are forwarded to), `panel.dock.container`, the frame sprites
+  (`panel.dock.top` ... `bottomRight`, hidden with the border),
+  `panel.dockDragLayer` (Alt over the overlay shows the hidden border),
+  `panel.dockBounds`, `Window.titleDrag`, the combo box's `dropdown._onEntryClick`,
+  `_Filter`, `_Open`, `_Close`, `_pendingInputContents`, `dropdown._RebuildRows`
+  and `dropdown.entriesByID` (the skill list's icons) with its window's `overlays`,
+  and a BuffBar entry's background through `handle._bar.entriesByID[handle._id]`,
+  as PrettyUI's own handle methods find it. The panel and window ones are
+  declared, marked internal, in `types/local.d.lua`; the combo box's are read
+  through checks in src/ui/fancy_combo_box.lua (without them, the lists work as
+  PrettyUI's own), and the BuffBar entry through checks in src/ui/buff_bar.lua
+  (without it, the buff bar entry doesn't pulse).

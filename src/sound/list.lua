@@ -5,7 +5,7 @@
 -- Display label -> sound. Every alarm is one of the game's own sounds: `name` is
 -- its name, the key stored with a timer, and looked up in id.Sound when played, so
 -- a game update that renumbers sounds can't make it play the wrong one. Names come
--- from the game's sound name table (README "Game sound IDs"). Sound effects come
+-- from the game's sound name table (tools/README.md, "Game sound IDs"). Sound effects come
 -- first, then voice lines ("Voice: ..."). Labels say where a sound is from
 -- (minigame, skill), and voice lines who says them where that's known (the Croesus
 -- lines' names don't make the speaker clear). No sound files are bundled: Jagex's

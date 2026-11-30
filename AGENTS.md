@@ -1,15 +1,80 @@
 # Agent notes — Persistent Timers (RS3 Lua plugin)
 
+Read Rules, Conventions and Before you finish first: they apply to every change. The
+sections after them are reference: look up the one for the area you're touching (Tooling,
+Dev plugin tools, Types, AI uploads, PrettyUI, Client API). What the plugin does is in
+README.md; how to run it, and every file, in DEVELOPMENT.md.
+
+## Rules
+- Commit only when asked. The repo has no remote yet.
+- Never edit `types/rs3/` or `types/prettyui/`: put additions in `types/local.d.lua` (Types).
+- Never delete the `dev_plugins` junction recursively: it points at this repo (Tooling).
+- Before reading anyone else's code or docs, check its licence: GPL is read-only, and
+  plugins with no open-source licence (mod.io-only ones included) are off limits
+  (AI uploads).
+- Keep Jagex's data out of the repo: the CSV from `tools/sound_names.py`, anything
+  extracted from the client's cache, and unzipped copies of PrettyUI.
+- Keep UI strings ASCII: game fonts lack most non-ASCII glyphs.
+- Wrap every callback handed to PrettyUI in `app.defer(fn)` (PrettyUI, Callbacks).
+- Never touch a component of an unloaded interface, not even to destroy it: it can crash
+  the client past any pcall (PrettyUI, Lifecycle).
+- `PersistentDB` only in `src/store.lua`, and no API calls in the pure modules
+  (Conventions). Store large numbers such as timestamps as strings (Client API, Storage).
+- Mark behaviour not yet verified in the client with a `ponytail:` comment, and list it in
+  CLIENT_TESTING.md.
+
+## Conventions
+- `src/timers.lua`, `src/settings.lua`, `src/time/clock.lua` and `src/ui/colour.lua` make no
+  API calls, so the specs run on plain Lua; PersistentDB is only touched in `src/store.lua`.
+  State changes go through the actions: the timers' in `main.lua`, the settings'
+  (`app.settings`) in `src/settings_actions.lua`.
+- `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them,
+  and main.lua does what the timers do with the time), `triggers/` (what restarts timers),
+  `sound/`, and `ui/` (`ui/overlay/` splits the overlay: the panel, its cells, its layout
+  arithmetic, notices, menus). DEVELOPMENT.md's Layout section lists every file.
+- Modules `require` the modules they use; `app` (main.lua) carries only the session's
+  state, actions and callbacks, and each module's "app fields used" comment lists what it
+  reads.
+- Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again):
+  keep per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache
+  that's refilled before it's read (src/ui/overlay/layout.lua's widths) can stay at module
+  level.
+- Saved timers are one PersistentDB value, `persistent-timers-saved` = `{ savedAt, timers }`:
+  a running timer by its end time (`endsAt`, a string), paused and finished ones by
+  `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
+  (src/time/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to
+  saved data need no migration.
+
+## Before you finish
+1. Run the specs from the repo root: `lua spec/timers_spec.lua`, `lua spec/clock_spec.lua`
+   and `lua spec/ui_smoke.lua`. For a UI change, extend the smoke checks (and the mock, if
+   the change uses client or PrettyUI behaviour it doesn't model yet): Tooling.
+2. Run the LuaLS check (Tooling), if Smart App Control lets it run; aim for no problems.
+3. Update the docs the change affects (below).
+
+### Docs: what goes where
+- `README.md`: for players. What the plugin does and how to use it (the overlay,
+  layouts, editor, plugin window, finishing, logout and XP timers, saving),
+  permissions, and differences from Alt1. Update it with any change a player would
+  notice; keep implementation detail out.
+- `DEVELOPMENT.md`: running it in the beta client, the specs, the file Layout (add
+  every new or moved file), and "How it works" (saving, the PC clock, alarm buses).
+- `CLIENT_TESTING.md`: what's been seen working in the client and what hasn't. Move
+  an item to "Seen working" once the user confirms it in the client, and add new
+  unverified behaviour (alongside its `ponytail:` comment).
+- `tools/README.md`: the tools, and the cache formats they read (game sound IDs).
+- `AGENTS.md` (this file): rules, conventions, tooling, and client and PrettyUI behaviour
+  found the hard way. Add a finding where an agent would look for it, with how it was
+  found and when ("seen in the client, Nov 2026", "dev probe").
+
 ## Tooling
-- `lua` (5.4) is on PATH. From the repo root: `lua spec/timers_spec.lua`,
-  `lua spec/clock_spec.lua`, and `lua spec/ui_smoke.lua`, which runs main.lua headless
-  against a mock of the client API and PrettyUI 1.3.x. The mock models client behaviour
-  found the hard way (callbacks running as PrettyUI, content-container parents, PrettyUI's
-  shared Logic subscriptions); extend it with each UI change. It's `spec/smoke/mock.lua`, and
-  the checks are one file per area in `spec/smoke/`, run in order by `spec/ui_smoke.lua`
-  (each its own chunk, so none nears Lua's 200-local limit). Add checks to the area's file,
-  a new area as a file listed in the runner, and helpers several areas need at the end of
-  the mock.
+- `lua` (5.4) is on PATH. `spec/ui_smoke.lua` runs main.lua headless against a mock of
+  the client API and PrettyUI 1.3.x. The mock models client behaviour found the hard way
+  (callbacks running as PrettyUI, content-container parents, PrettyUI's shared Logic
+  subscriptions); extend it with each UI change. It's `spec/smoke/mock.lua`, and the checks
+  are one file per area in `spec/smoke/`, run in order by `spec/ui_smoke.lua` (each its own
+  chunk, so none nears Lua's 200-local limit). Add checks to the area's file, a new area as
+  a file listed in the runner, and helpers several areas need at the end of the mock.
 - `lua-language-server` ships with the VS Code extension
   (`~\.vscode\extensions\sumneko.lua-*\server\bin\`); it's unsigned, so it only runs while
   Windows Smart App Control is off. Check the whole project from the repo root with
@@ -18,21 +83,17 @@
 - `gh` is not installed; use `curl` against api.github.com for GitHub lookups.
 - `C:\ProgramData\Jagex\RuneScape-BETA\dev_plugins\persistent-timers` is a junction to this
   repo: edits are live after `prl`. Never delete it recursively.
-- Logging out to the lobby stops the plugin, calling `PluginShutdown()`, which runs to the
-  end, so the save completes. After logging back in it stays disabled until re-enabled in
-  the Plugin Hub (or with `prl`), then loads fresh (seen in the client, Nov 2026).
-- The beta client's PersistentDB is SQLite: `C:\ProgramData\Jagex\RuneScape-BETA\plugins\PluginData.db`,
-  table `DataStore (PluginID, Key, Type, Value)`. Open it read-only (`?mode=ro`) to see what
-  the plugin stored.
-- Beta client: no download. `tools/launch-beta.cmd` starts the Jagex Launcher with
-  `--config="jagex:launch=runescape,args=[configURI=rs-launch://www.runescape.com/jav_config_beta.ws]"`
-  (literal brackets: `%5B`/`%5D` aren't decoded and silently launch live). The launcher log,
-  `%LOCALAPPDATA%\Jagex Launcher\logs\host.developer.<date>.log`, shows the arguments passed.
-- On this machine Smart App Control blocks the beta client
-  (`C:\ProgramData\Jagex\launcher\BETA\rs2client.exe`, signed "Client Code Sign", not Jagex
-  Limited): the loading screen flashes and closes. Check the CodeIntegrity/Operational event
-  log (ids 3033/3077) before debugging anything else. Turn it off while testing, in Windows
-  Security > App & browser control (it can be turned back on).
+- The beta client: DEVELOPMENT.md, "Run it in-game", has the steps. What trips it up:
+  - `tools/launch-beta.cmd` passes the beta config with literal brackets: `%5B`/`%5D`
+    aren't decoded and silently launch live. The launcher log,
+    `%LOCALAPPDATA%\Jagex Launcher\logs\host.developer.<date>.log`, shows the arguments
+    passed.
+  - On this machine Smart App Control blocks the beta client
+    (`C:\ProgramData\Jagex\launcher\BETA\rs2client.exe`, signed "Client Code Sign", not
+    Jagex Limited): the loading screen flashes and closes. Check the
+    CodeIntegrity/Operational event log (ids 3033/3077) before debugging anything else.
+    Turn it off while testing, in Windows Security > App & browser control (it can be
+    turned back on).
 
 ## Dev plugin tools
 A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doesn't.
@@ -82,8 +143,8 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   and `var.*` name with its number (`Sound.lua`, `Sprite.lua`, `Font.lua`,
   `Component.lua`, `VarPlayer.lua`, ...; 53 MB, last updated 21 Oct 2026): to check a name,
   clone it outside the repo and grep it, rather than adding it to `.luarc.json` (it slows
-  LuaLS a lot). Names the game added since are only in the client's cache
-  (`tools/sound_names.py`, and the sprite and font entries below).
+  LuaLS a lot). Names the game added since are only in the client's cache (Client API,
+  "`id` and game names").
 
 ## AI uploads (Jagex's rule)
 - Jagex's plugin guidelines ("AI restrictions",
@@ -105,7 +166,9 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   understands it, and it stays readable and well commented.
 
 ## PrettyUI
-- Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181).
+Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181).
+
+### Lifecycle
 - Give every root (Window, Panel, SimpleView, standalone SpriteButton) `categoryID = "auto"`.
   Build native children under PrettyUI hosts with `prettyui.NewComponent(ui.X, parent)`.
 - No API clears a window's content: rebuild it (destroy, then create) instead.
@@ -115,17 +178,27 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   what their `Add...` helpers created.
 - Close a Window from its own buttons with `Close()` (with `destroyOnClose`). Defer anything
   that destroys a button's own parent to the next tick (the overlay's `invalidate()`).
+- When rebuilding a Panel inside an `Event.Logic` tick, create the new one before destroying
+  the old. PrettyUI drops its shared Logic subscriptions (resize handles, Alt-drag poller)
+  when its last Panel goes and re-adds them for the next, and a subscription dropped and
+  re-added under one name in the same dispatch is lost (rsplugins "Dispatch edge cases"):
+  the resize edges stop showing and Alt-drag stops.
+- Never touch a component of an unloaded interface, not even to destroy it: that can crash
+  the client, past any pcall. Logging out unloads the game's interfaces before
+  `PluginShutdown`. PrettyUI's own Destroy methods check `GetInterface` first; BuffBar's
+  removeBuff/removeDebuff don't, so src/ui/buff_bar.lua checks the bar's interface (by
+  number, `id.Component` value >> 16) before removing an entry, and otherwise just forgets
+  it.
+
+### Callbacks
 - Callbacks PrettyUI fires (button actions, `onChange`, `onConfirm`, `onPositionChange`) run
   as the PrettyUI plugin (errors say `in PrettyUI(-1)`): our globals such as `prettyui` are
   nil, and `PersistentDB` writes fail with "missing local plugin information". Wrap every
   callback handed to PrettyUI in `app.defer(fn)`, which runs it on our next `Event.Logic`
   tick. A callback that only touches locals (Window `onClose`, Confirm `onCancel`) can stay
   direct.
-- When rebuilding a Panel inside an `Event.Logic` tick, create the new one before destroying
-  the old. PrettyUI drops its shared Logic subscriptions (resize handles, Alt-drag poller)
-  when its last Panel goes and re-adds them for the next, and a subscription dropped and
-  re-added under one name in the same dispatch is lost (rsplugins "Dispatch edge cases"):
-  the resize edges stop showing and Alt-drag stops.
+
+### Controls
 - `AddSprite` (PrettyUI 1.3.0's Sprite) sets `root.sprite`, which the client doesn't draw:
   set `root.spriteID` too (src/ui/info_icon.lua does).
 - A Slider places its handle from its track's width when made, before the client has
@@ -139,12 +212,8 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
 - A ColourPicker (`AddColourPicker`) opens its picker window on the outermost parent (the
   plugin layer); destroying the host window destroys the picker and that window too (1.3.0
   source: a Window destroys every control it added).
-- Never touch a component of an unloaded interface, not even to destroy it: that can crash
-  the client, past any pcall. Logging out unloads the game's interfaces before
-  `PluginShutdown`. PrettyUI's own Destroy methods check `GetInterface` first; BuffBar's
-  removeBuff/removeDebuff don't, so src/ui/buff_bar.lua checks the bar's interface (by
-  number, `id.Component` value >> 16) before removing an entry, and otherwise just forgets
-  it.
+
+### BuffBar
 - `prettyui.BuffBar` is one module shared by every plugin using PrettyUI: remove only your
   own handles (src/ui/buff_bar.lua); `BuffBar.Shutdown()` would remove every plugin's
   entries. Its handles can change only an entry's label (text and colour), icon, tooltip
@@ -155,89 +224,85 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   `Components.policyOf` in its source; its docs don't list it): without it the entry takes
   the legacy allocation, and PrettyUI logs its "legacy category allocation" notice to the
   console (seen in the client, Nov 2026). The smoke mock's BuffBar checks for it.
-- Sprite names for BuffBar icons (`id.Sprite`) are in the client's cache like the sound
-  names, in the same format (README "Game sound IDs"): `js5-67.jcache` entry 49 (font
-  names, `id.Font`: entry 90).
+- Icons are `id.Sprite` names (Client API, "`id` and game names").
 
-## API gotchas (confirmed)
+## Client API (confirmed)
+
+### Sandbox and lifecycle
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026).
-- The time:
-  - To the second, without permissions: `math.randomseed()` with no arguments returns the
-    Unix time under Lua 5.4 (not 5.5), seen in the client (Nov 2026). Its sources, limits,
-    side effects and moderation risk are in src/time/system_clock.lua's header; the checks
-    on the value are `Clock.plausibleNow` (src/time/clock.lua). `os.time()` is tried first,
-    in case the client ever offers it (the smoke mock hides `os`, as the client does).
-  - The game clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes). It only
-    updates while the game clock is shown (Settings > Interfaces > Game Clock): hidden, it
-    keeps an old minute across sessions; shown again, it's current at once, not only at
-    the next minute change (seen in the client, Nov 2026).
-  - Key events' `timestamp` (ms) isn't wall time: it read about 7.7 days, a steady ms clock
-    with another start (probably the PC's uptime).
-  - No other variable gives the time to better than the minute. FriendlyDevelopment's name
-    lists (62,360 VarPlayer, 7,802 VarClient) have only past dates, RuneDays and minute
-    counters. The cache's var name table (js5-67.jcache entry 61, the sound names' format;
-    VarPlayer names) has `LOBBY_DATE_MINUTES`, `LOBBYSCREEN_CURRENT_MINUTE`,
-    `LOBBY_RUNEDAY` and `CLOCKCORRECT`, but in game all read 0 (the lobby ones are probably
-    set only in the lobby, where plugins don't run), and `LOGIN_LOGOUT_TIMER` stays at 61
-    (dev probe, Nov 2026). The API has no RuneDate either.
-- The `id` global can't list names. Its namespaces (Achievement ... Sound, Music,
-  VarPlayer: 34 of them, Nov 2026) are tables holding only `FromID` (a function) and
-  `assetTypeID`; names such as `id.Sound.ARCH_INFO_POPUP` resolve on lookup, and an
-  unknown name gives no usable number (checked in the client, Nov 2026). `audio.Play` takes
-  a number. The sound names and numbers are in the client's cache instead: README "Game
-  sound IDs", and `tools/sound_names.py` to list them (keep the CSV out of the repo). Two
-  dev probes that walked `id` in batches, saving checkpoints to PluginData.db, were each
-  followed by a client crash, the second after the probe had finished; the cause is
-  unknown. It wasn't `log(...)`, which both called: `log` writes to the developer console
-  without a crash for one line, 100 lines in one tick, one 10,000-character line, and
-  1,000 lines over 10 s (dev probe, Nov 2026).
-- Player activity (src/triggers/activity.lua; dev probe, Nov 2026): `Event.KeyDown` fires
-  for key presses, also while typing in chat; `Event.MiniMenuEntrySelected` for clicks that
-  do something, plain left-clicks included ("Walk here"); there's no other click event.
-  `Mouse.GetPosition` changes as the cursor moves within the game window, also while it
-  isn't focused; camera drags and clicks on empty interface space show up only as that.
-  The game's idle logout (the wiki: clicks, cursor movement within the window even
-  unfocused, and keys while focused reset it) came 903 s after the last cursor movement,
-  with `var.VarPlayer.LOGOUT_TIMER_MINUTES` = 15 (5, +5 for members, +5 with a Jagex
-  Account). It and `LOGIN_LOGOUT_TIMER` (61, meaning unknown) read 0 once logging out has
-  begun, so read the length while logged in.
-- XP gains (src/triggers/xp.lua): `Event.SkillTransmit` fires as XP is gained, with the
-  skill's `oldXP` and `newXP`; the XP timer counts `newXP > oldXP` (seen in the client,
-  Nov 2026). Whether it fires for every skill at login is unknown.
-- Chat (needs `chatAccess`): `Event.ChatMessage.timestamp` is the real time in Unix seconds,
-  also for the plugin's own `Chat.AddMessage` lines, which come back one logic tick later as
-  `chatType` 33 (PLUGIN), and also with chat timestamps hidden in the game's settings.
-  Writing `event.chatMessage` in the handler changes the line before it's drawn; blanking
-  it leaves an empty line (with its time prefix). Lines can't be removed. For a dev plugin,
-  `ppe` typed in the console didn't grant the permission, but
-  `ExecuteConsoleCommand("ppr <plugin>")` then `("ppe <plugin> chatAccess")` from the
-  plugin's load did, and `prl` clears it again (seen in the client, Nov 2026).
-- The chat fallback is DORMANT: plugin.json doesn't request `chatAccess`, since the PC's
-  clock gives the time. `ChatClock.OFFERED` (src/time/chat_clock.lua) mirrors plugin.json
-  and gates the copy suggesting chat; that file's header says how to bring it back, and
-  every use of chat access is marked DORMANT.
-- `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
-  Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
-  strings.
-- While the game's developer console is open, no hover cursor changes anywhere (resize
-  edges, buttons): close it before checking a cursor (seen in the client, Nov 2026).
+- The client's `require` gives nil for a module that returns a function (seen in the
+  client, Nov 2026): return a table.
+- A global `PluginShutdown()` must unsubscribe events (directly, not via pcall) and destroy
+  everything this plugin put on the shared plugin build layer, or `prl` stacks duplicates.
+- Logging out to the lobby stops the plugin, calling `PluginShutdown()`, which runs to the
+  end, so the save completes. After logging back in it stays disabled until re-enabled in
+  the Plugin Hub (or with `prl`), then loads fresh (seen in the client, Nov 2026).
 - `Event.Logic` runs at 50 Hz and keeps real time: exactly 3,000 ticks per game-clock minute
   through loading screens, lag, high graphics settings and the game minimised (counted with
   temporary dev logging, Nov 2026); `Event.Draw`'s `timeDeltaSecs` summed to the same 60 s.
   Subscribing the same name twice keeps the *first* callback.
-- `rgba` is `0xRRGGBBAA`. Game fonts lack most non-ASCII glyphs; keep UI strings ASCII.
-- Alarms are game sounds only: `audio.Play(id.Sound[name])`, no params (proven with
-  ARCH_INFO_POPUP). No bundled sound files (custom resources get extra review in
-  moderation). With `audio.SoundPlaybackParams`, `audioBus` works for game sounds (MASTER
-  plays them past the game's effects and voice sliders, louder than SFX at 100%), but
-  `volume` doesn't scale them: under 1 (0.99, 0.5, 0.1) is silent, and 1 to 255 all sound
-  the same (checked in the client, Nov 2026), also with `type = SCRIPT` and
-  `delayTick = 0` set explicitly, as Event Sound Library (Rcm37) does for its volume slider
-  (dev test, Nov 2026). Jagex's docs give `volume` as a 0 to 1 fraction, with examples on
-  plugin resources: it probably scales only those (untested; Event Sound Library plays
-  its own .ogg files). The buses are a fixed list (no custom bus), and they're how the
-  plugin window's Audio choice sets the level (src/sound/controller.lua, dev probe on
-  ARCH_INFO_POPUP, Nov 2026):
+- While the game's developer console is open, no hover cursor changes anywhere (resize
+  edges, buttons): close it before checking a cursor (seen in the client, Nov 2026).
+
+### Time
+- To the second, without permissions: `math.randomseed()` with no arguments returns the
+  Unix time under Lua 5.4 (not 5.5), seen in the client (Nov 2026). Its sources, limits,
+  side effects and moderation risk are in src/time/system_clock.lua's header; the checks
+  on the value are `Clock.plausibleNow` (src/time/clock.lua). `os.time()` is tried first,
+  in case the client ever offers it (the smoke mock hides `os`, as the client does).
+- The game clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes). It only
+  updates while the game clock is shown (Settings > Interfaces > Game Clock): hidden, it
+  keeps an old minute across sessions; shown again, it's current at once, not only at
+  the next minute change (seen in the client, Nov 2026).
+- Key events' `timestamp` (ms) isn't wall time: it read about 7.7 days, a steady ms clock
+  with another start (probably the PC's uptime).
+- No other variable gives the time to better than the minute. FriendlyDevelopment's name
+  lists (62,360 VarPlayer, 7,802 VarClient) have only past dates, RuneDays and minute
+  counters. The cache's var name table (js5-67.jcache entry 61, the sound names' format;
+  VarPlayer names) has `LOBBY_DATE_MINUTES`, `LOBBYSCREEN_CURRENT_MINUTE`,
+  `LOBBY_RUNEDAY` and `CLOCKCORRECT`, but in game all read 0 (the lobby ones are probably
+  set only in the lobby, where plugins don't run), and `LOGIN_LOGOUT_TIMER` stays at 61
+  (dev probe, Nov 2026). The API has no RuneDate either.
+- Chat timestamps give the exact time, with `chatAccess` (Chat, below).
+
+### Storage
+- `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
+  Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
+  strings.
+- The beta client's PersistentDB is SQLite: `C:\ProgramData\Jagex\RuneScape-BETA\plugins\PluginData.db`,
+  table `DataStore (PluginID, Key, Type, Value)`. Open it read-only (`?mode=ro`) to see what
+  the plugin stored.
+
+### `id` and game names
+- The `id` global can't list names. Its namespaces (Achievement ... Sound, Music,
+  VarPlayer: 34 of them, Nov 2026) are tables holding only `FromID` (a function) and
+  `assetTypeID`; names such as `id.Sound.ARCH_INFO_POPUP` resolve on lookup, and an
+  unknown name gives no usable number (checked in the client, Nov 2026).
+- The names and numbers are in the client's cache instead (tools/README.md, "Game sound
+  IDs"): `js5-67.jcache` entry 64 for sounds (`tools/sound_names.py` lists them; keep the
+  CSV out of the repo), 49 for sprites (`id.Sprite`, such as BuffBar icons) and 90 for
+  fonts (`id.Font`), all in the same format.
+- Don't walk `id` from a plugin: two dev probes that did, in batches, saving checkpoints
+  to PluginData.db, were each followed by a client crash, the second after the probe had
+  finished; the cause is unknown. It wasn't `log(...)`, which both called: `log` writes to
+  the developer console without a crash for one line, 100 lines in one tick, one
+  10,000-character line, and 1,000 lines over 10 s (dev probe, Nov 2026).
+
+### Audio
+- Alarms are game sounds only: `audio.Play(id.Sound[name])` (it takes a number), no
+  params (proven with ARCH_INFO_POPUP). No bundled sound files (custom resources get extra
+  review in moderation).
+- `audio.SoundPlaybackParams`' `volume` doesn't scale game sounds: under 1 (0.99, 0.5, 0.1)
+  is silent, and 1 to 255 all sound the same (checked in the client, Nov 2026), also with
+  `type = SCRIPT` and `delayTick = 0` set explicitly, as Event Sound Library (Rcm37) does
+  for its volume slider (dev test, Nov 2026). Jagex's docs give `volume` as a 0 to 1
+  fraction, with examples on plugin resources: it probably scales only those (untested;
+  Event Sound Library plays its own .ogg files).
+- `audioBus` does work for game sounds. The buses are a fixed list (no custom bus), and
+  they're how the plugin window's Audio choice sets the level (src/sound/controller.lua,
+  dev probe on ARCH_INFO_POPUP, Nov 2026):
+  - MASTER plays them past the game's effects and voice sliders and its mute, louder than
+    SFX at 100%.
   - MUSIC_LOGIN (3; the stubs misspell it MUSIC_LOGIC) plays game sounds in game at the
     client option `game.options.VolumeLoginMusic` (0 to 255, read/write; Jagex's own docs
     example sets it), past the effects slider and the game's mute, a little quieter than
@@ -246,17 +311,49 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
     A client crash ("Crash client") left the option at the player's own value, not the
     alarms' level (seen in the client, Nov 2026): the client seems to save it only on a
     clean exit.
-  - MASTER also gets past the mute. VOICEOVER and DIALOG_SUB played at normal level; SFX_SUB
-    and the animation sub-buses quieter; MUSIC, AMBIENT, MUSIC_SUB and the three location
-    buses nothing (their sliders may have been at 0).
-  - Spatial sound (`emitterShape` SPHERE_NO_PANNING, `origin` in fine units, 512 a tile,
-    from `Player.GetEntity().position`) gets quieter with distance from the player or
-    camera, out to `maxDistance` (beyond it `audio.Play` returns nil).
-  - `audio.Play(id.Music.ACHIEVMENT_SONG_1)` (8293, the game's spelling) played nothing on
-    the default bus; the music sliders may have been at 0.
-  For plugin resources, should they come back:
+  - VOICEOVER and DIALOG_SUB played at normal level; SFX_SUB and the animation sub-buses
+    quieter; MUSIC, AMBIENT, MUSIC_SUB and the three location buses nothing (their sliders
+    may have been at 0).
+- Spatial sound (`emitterShape` SPHERE_NO_PANNING, `origin` in fine units, 512 a tile,
+  from `Player.GetEntity().position`) gets quieter with distance from the player or
+  camera, out to `maxDistance` (beyond it `audio.Play` returns nil).
+- `audio.Play(id.Music.ACHIEVMENT_SONG_1)` (8293, the game's spelling) played nothing on
+  the default bus; the music sliders may have been at 0.
+- For plugin resources, should they come back:
   `audio.Play(Plugin.resources.<name>, params)` loads the resource itself;
   `PluginResource:Load()` returns a status enum, not the resource.
+
+### Player activity and XP
+- Player activity (src/triggers/activity.lua; dev probe, Nov 2026): `Event.KeyDown` fires
+  for key presses, also while typing in chat; `Event.MiniMenuEntrySelected` for clicks that
+  do something, plain left-clicks included ("Walk here"); there's no other click event.
+  `Mouse.GetPosition` changes as the cursor moves within the game window, also while it
+  isn't focused; camera drags and clicks on empty interface space show up only as that.
+- The game's idle logout (the wiki: clicks, cursor movement within the window even
+  unfocused, and keys while focused reset it) came 903 s after the last cursor movement,
+  with `var.VarPlayer.LOGOUT_TIMER_MINUTES` = 15 (5, +5 for members, +5 with a Jagex
+  Account). It and `LOGIN_LOGOUT_TIMER` (61, meaning unknown) read 0 once logging out has
+  begun, so read the length while logged in.
+- XP gains (src/triggers/xp.lua): `Event.SkillTransmit` fires as XP is gained, with the
+  skill's `oldXP` and `newXP`; the XP timer counts `newXP > oldXP` (seen in the client,
+  Nov 2026). Whether it fires for every skill at login is unknown.
+
+### Chat
+- The chat fallback is DORMANT: plugin.json doesn't request `chatAccess`, since the PC's
+  clock gives the time. `ChatClock.OFFERED` (src/time/chat_clock.lua) mirrors plugin.json
+  and gates the copy suggesting chat; that file's header says how to bring it back, and
+  every use of chat access is marked DORMANT.
+- With `chatAccess`, `Event.ChatMessage.timestamp` is the real time in Unix seconds, also
+  for the plugin's own `Chat.AddMessage` lines, which come back one logic tick later as
+  `chatType` 33 (PLUGIN), and also with chat timestamps hidden in the game's settings.
+  Writing `event.chatMessage` in the handler changes the line before it's drawn; blanking
+  it leaves an empty line (with its time prefix). Lines can't be removed.
+- For a dev plugin, `ppe` typed in the console didn't grant the permission, but
+  `ExecuteConsoleCommand("ppr <plugin>")` then `("ppe <plugin> chatAccess")` from the
+  plugin's load did, and `prl` clears it again (seen in the client, Nov 2026).
+
+### UI
+- `rgba` is `0xRRGGBBAA`. Game fonts lack most non-ASCII glyphs; keep UI strings ASCII.
 - `ui.InputField:Setup(visibility, filter, maxLength)`: the first argument is
   `ui.TextContentVisibilityMode`. Its `text.alignHorizontal` centres the placeholder
   (`emptyText`) but not the typed value or caret, which stay left (seen in the client,
@@ -272,31 +369,3 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   u32 hash and an i32 value (all 235 parse so, Nov 2026). The BP3 text sheets are empty
   there. The input sheets set only a sprite, margins and sizes, with no alignment;
   checkbox alignment is key 528560253 (-1 left, 0, 1 right: `CHECKBOX_DEFAULT_*_ALIGNED`).
-- The client's `require` gives nil for a module that returns a function (seen in the
-  client, Nov 2026): return a table.
-- A global `PluginShutdown()` must unsubscribe events (directly, not via pcall) and destroy
-  everything this plugin put on the shared plugin build layer, or `prl` stacks duplicates.
-
-## Conventions
-- `src/timers.lua`, `src/settings.lua`, `src/time/clock.lua` and `src/ui/colour.lua` make no
-  API calls, so the specs run on plain Lua; PersistentDB is only touched in `src/store.lua`.
-  State changes go through the actions: the timers' in `main.lua`, the settings'
-  (`app.settings`) in `src/settings_actions.lua`.
-- `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them,
-  and main.lua does what the timers do with the time), `triggers/` (what restarts timers),
-  `sound/`, and `ui/` (`ui/overlay/` splits the overlay: the panel, its cells, its layout
-  arithmetic, notices, menus). The README's Layout section lists every file.
-- Modules `require` the modules they use; `app` (main.lua) carries only the session's
-  state, actions and callbacks, and each module's "app fields used" comment lists what it
-  reads.
-- Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again):
-  keep per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache
-  that's refilled before it's read (src/ui/overlay/layout.lua's widths) can stay at module
-  level.
-- `ponytail:` comments mark behaviour not yet verified in the client.
-- Saved timers are one PersistentDB value, `persistent-timers-saved` = `{ savedAt, timers }`:
-  a running timer by its end time (`endsAt`, a string), paused and finished ones by
-  `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
-  (src/time/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to
-  saved data need no migration.
-- Commit only when asked. The repo has no remote yet.

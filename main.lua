@@ -1,6 +1,6 @@
 -- main.lua — Persistent Timers plugin entry point.
 --
--- Wires the modules together (README "Layout"), owns the timers' actions (every
+-- Wires the modules together (DEVELOPMENT.md, "Layout"), owns the timers' actions (every
 -- change to a timer goes through one; the settings' are in src/settings_actions.lua),
 -- and runs the 50 Hz Event.Logic loop that counts timers down and fires their
 -- finishes (alarm, popup).
