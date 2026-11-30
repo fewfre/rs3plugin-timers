@@ -3,7 +3,7 @@
 --
 -- Cells are hand-built from native components (like Chore Tracker's rows), because
 -- PrettyUI has no progress bar and its flow rows can't layer a fill behind text: a
--- track, the progress fill over it, an outline, the name and (in most layouts) the
+-- track, the progress fill over it, an outline, the name, and (in most layouts) the
 -- countdown. In layouts with buttons, those are PrettyUI SpriteButtons with
 -- tooltips, made by the overlay on the panel's content (`host.button`); a compact
 -- cell has none, takes the click itself (it opens the action menu), and has a

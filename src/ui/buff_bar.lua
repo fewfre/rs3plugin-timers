@@ -29,7 +29,7 @@
 -- The icon is RS3_ICON_TIMER_23PX (from the cache's sprite names). All of this was
 -- seen working in the client (Nov 2026), as were switching between the Modern and
 -- Classic interface and hopping worlds with entries showing (no crash, no doubled
--- entry). Beyond that, how PrettyUI's entries behave when the game moves, hides or
+-- entry). Beyond that, how PrettyUI's entries behave when the game moves, hides, or
 -- reloads its bars is PrettyUI's (it looks each bar up once and keeps it).
 
 local Timers = require("src/timers")
@@ -43,7 +43,7 @@ local SPRITE_NAMES = { "RS3_ICON_TIMER_23PX", "ICON_TIMER", "CLAN_ICON_HOURGLASS
 local LABEL = "DONE"
 local LABEL_RGBA = 0xFFFFFFFF -- BuffBar's default
 -- The label's font: the first of these (largest first) whose DONE is narrower
--- than the icon, else the smallest. In the client (Nov 2026) the icons are 27, 32
+-- than the icon, else the smallest. In the client (Nov 2026) the icons are 27, 32,
 -- and 36 px (the game's small to large) and DONE is 36/32/31/31/24 px wide in
 -- these, so: NOTOSANS_9, NOTOSANS_BOLD_10, NOTOSANS_BOLD_11 (PrettyUI's default,
 -- NOTOSANS_BOLD_12, overflowed at all three).
@@ -206,7 +206,7 @@ function M.create(app)
 			-- PrettyUI v2 and logs a notice to the console; with it, no notice (both seen
 			-- in the client, Nov 2026). Read from these options in PrettyUI 1.3.3's
 			-- buff_bar.lua (Components.policyOf); the Buff Bar docs don't list it.
-			-- ponytail: that the entries, their tooltips and the pulse look the same with
+			-- ponytail: that the entries, their tooltips, and the pulse look the same with
 			-- it isn't checked yet.
 			categoryID = "auto",
 			spriteID = sprite,

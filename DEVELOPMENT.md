@@ -123,7 +123,7 @@ settings' in `src/settings_actions.lua`.
   under Lua 5.4 (the client runs 5.4.8), and only trusts a plausible time: no more
   than 2 minutes off a shown game clock, not before the last save, and less than a
   year after it. In the client it matched a chat line's timestamp to the second
-  (Nov 2026). Its sources, limits and side effects are in
+  (Nov 2026). Its sources, limits, and side effects are in
   `src/time/system_clock.lua`'s header.
 - **Alarm volume**: the client doesn't scale game sounds by a volume of their own,
   so each Audio choice is a bus. Game volume is the SFX bus, following the game's

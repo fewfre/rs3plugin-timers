@@ -13,7 +13,7 @@ mark behaviour not yet verified in the client.
 - timers' own bar colours and their in-step pulse (not yet the plugin window's
   default colours);
 - buff bar entries: the font per icon size, the background pulse, removal on restart
-  or delete, and switching interface mode, hopping worlds or logging out with one
+  or delete, and switching interface mode, hopping worlds, or logging out with one
   showing (src/ui/buff_bar.lua says what guards the logout);
 - catch-up for time logged out, from the game clock (shown) and from chat
   timestamps (also with chat timestamps hidden);
@@ -30,14 +30,14 @@ mark behaviour not yet verified in the client.
 - **The row padding** and the "game clock hidden" notice line.
 - **PrettyUI 1.4.0** (tagged 24 Nov 2026, in review; the client has 1.3.3). From
   its source: on the world map it hides every top-level component it built,
-  including the panel, our drag layer and the thin bar's X, and the overlay also
+  including the panel, our drag layer, and the thin bar's X, and the overlay also
   hides those two with the panel. It wraps titles and text, which may change the
   plugin window's and the edit window's layout, and snaps dragged windows (the
   editor and the finish popup) to screen edges and other windows.
 - **Classic UI mode.** PrettyUI 1.3.2+ ignores the game's interface lock there,
   and 1.4.0 locks its components there unless its own "Unlock PrettyUI in classic
   UI mode" setting is on (Alt-drag and resizing included). The overlay's header
-  drag, thin bar and resize edges follow the game's lock in either mode.
+  drag, thin bar, and resize edges follow the game's lock in either mode.
 - **The logout timer** as a whole (what it sees of your activity was checked in
   the client with a probe; see src/triggers/activity.lua).
 - **The XP timer** beyond its restart (gaining XP resets it in the client, any

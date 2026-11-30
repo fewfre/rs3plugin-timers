@@ -6,7 +6,7 @@
 -- thin bar it then shows along its top) to move it, and its left or right edge to
 -- resize it. Alt-drag moves it either way. Its height fits its timers, up to the
 -- game window's height, then it scrolls; with settings.overlayManualHeight its top
--- and bottom edges set the height instead. Position, width and that height are
+-- and bottom edges set the height instead. Position, width, and that height are
 -- saved. The header (which the plugin window can hide) holds the title and the
 -- Add / Hide buttons, and stays put while the timers below it scroll. One cell per
 -- timer, laid out as the plugin window chooses (settings.overlayLayout, and

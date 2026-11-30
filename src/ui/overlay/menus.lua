@@ -42,7 +42,7 @@ end
 
 -- Timer `t`'s action menu at x, y on `layer`: Restart, Edit, Delete, and arrows
 -- to reorder (with more than one timer): up / down while the overlay shows one
--- timer per line, else left / right. o: { pause (add Pause / Resume), index and
+-- timer per line, else left / right. o: { pause (add Pause / Resume), index, and
 -- count (its place in the list), oneColumn (one timer per line), close() (closes
 -- this menu), moved() (it moved: reopen the menu under it after the rebuild) }.
 -- Returns the menu's panel.

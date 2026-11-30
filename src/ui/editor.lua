@@ -328,7 +328,7 @@ function M.create(app)
 			{ text = "Repeat sound until dismissed", value = "repeatSound",
 				selected = timer ~= nil and timer.repeatSound },
 			"Once it finishes, the alarm plays again every " .. Timers.SOUND_EVERY .. " seconds until you"
-				.. " restart, pause, edit or delete the timer, click its speaker button (or, compact, the"
+				.. " restart, pause, edit, or delete the timer, click its speaker button (or, compact, the"
 				.. " timer), close its popup, or click the speaker by the plugin window's title. A logout or XP timer also stops it by starting over. It stops at logout.",
 			true)
 		-- Bar colours, while running and once finished; Default puts both back to the

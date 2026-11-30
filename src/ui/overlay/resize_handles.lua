@@ -1,7 +1,7 @@
 -- src/ui/overlay/resize_handles.lua — Width-only resizing for the overlay's Panel.
 --
 -- PrettyUI places all twelve resize handles (edges and both arms of each corner)
--- whatever the min/max sizes, so the top, bottom and corners would show resize
+-- whatever the min/max sizes, so the top, bottom, and corners would show resize
 -- cursors that can't do anything. PrettyUI's handle geometry is kept (it re-places
 -- handles every tick); only what each handle does changes:
 --   * top/bottom edges and their corner arms ("n", "s", "*_h"): hidden and
@@ -12,7 +12,7 @@
 --     the height fixed, dragging one only changes the width, like the side edges.
 -- PrettyUI resets a handle's clickthrough and cursor only when it enables or
 -- disables it, so those are re-applied just then, not every tick. Relies on PrettyUI
--- 1.3.0 internals (panel.dockResize, its `handles` and `_Refresh`); skipped if they
+-- 1.3.0 internals (panel.dockResize, its `handles`, and `_Refresh`); skipped if they
 -- aren't there.
 
 local Components = require("src/ui/overlay/components")

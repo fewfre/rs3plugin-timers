@@ -1,4 +1,4 @@
--- spec/smoke/overlay_layouts.lua — The overlay's layouts (list and cards, compact), its scrollbar and height.
+-- spec/smoke/overlay_layouts.lua — The overlay's layouts (list and cards, compact), its scrollbar, and height.
 -- Run by spec/ui_smoke.lua, in its order, after spec/smoke/mock.lua.
 ---@diagnostic disable: need-check-nil, lowercase-global, redundant-parameter
 

@@ -1,7 +1,7 @@
 -- src/ui/overlay/layout.lua — The overlay's layouts, and how its cells fit a width.
 --
 -- The sizes (interface units), the layouts' cells (LAYOUTS), and the arithmetic
--- that build, layout and the resize checks in src/ui/overlay/overlay.lua share, so
+-- that build, layout, and the resize checks in src/ui/overlay/overlay.lua share, so
 -- they agree, and the plugin window's "Auto-fit width" (fitWidth). Measures text
 -- (src/ui/textfit.lua) but builds nothing.
 
@@ -199,7 +199,7 @@ end
 -- less PAD each side, and less the scrollbar when they don't fit), cells per line,
 -- lines, and whether it scrolls: when the lines and `extra` (what else scrolls with
 -- them) are taller than `room`, the scrolling area's height (nil: never). Build,
--- layout and the resize check all use this, so they agree. PrettyUI's
+-- layout, and the resize check all use this, so they agree. PrettyUI's
 -- panel.contentWidth doesn't take the scrollbar off, so it isn't used for this.
 -- `columns`: the list's columns.
 -- Cards have no set number per line: their lines stand in for it (what a resize
@@ -244,7 +244,7 @@ local function fitWidth(settings, timers, screenWidth, room, extra)
 	if spec.columns then
 		-- Each timer's name in full and the widest countdown it shows.
 		-- Centred, the countdown leaves each half the name (or the buttons) and
-		-- half of it; at the right (compact), the name, a gap and the countdown.
+		-- half of it; at the right (compact), the name, a gap, and the countdown.
 		local buttonsW = spec.buttons and 2 * BTN + BTN_GAP + 4 + 6 or 0
 		local half, row = buttonsW, 0
 		for _, t in ipairs(timers) do

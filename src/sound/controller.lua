@@ -289,7 +289,7 @@ end
 -- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
 -- plays again every Timers.SOUND_EVERY seconds, by the seconds until it next does.
 -- Not saved, so it stops at logout. Dismissed (stopRepeating) by restarting,
--- pausing, editing or deleting the timer, its speaker button (a click, compact), the
+-- pausing, editing, or deleting the timer, its speaker button (a click, compact), the
 -- finish popup's X, and for a logout or XP timer, what restarts it (main.lua).
 local repeating = {} ---@type table<Timer, number>
 -- The tick each alarm (by sound number) last played: one sound plays at most once a

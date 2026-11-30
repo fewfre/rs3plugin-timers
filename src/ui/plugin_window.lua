@@ -58,7 +58,7 @@ local AUDIO_CHOICES = {
 --   width needs the overlay built), layer() -> the plugin layer (the colour
 --   pickers' windows)
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered
---   (plugin.json offers chat access), devChatAccess and devPcClock (dev plugins)
+--   (plugin.json offers chat access), devChatAccess, and devPcClock (dev plugins)
 --   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(), and the
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,

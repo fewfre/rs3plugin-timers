@@ -23,7 +23,7 @@
 --     time is an implementation detail of the reference Lua, not a promise.
 --   * The client runs Lua 5.4.8 ("The API uses Lua version 5.4.8", the official
 --     docs' getting-started page), with the standard `math` library and without
---     `os`, `io` and `debug` (UberMouse/rsplugins docs/api-concepts.md, MIT).
+--     `os`, `io`, and `debug` (UberMouse/rsplugins docs/api-concepts.md, MIT).
 --   * In the client (a dev probe, Nov 2026): it returned an integer that matched a
 --     chat line's timestamp to the second, fell inside the game clock's minute,
 --     and a minute later had moved on by exactly the 3,000 logic ticks between.

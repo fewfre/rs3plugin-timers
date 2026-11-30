@@ -1,6 +1,6 @@
 # Agent notes — Persistent Timers (RS3 Lua plugin)
 
-Read Rules, Conventions and Before you finish first: they apply to every change. The
+Read Rules, Conventions, and Before you finish first: they apply to every change. The
 sections after them are reference: look up the one for the area you're touching (Tooling,
 Dev plugin tools, Types, AI uploads, PrettyUI, Client API). What the plugin does is in
 README.md; how to run it, and every file, in DEVELOPMENT.md.
@@ -15,6 +15,9 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
 - Keep Jagex's data out of the repo: the CSV from `tools/sound_names.py`, anything
   extracted from the client's cache, and unzipped copies of PrettyUI.
 - Keep UI strings ASCII: game fonts lack most non-ASCII glyphs.
+- Write British English, with the Oxford comma ("colour", "centre", "defence"; "red,
+  green, and blue"), in UI strings, comments, and docs. API names keep their own spelling
+  (`alignHorizontal`, `ACHIEVMENT_SONG_1`).
 - Wrap every callback handed to PrettyUI in `app.defer(fn)` (PrettyUI, Callbacks).
 - Never touch a component of an unloaded interface, not even to destroy it: it can crash
   the client past any pcall (PrettyUI, Lifecycle).
@@ -33,7 +36,7 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
   `sound/`, and `ui/` (`ui/overlay/` splits the overlay: the panel, its cells, its layout
   arithmetic, notices, menus). DEVELOPMENT.md's Layout section lists every file.
 - Modules `require` the modules they use; `app` (main.lua) carries only the session's
-  state, actions and callbacks, and each module's "app fields used" comment lists what it
+  state, actions, and callbacks, and each module's "app fields used" comment lists what it
   reads.
 - Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again):
   keep per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache
@@ -120,7 +123,7 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
 ## Types
 - `types/rs3/` is an unmodified copy of Scyllasis/rs3-plugin-lua, and `types/prettyui/` of
   PrettyUI's official LuaLS addon (1.4.0; classes `PrettyUI.X`), each pinned in its README.
-  Never edit them: put missing API, fixes and the PrettyUI internals we use in
+  Never edit them: put missing API, fixes, and the PrettyUI internals we use in
   `types/local.d.lua`, where what was found in the source or the client wins over the
   definitions.
 - Sources of truth: the official docs (https://developer.runescape.com/rs/), then the
@@ -152,7 +155,7 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   an AI model code or documentation you aren't licensed to, and reading it into this
   conversation counts. Other developers' plugins and their docs need the author's
   permission, which an open-source licence gives.
-- Allowed: Jagex's own docs and examples, and code under an open-source licence: MIT, BSD
+- Allowed: Jagex's own docs and examples, and code under an open-source licence: MIT, BSD,
   or Apache (read and reuse, keeping the notice), GPL (read only: copying its code would put
   ours under the GPL). This covers PrettyUI (BSD-3-Clause: its repo, release zips, the
   client's cached copy of the same code, and its docs, which live in the repo), `types/rs3`
@@ -216,8 +219,8 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 ### BuffBar
 - `prettyui.BuffBar` is one module shared by every plugin using PrettyUI: remove only your
   own handles (src/ui/buff_bar.lua); `BuffBar.Shutdown()` would remove every plugin's
-  entries. Its handles can change only an entry's label (text and colour), icon, tooltip
-  and visibility; the font, border and background are set when adding.
+  entries. Its handles can change only an entry's label (text and colour), icon, tooltip,
+  and visibility; the font, border, and background are set when adding.
   src/ui/buff_bar.lua pulses the background through the internal entry lookup the handle
   methods use, guarded: without it, no pulse there.
 - Pass `categoryID = "auto"` in BuffBar's `addBuff`/`addDebuff` options too (read via
@@ -238,7 +241,7 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
   end, so the save completes. After logging back in it stays disabled until re-enabled in
   the Plugin Hub (or with `prl`), then loads fresh (seen in the client, Nov 2026).
 - `Event.Logic` runs at 50 Hz and keeps real time: exactly 3,000 ticks per game-clock minute
-  through loading screens, lag, high graphics settings and the game minimised (counted with
+  through loading screens, lag, high graphics settings, and the game minimised (counted with
   temporary dev logging, Nov 2026); `Event.Draw`'s `timeDeltaSecs` summed to the same 60 s.
   Subscribing the same name twice keeps the *first* callback.
 - While the game's developer console is open, no hover cursor changes anywhere (resize
@@ -247,7 +250,7 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 ### Time
 - To the second, without permissions: `math.randomseed()` with no arguments returns the
   Unix time under Lua 5.4 (not 5.5), seen in the client (Nov 2026). Its sources, limits,
-  side effects and moderation risk are in src/time/system_clock.lua's header; the checks
+  side effects, and moderation risk are in src/time/system_clock.lua's header; the checks
   on the value are `Clock.plausibleNow` (src/time/clock.lua). `os.time()` is tried first,
   in case the client ever offers it (the smoke mock hides `os`, as the client does).
 - The game clock: `var.VarPlayer.CLOCK_TIME_DATE_MINUTES` (whole minutes). It only
@@ -257,10 +260,10 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 - Key events' `timestamp` (ms) isn't wall time: it read about 7.7 days, a steady ms clock
   with another start (probably the PC's uptime).
 - No other variable gives the time to better than the minute. FriendlyDevelopment's name
-  lists (62,360 VarPlayer, 7,802 VarClient) have only past dates, RuneDays and minute
+  lists (62,360 VarPlayer, 7,802 VarClient) have only past dates, RuneDays, and minute
   counters. The cache's var name table (js5-67.jcache entry 61, the sound names' format;
   VarPlayer names) has `LOBBY_DATE_MINUTES`, `LOBBYSCREEN_CURRENT_MINUTE`,
-  `LOBBY_RUNEDAY` and `CLOCKCORRECT`, but in game all read 0 (the lobby ones are probably
+  `LOBBY_RUNEDAY`, and `CLOCKCORRECT`, but in game all read 0 (the lobby ones are probably
   set only in the lobby, where plugins don't run), and `LOGIN_LOGOUT_TIMER` stays at 61
   (dev probe, Nov 2026). The API has no RuneDate either.
 - Chat timestamps give the exact time, with `chatAccess` (Chat, below).
@@ -312,7 +315,7 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
     alarms' level (seen in the client, Nov 2026): the client seems to save it only on a
     clean exit.
   - VOICEOVER and DIALOG_SUB played at normal level; SFX_SUB and the animation sub-buses
-    quieter; MUSIC, AMBIENT, MUSIC_SUB and the three location buses nothing (their sliders
+    quieter; MUSIC, AMBIENT, MUSIC_SUB, and the three location buses nothing (their sliders
     may have been at 0).
 - Spatial sound (`emitterShape` SPHERE_NO_PANNING, `origin` in fine units, 512 a tile,
   from `Player.GetEntity().position`) gets quieter with distance from the player or
@@ -366,6 +369,6 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
   `INPUT_SEARCHBOX_24PX` (399) or the `BP3_TEXT_WHITE_NOTOSANS[_CENTRE]_*` sheets.
   The sheets themselves are in the cache, `js5-60.jcache`, one entry per sheet ID: a
   big-endian i16 parent (-1 for none), a u16 count, then per property a type byte (0), the
-  u32 hash and an i32 value (all 235 parse so, Nov 2026). The BP3 text sheets are empty
-  there. The input sheets set only a sprite, margins and sizes, with no alignment;
+  u32 hash, and an i32 value (all 235 parse so, Nov 2026). The BP3 text sheets are empty
+  there. The input sheets set only a sprite, margins, and sizes, with no alignment;
   checkbox alignment is key 528560253 (-1 left, 0, 1 right: `CHECKBOX_DEFAULT_*_ALIGNED`).

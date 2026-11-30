@@ -1,5 +1,5 @@
 -- src/timers.lua — The timer model: counting down, pausing, restarting, edits,
--- formatting and parsing (ported from Alt1Timers).
+-- formatting, and parsing (ported from Alt1Timers).
 --
 -- No API calls: every function works on plain tables and strings, so
 -- spec/timers_spec.lua runs it on plain Lua 5.4. Saving is src/store.lua's.
@@ -16,7 +16,7 @@
 --   * `notify` is an in-game popup, and `sound` a src/sound/list.lua key (a game
 --     sound, by name).
 -- `remaining` goes down by a fixed 1/50 s per Event.Logic tick: Logic keeps real
--- time, 3,000 ticks a minute through loading screens, lag, high graphics and the
+-- time, 3,000 ticks a minute through loading screens, lag, high graphics, and the
 -- game minimised (checked in the client against the game clock, Nov 2026).
 
 local Timers = {}
@@ -381,7 +381,7 @@ local function pad2(n)
 	return string.format("%02d", n)
 end
 
--- Above this, the countdown shows days and hours instead of hours, minutes and
+-- Above this, the countdown shows days and hours instead of hours, minutes, and
 -- seconds (48:00:00 itself is still "48h 00:00").
 Timers.DAYS_ABOVE = 48 * HOUR
 
@@ -434,7 +434,7 @@ end
 -- three digits).
 Timers.MAX_LENGTH = 999 * HOUR + 59 * MIN + 59 * SEC
 
--- Parse the editor's hours, minutes and seconds text into seconds (the editor
+-- Parse the editor's hours, minutes, and seconds text into seconds (the editor
 -- fills its fields from Timers.toHMS). Blank (or nil) counts as 0; minutes and
 -- seconds may be over 59 (90 minutes is 1:30:00). Anything over MAX_LENGTH is
 -- saved as MAX_LENGTH, so it opens again in the fields. Returns seconds, or nil

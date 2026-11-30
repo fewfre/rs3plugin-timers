@@ -29,7 +29,7 @@ end
 -- login music volume). Two ways the client has crashed before, in turn (the button
 -- crashes it, seen in the client, Nov 2026; which of the two does isn't known):
 -- - CRASH_SOUNDS: the sounds the alarm list played by mistake while its numbers were
---   one off (the neighbours of ARCH_INFO_POPUP, CUCKOO and the "time grows short" voice
+--   one off (the neighbours of ARCH_INFO_POPUP, CUCKOO, and the "time grows short" voice
 --   line); playing one of them crashed the game (Nov 2026; which one isn't known).
 -- - a stylesheet's GetValue with a ui.StyleValue key of 2^31 or more (types/rs3
 --   ui/stylesheets.lua; AGENTS.md "Stylesheets"). An unknown key such as 0xFFFFFFFF

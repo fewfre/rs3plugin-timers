@@ -97,7 +97,7 @@ local popupTip; for _, a in ipairs(WINDOW.added) do if a.sprite and a.o.tooltip 
 assert(popupTip and popupTip:find("Drag the popup by its title bar"), "the popup checkbox's info icon says the popup can be moved")
 f[1].text = "Herb<br> run"; f[2].text = "0"; f[3].text = "1"
 for _, a in ipairs(WINDOW.added) do if a.GetSelectedValue then assert(a.root.hidden, "no Buff / Debuff while off") end end
--- tick the popup, pulse and buff bar (not Repeat or the repeated alarm: covered later)
+-- tick the popup, pulse, and buff bar (not Repeat or the repeated alarm: covered later)
 for _, a in ipairs(WINDOW.added) do
   if a.IsSelected and ({ notify = true, pulse = true, buff = true })[a.choices[1].value] then a:click(a.choices[1].value) end
 end

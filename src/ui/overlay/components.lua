@@ -1,5 +1,5 @@
 -- src/ui/overlay/components.lua — The plain parts the overlay and its cells are built
--- from: native components, filled rectangles and one-line labels, and their text
+-- from: native components, filled rectangles, and one-line labels, and their text
 -- colours.
 
 local textfit = require("src/ui/textfit")

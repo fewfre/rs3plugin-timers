@@ -3,7 +3,7 @@
 -- Not a PrettyUI component of its own: `add` makes a plain `w:AddComboBox` and
 -- then changes it through its internals (PrettyUI 1.3.x: `_Filter`, `_Open`,
 -- `_Close`, `_pendingInputContents`, and its list, `dropdown`, with
--- `entriesByID`, `_RebuildRows` and `_onEntryClick`; the window's `overlays`).
+-- `entriesByID`, `_RebuildRows`, and `_onEntryClick`; the window's `overlays`).
 -- Each change is skipped if what it needs isn't there, and the combo then works
 -- as PrettyUI's own. What it adds:
 --   * typing filters the list with one rebuild (filterInOneRebuild);

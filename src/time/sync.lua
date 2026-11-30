@@ -37,7 +37,7 @@ local function clockMinute()
 	return ok and value or nil
 end
 
----@param app table app.devPcClock read; usesSystemTime, timeStatus and clockStale set
+---@param app table app.devPcClock read; usesSystemTime, timeStatus, and clockStale set
 ---@param clock Clock
 ---@param host table see the header
 function M.create(app, clock, host)

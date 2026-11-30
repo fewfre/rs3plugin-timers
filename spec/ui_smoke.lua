@@ -16,8 +16,8 @@ for _, area in ipairs({
 	"chat_clock", -- the exact catch-up from the chat line
 	"pc_clock", -- the time at load from the PC's clock (math.randomseed)
 	"overlay_layouts", -- layouts, scrollbar, height, the countdown's width
-	"audio", -- the Audio choice: game, full or custom volume
-	"overlay_lock_opacity", -- the interface lock, dragging, opacity and border
+	"audio", -- the Audio choice: game, full, or custom volume
+	"overlay_lock_opacity", -- the interface lock, dragging, opacity, and border
 	"overlay_layer", -- the clock warning's place, an unloaded plugin layer
 	"popup", -- the finish popup across reloads
 	"dev", -- dev logging and "Reset all settings"

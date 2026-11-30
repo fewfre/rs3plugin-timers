@@ -1,7 +1,7 @@
 -- src/settings_actions.lua — The actions that change the settings (app.settings,
 -- src/settings.lua's rules): the plugin window's controls, and the overlay's own
--- (hide, layout, its size and place). Each saves the settings and brings the overlay,
--- the popup and the plugin window in line. The timers' actions are main.lua's.
+-- (hide, layout, its size, and place). Each saves the settings and brings the overlay,
+-- the popup, and the plugin window in line. The timers' actions are main.lua's.
 
 local Timers = require("src/timers") -- cleanColour
 local Settings = require("src/settings")
@@ -166,7 +166,7 @@ function M.create(app, ui)
 		popup.rebuild() -- a popup that's up moves there, keeping its names
 	end
 
-	-- How alarms and previews play: "game", "full" or "custom" (Settings.ALARM_VOLUMES;
+	-- How alarms and previews play: "game", "full", or "custom" (Settings.ALARM_VOLUMES;
 	-- src/sound/controller.lua). Previewed, so the level can be heard.
 	function actions.setAlarmVolume(mode)
 		if Settings.ALARM_VOLUMES[mode] and app.settings.alarmVolume ~= mode then

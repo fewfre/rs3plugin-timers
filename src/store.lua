@@ -2,7 +2,7 @@
 --
 -- The only module that touches PersistentDB, so the model (src/timers.lua) and the
 -- settings' rules (src/settings.lua) stay pure. Stored values hold only strings,
--- numbers, booleans and tables, the types PersistentDB keeps.
+-- numbers, booleans, and tables, the types PersistentDB keeps.
 
 local Timers = require("src/timers")
 local Settings = require("src/settings")

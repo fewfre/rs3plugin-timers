@@ -46,7 +46,7 @@ It grows with its timers up to the game window's height, then scrolls under the
 header (the mouse wheel works anywhere over the timers). With "Manual overlay
 height" in the plugin window, drag its top or bottom edge to set the height
 instead. It's 180 px wide at least, and at most the screen's width. Its position,
-width and height are saved.
+width, and height are saved.
 
 ### Layouts
 
@@ -82,7 +82,7 @@ Picked in the plugin window or from the header's layout button.
 - **Alarm**: the game's own sound effects, then its "Voice: ..." lines. Type in
   the box to filter; a sound plays when picked.
 - **Repeat sound until dismissed**: the alarm plays again every 5 seconds once the
-  timer finishes, until you restart, pause, edit or delete it, click its speaker
+  timer finishes, until you restart, pause, edit, or delete it, click its speaker
   button (in compact, the timer), close its popup, or click the speaker after the
   plugin window's title. Logout and XP timers also stop it by starting over. It
   doesn't carry over a logout.
@@ -118,9 +118,9 @@ The ribbon icon opens it:
 
 - **Add timer**, and under the caret button beside it, **Add logout timer** and
   **Add XP timer**.
-- **Overlay**: show or hide the overlay, its header and its border (with the border
+- **Overlay**: show or hide the overlay, its header, and its border (with the border
   off, a faint one still shows while the interface is unlocked or Alt is held over
-  the overlay); set its height by hand; pick its layout, Compact and the list's Max
+  the overlay); set its height by hand; pick its layout, Compact, and the list's Max
   columns; set its background opacity (60% by default); "Auto-fit width"; and reset
   its position and size. Auto-fit width, with the overlay shown, fits every card on
   one line (or the fewest lines that fit the screen), or gives a list one column
@@ -136,7 +136,7 @@ The ribbon icon opens it:
 
 ### Logout and XP timers
 
-- **Logout timer**: starts over whenever you click, press a key or move the mouse
+- **Logout timer**: starts over whenever you click, press a key, or move the mouse
   over the game, and finishes a minute before the game logs you out for being idle.
   The idle logout is 5 to 15 minutes, read from the game, so the timer is 4 to 14
   (4 if it can't be read). It starts over at login, which resets the game's idle

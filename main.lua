@@ -423,7 +423,7 @@ end
 
 ------------------------------------------------------------ lifecycle ----
 
--- Called by the client on `prl`, on disable and when logging out; it runs to the
+-- Called by the client on `prl`, on disable, and when logging out; it runs to the
 -- end (seen in the client, by the lines dev plugins log). Defined before any UI is
 -- built. Unsubscribes directly (not via pcall, which aborted the client on
 -- self-reload: UberMouse/rsplugins docs/api-concepts.md), saves, and destroys
@@ -536,7 +536,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	Clock.advance(clock, DT)
 	countDown(DT)
 	local refreshDue = tickCount % REFRESH_TICKS == 0
-	sync.onTick(refreshDue) -- the time's sources, the time notice and the clock warning
+	sync.onTick(refreshDue) -- the time's sources, the time notice, and the clock warning
 	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
 	if app.settings.overlayVisible and not overlay.isBuilt() and refreshDue and app.layer() then
 		overlay.invalidate()
