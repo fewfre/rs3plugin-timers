@@ -380,16 +380,7 @@ function M.create(app)
 				.. " window for those; while the game's interface is unlocked, a thin bar along"
 				.. " the overlay's top drags it, and its X hides it.<br><br>Alt-drag moves the"
 				.. " overlay even while the game's interface is locked, so you can place it again"
-				.. " after its height changes.")
-		borderToggle = toggle("Show overlay border", "border", app.settings.overlayBorder ~= false,
-			actions.setOverlayBorder,
-			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
-				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
-				.. " 50% opaque, so you can see its edges to move or resize it.")
-		heightToggle = toggle("Manual overlay height", "height", app.settings.overlayManualHeight == true,
-			actions.setOverlayManualHeight,
-			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
-				.. " its timers, up to the game window's height.", true)
+				.. " after its height changes.", true)
 		-- What each layout is: on an info icon after the label. The layouts side by
 		-- side under it, then Compact (either layout, smaller).
 		-- A smaller gap before the icon than the flow's 8 (PrettyUI already adds 4
@@ -454,6 +445,16 @@ function M.create(app)
 				end
 			end),
 		})
+		-- How it looks, then how it's sized: just above the hint on moving and resizing it.
+		borderToggle = toggle("Show overlay border", "border", app.settings.overlayBorder ~= false,
+			actions.setOverlayBorder,
+			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
+				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
+				.. " 50% opaque, so you can see its edges to move or resize it.")
+		heightToggle = toggle("Manual overlay height", "height", app.settings.overlayManualHeight == true,
+			actions.setOverlayManualHeight,
+			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
+				.. " its timers, up to the game window's height.", true)
 		addHint(v, "Unlock the game's interface to resize the overlay or drag it by its header"
 			.. " (or the thin bar without it). Alt-drag moves it either way.")
 		-- What it does on the info icon beside it, not the button: greyed out, the
