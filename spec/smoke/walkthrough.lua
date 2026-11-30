@@ -349,7 +349,7 @@ local showOnly; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.over
 -- the layouts explained on an info icon after the "Layout:" label, not on the choices;
 -- Compact on its own info icon
 local layoutLabel, layoutChoice, compactBoxTip; for _, a in ipairs(VIEW.added) do
-  if a.content == "Layout:" then layoutLabel = a elseif a.GetSelectedValue then layoutChoice = a
+  if a.content == "Layout:" then layoutLabel = a elseif a.GetSelectedValue and #a.choices > 1 then layoutChoice = a
   elseif a.IsSelected and a.sel.compact ~= nil then compactBoxTip = a end end
 assert(iconAfter(layoutLabel) and iconAfter(layoutLabel).o.tooltip:find("^%- List") and iconAfter(layoutLabel).o.offsetY == (24 - 17) // 2
   and layoutChoice.o.tooltip == nil and layoutLabel.o.columnGap == 4, "layout: tooltip on the label's info icon (close after it), not the choices")

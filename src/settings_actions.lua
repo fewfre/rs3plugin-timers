@@ -7,7 +7,7 @@ local Timers = require("src/timers") -- cleanColour
 local Settings = require("src/settings")
 local Colour = require("src/ui/colour")
 local store = require("src/store")
-local sound = require("src/sound/controller") -- alarms at master volume or not
+local sound = require("src/sound/controller") -- how alarms play (the Audio choice)
 
 local M = {}
 
@@ -28,6 +28,7 @@ function M.create(app, ui)
 	local actions = app.actions
 	local overlay, pluginWindow, popup = ui.overlay, ui.pluginWindow, ui.popup
 	local sliderSaveIn = 0 -- ticks until a slider's change is saved (0: none pending)
+	local previewOnSave = false -- the custom volume slider moved: preview it once it's still
 
 	function actions.saveSettings()
 		store.saveSettings(app.settings)
@@ -140,7 +141,7 @@ function M.create(app, ui)
 		pluginWindow.refresh()
 	end
 
-	-------------------------------------------------------- popup, alarms ----
+	-------------------------------------------------------- popup, audio ----
 
 	-- How long the popup stays, in whole seconds (0 = until closed). Returns false,
 	-- changing nothing, for anything else (blank, negative, fractional).
@@ -165,12 +166,30 @@ function M.create(app, ui)
 		popup.rebuild() -- a popup that's up moves there, keeping its names
 	end
 
-	-- Alarms (and previews) on the master bus: at master volume, past the game's
-	-- sound sliders (the plugin window's "Use master volume").
-	function actions.setUseMasterAudioBus(on)
-		app.settings.useMasterAudioBus = on == true
-		sound.masterBus = app.settings.useMasterAudioBus
-		actions.saveSettings()
+	-- How alarms and previews play: "game", "full" or "custom" (Settings.ALARM_VOLUMES;
+	-- src/sound/controller.lua). Previewed, so the level can be heard.
+	function actions.setAlarmVolume(mode)
+		if Settings.ALARM_VOLUMES[mode] and app.settings.alarmVolume ~= mode then
+			app.settings.alarmVolume = mode
+			sound.setAudio(app.settings)
+			actions.saveSettings()
+			previewOnSave = false -- this preview stands for a slider's still to come
+			sound.previewAudio()
+		end
+		pluginWindow.refresh() -- the three choices show it (one picked, the others cleared)
+	end
+
+	-- The custom volume, in percent (the plugin window's slider): applied as it moves,
+	-- saved and previewed once it stops.
+	function actions.setCustomVolume(percent)
+		local volume = Settings.customVolume(percent)
+		if not volume or volume == app.settings.customVolume then
+			return
+		end
+		app.settings.customVolume = volume
+		sound.setAudio(app.settings, true) -- the level saved once it stops (onTick)
+		sliderSaveIn = SLIDER_SAVE_TICKS
+		previewOnSave = true
 	end
 
 	-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
@@ -206,6 +225,7 @@ function M.create(app, ui)
 		-- Saves still pending (a slider's, or the overlay's after a resize) would write
 		-- the settings back before anything has changed.
 		sliderSaveIn = 0
+		previewOnSave = false
 		overlay.dropPendingSave()
 		store.resetSettings()
 		-- Refilled in place, so the overlay and popups keep reading the same table.
@@ -215,7 +235,7 @@ function M.create(app, ui)
 		for key, value in pairs(store.loadSettings()) do
 			app.settings[key] = value
 		end
-		sound.masterBus = app.settings.useMasterAudioBus
+		sound.setAudio(app.settings)
 		overlay.invalidate()
 		popup.rebuild() -- a popup that's up moves back to the default spot
 		pluginWindow.remount() -- every control shows its default
@@ -228,6 +248,11 @@ function M.create(app, ui)
 				sliderSaveIn = sliderSaveIn - 1
 				if sliderSaveIn == 0 then
 					actions.saveSettings()
+					if previewOnSave then
+						previewOnSave = false
+						sound.setAudio(app.settings) -- saves the level it stopped at
+						sound.previewAudio()
+					end
 				end
 			end
 		end,

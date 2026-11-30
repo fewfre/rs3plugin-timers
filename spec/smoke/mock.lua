@@ -228,6 +228,10 @@ for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected", "SkillTransmit" }) do
 end
 Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
+-- The game's login music volume (a client option), which "Custom volume" holds.
+LOGIN_MUSIC = { setting = 40, min = 0, max = 255, sets = 0 }
+function LOGIN_MUSIC:Set(v) self.setting = v; self.setType = math.type(v); self.sets = self.sets + 1; return true end
+game = { options = { VolumeLoginMusic = LOGIN_MUSIC } }
 audio = { AudioBus={MASTER=0, SFX=1}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)
   local name = type(r) == "number" and ("#" .. r) or r.name -- game sounds play by number
   played[#played+1]=name; PLAY_VOLUME = params and params.volume; PLAY_BUS = params and params.audioBus; PLAY_PARAMS = params

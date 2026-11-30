@@ -124,7 +124,10 @@ r.arrow().fn(); logic()
 VIEW:find("Add XP timer").fn(); logic()
 assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
 assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
-assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == "02", "filled in: No XP, 2 minutes")
+assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == ""
+  and fieldsOf(WINDOW)[4]:GetText() == "30", "filled in: No XP, 30 seconds: " .. fieldsOf(WINDOW)[3]:GetText() .. ":" .. fieldsOf(WINDOW)[4]:GetText())
+-- made 2 minutes for the checks below
+fieldsOf(WINDOW)[3].text = "2"; fieldsOf(WINDOW)[4].text = ""
 r.note = false
 for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("gain XP in the skill below", 1, true) then r.note = true end end
 assert(r.note, "the edit window says what it does")

@@ -94,7 +94,7 @@ db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth
 dofile("main.lua")
 layerSub({ component = comp() })
 assert(PANEL.opts.backgroundAlpha == 0.6, "60% by default: " .. tostring(PANEL.opts.backgroundAlpha))
-local slider; for _, a in ipairs(VIEW.added) do if a.SetValue and a.o.step then slider = a end end
+local slider; for i, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("Background opacity") then slider = VIEW.added[i + 1] end end
 local label; for _, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("Background opacity") then label = a end end
 assert(slider and slider.value == 60 and slider.o.min == 0 and slider.o.max == 100, "slider at 60")
 assert(label and label.content == "Background opacity: 60%", "label: " .. tostring(label and label.content))
@@ -109,7 +109,7 @@ PluginShutdown()
 db["persistent-timers-settings"].overlayOpacity = 63
 dofile("main.lua")
 layerSub({ component = comp() })
-local snapped; for _, a in ipairs(VIEW.added) do if a.SetValue and a.o.step then snapped = a.value end end
+local snapped; for i, a in ipairs(VIEW.added) do if type(a.content) == "string" and a.content:find("Background opacity") then snapped = VIEW.added[i + 1].value end end
 assert(PANEL.opts.backgroundAlpha == 0.65 and snapped == 65, "a saved 63 reads as the slider's 65")
 PluginShutdown()
 db["persistent-timers-settings"].overlayOpacity = 140

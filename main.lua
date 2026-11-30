@@ -84,7 +84,6 @@ local app = {
 	chatOffered = ChatClock.OFFERED,
 	timeStatus = nil, -- nil, or while timers wait for the time: "checking" or "unknown" (overlay notice)
 }
-sound.masterBus = app.settings.useMasterAudioBus
 sound.reset()
 
 -- Event.Logic ticks since load: what the finished-timer pulse follows (src/ui/colour.lua).
@@ -259,9 +258,9 @@ end
 
 -- The plugin window's "Add XP timer": a timer that restarts on every XP gain, so
 -- it finishes once you've gone its length without any (say, AFK skilling that
--- stopped). Two minutes to start with; the add window changes it.
+-- stopped). 30 seconds to start with; the add window changes it.
 function actions.addXpTimer()
-	local t = Timers.new("No XP", 2 * 60)
+	local t = Timers.new("No XP", 30)
 	t.restartOn = "xp"
 	actions.openEditor(t, true)
 end
@@ -434,6 +433,7 @@ function PluginShutdown()
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
 	activity.stop() -- their own unsubscribes
 	xp.stop()
+	sound.restoreLoginVolume() -- the player's own, if "Custom volume" held it
 	-- After the unsubscribes, and written so it can't fail: nothing may stop them.
 	local running = 0
 	for _, t in ipairs(timers) do
@@ -579,6 +579,10 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
 end)
 
+-- The Audio choice: before sync.start, as timers that ran out while away finish
+-- there and play their alarms; and after PluginShutdown is defined, which puts back
+-- the login music volume "Custom volume" changes.
+sound.setAudio(app.settings)
 sync.start() -- the time at once from the PC's clock, before the overlay first draws
 overlay.build()
 dev.log(string.format("loaded: %d timers", #timers))

@@ -7,6 +7,7 @@
 -- not be).
 
 local dev = require("src/dev")
+local store = require("src/store") -- the player's own login music volume, while held
 local list = require("src/sound/list")
 local Timers = require("src/timers") -- SOUND_EVERY
 
@@ -127,12 +128,105 @@ function M.alarmID(key)
 	return entry and entry.name and gameSoundID(entry.name) or (name and gameSoundID(name))
 end
 
--- Play alarms and previews on the master bus (the plugin window's "Use master
--- volume"; main.lua and src/settings_actions.lua keep it in step with the setting).
--- There they skip the game's Sound effects and Voice over sliders, and may play
--- louder than those channels even at 100% (checked in the client). `volume` can't
--- make them quieter (AGENTS.md), so this on/off is the only level control.
-M.masterBus = false
+-- How alarms and previews play: the plugin window's Audio choice (settings
+-- alarmVolume and customVolume, applied by M.setAudio). `volume` in the playback
+-- parameters doesn't scale game sounds (AGENTS.md), so each way is a bus:
+--   "game": no parameters, the SFX bus: the game's Sound Effects slider and its mute;
+--   "full": the MASTER bus: past that slider and the mute, at the master volume,
+--     louder than effects at 100%;
+--   "custom": the MUSIC_LOGIN bus, also past the effects slider and the mute. Only
+--     the login screen plays music on it, where plugins don't run, and game sounds
+--     play there in game at the game's login music volume (a client option plugins
+--     may set; Jagex's own docs example sets this one). So that option, set from
+--     M.customVolume, is their volume while the plugin runs, and the player's own
+--     value goes back when it stops (M.restoreLoginVolume) or the choice changes.
+--     That value is also saved (store.loginMusic), with the level set, in case a
+--     crash leaves the option at that level: the next load puts it back, but only if
+--     the option is still at that level. In the crash tried (the dev-only "Crash
+--     client", Nov 2026) the client had kept the player's own value instead, and a
+--     value set on the login screen since is the player's too. At 100% a little
+--     quieter than "full". (Dev probe, Nov 2026.)
+M.mode = "game"
+M.customVolume = 100 -- percent, for "custom"
+local LOGIN_BUS = 3 -- audio.AudioBus.MUSIC_LOGIN (the docs' name; the stubs misspell it MUSIC_LOGIC)
+
+-- The player's own login music volume while this client holds the option. Kept here
+-- as well as saved: another client running the plugin shares the saved value, and
+-- may put its own back and forget it first. Outlives a load on purpose, cleared once
+-- put back (PluginShutdown does).
+local heldOriginal
+
+local function loginOption()
+	return game and game.options and game.options.VolumeLoginMusic
+end
+
+-- Hold the login music volume at M.customVolume while "custom" is the choice, else put
+-- the player's own value back. `moving`: the custom volume slider is still moving, so
+-- the saved level waits for the next call (one write a drag). Errors only reach the
+-- dev console.
+local function applyLoginVolume(moving)
+	local ok, err = pcall(function()
+		local option = loginOption()
+		if not option then
+			return
+		end
+		-- The option's value as last read or set: not read back after a Set, in case the
+		-- client applies it later. A Set that fails is logged (alarms on "custom" then
+		-- play at whatever the option holds).
+		local current = option.setting
+		local function set(v)
+			if option:Set(v) == false then
+				dev.log("login music volume not set to " .. tostring(v))
+			end
+			current = v
+		end
+		if heldOriginal == nil then
+			-- Saved by a run that didn't get to put it back (a crash). The option still at
+			-- the level that run set: the saved value is the player's, so it goes back.
+			-- At any other value the player (or the client) has set it since: theirs stands.
+			local saved, level = store.loginMusic()
+			if saved ~= nil then
+				if current == level then
+					set(saved)
+				end
+				store.setLoginMusic(nil)
+			end
+		end
+		if M.mode == "custom" then
+			heldOriginal = heldOriginal or current
+			local value = math.floor(option.min + (option.max - option.min) * M.customVolume / 100 + 0.5)
+			if current ~= value then
+				set(value)
+			end
+			local saved, level = store.loginMusic()
+			if saved ~= heldOriginal or (level ~= value and not moving) then
+				store.setLoginMusic(heldOriginal, value)
+			end
+		elseif heldOriginal ~= nil then
+			set(heldOriginal)
+			store.setLoginMusic(nil)
+			heldOriginal = nil
+		end
+	end)
+	if not ok then
+		dev.log("login music volume not set: " .. tostring(err))
+	end
+end
+
+-- Take the Audio settings (`settings.alarmVolume`, `.customVolume`): at load, and
+-- whenever they change. `moving`: the custom volume slider is mid-drag (then call
+-- again once it stops, to save the level).
+function M.setAudio(settings, moving)
+	M.mode = settings.alarmVolume or "game"
+	M.customVolume = tonumber(settings.customVolume) or 100
+	applyLoginVolume(moving)
+end
+
+-- PluginShutdown: the player's own login music volume back, if "custom" held it.
+function M.restoreLoginVolume()
+	M.mode = "game"
+	applyLoginVolume()
+end
 
 -- Play a sound by number (nil: nothing). By default game sounds play with no
 -- parameters, as proven in the client with ARCH_INFO_POPUP, at the game's own level.
@@ -143,9 +237,9 @@ function M.playID(soundID)
 		return nil
 	end
 	local ok, instance = pcall(function()
-		if M.masterBus then
+		if M.mode == "full" or M.mode == "custom" then
 			local params = audio.SoundPlaybackParams.new()
-			params.audioBus = audio.AudioBus.MASTER
+			params.audioBus = M.mode == "full" and audio.AudioBus.MASTER or LOGIN_BUS
 			return audio.Play(soundID, params)
 		end
 		return audio.Play(soundID)
@@ -181,6 +275,13 @@ end
 function M.preview(key)
 	M.stopPreview()
 	previewing = M.play(key)
+end
+
+-- Preview the Audio choice (the plugin window): the first fallback alarm, as alarms play now.
+function M.previewAudio()
+	M.stopPreview()
+	local name = fallbackName()
+	previewing = name and M.playID(gameSoundID(name))
 end
 
 ---------------------------------------------------------- finished timers ----

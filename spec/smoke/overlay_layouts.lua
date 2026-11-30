@@ -14,7 +14,7 @@ db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth
 db["persistent-timers-clock"] = nil
 dofile("main.lua")
 layerSub({ component = comp() })
-local layoutRadio; for _, a in ipairs(VIEW.added) do if a.GetSelectedValue then layoutRadio = a end end
+local layoutRadio; for _, a in ipairs(VIEW.added) do if a.GetSelectedValue and #a.choices > 1 then layoutRadio = a end end
 local compactBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.compact ~= nil then compactBox = a end end
 assert(layoutRadio and layoutRadio:GetSelectedValue() == "list", "layout choice in the plugin window: an unknown layout falls back to List")
 assert(layoutRadio.o.inline and #layoutRadio.choices == 2 and layoutRadio.choices[1].text == "List"
@@ -28,13 +28,13 @@ assert(columnLabel.content == "Max columns: 10" and columnSlider.disabled == fal
 -- the descriptions under the controls in a muted colour; labels and values in the default
 local hints = 0
 for _, a in ipairs(VIEW.added) do
-  if type(a.content) == "string" and (a.content:find("^Unlock the game's interface") or a.content:find("^When enabled, alarms")
+  if type(a.content) == "string" and (a.content:find("^Unlock the game's interface")
       or a.content:find("^Timers keep counting") or a.content:find("^Drag a popup")) then
     assert(a.o and a.o.colour == 0x8E8E8EFF and a.o.font == id.Font.MUSEO_SANS_11PT_REGULAR, "muted, smaller: " .. a.content)
     hints = hints + 1
   end
 end
-assert(hints == 4 and not columnLabel.o, "four descriptions muted; the column label isn't")
+assert(hints == 3 and not columnLabel.o, "three descriptions muted; the column label isn't")
 -- what it does: on the game's info icon just after its label's text; not on the
 -- label (the icon has it) or the slider (its tooltip would only show between its parts)
 assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")

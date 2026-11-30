@@ -118,7 +118,10 @@ The ribbon icon opens it:
   its position and size. Auto-fit width, with the overlay shown, fits every card on
   one line (or the fewest lines that fit the screen), or gives a list one column
   per timer, up to Max columns, each wide enough for the longest name.
-- **Alarms**: "Use master volume" plays alarms on the game's master channel.
+- **Audio**: how alarms play. **Game volume** (the default), as the game's own
+  sound effects; **Full volume**, at the game's master volume; or **Custom volume**,
+  at the volume its slider sets. Picking one, or letting go of the slider, plays a
+  preview.
 - **Popup alerts**: how long popups stay, a test popup, and resetting the popup's
   position.
 - **Default timer colours**: the running and finished colours of timers without
@@ -133,7 +136,7 @@ The ribbon icon opens it:
   timer. The game doesn't log you out in combat, so it may go off while you're
   still fighting.
 - **XP timer**: starts over whenever you gain XP, so it goes off once you've gone
-  its length (2 minutes to start with) without any: AFK skilling that stopped, say.
+  its length (30 seconds to start with) without any: AFK skilling that stopped, say.
   Its Skill list (in the add or edit window, each skill with its icon) picks the
   skill that counts, or Any skill, so combat XP doesn't keep a "fletching stopped"
   timer going.
@@ -201,7 +204,7 @@ persistent-timers/
     settings.lua         # pure: the settings' defaults and what's valid
     settings_actions.lua # the actions that change the settings
     store.lua            # PersistentDB: timer list + settings
-    dev.lua              # tells a dev plugin from a published one
+    dev.lua              # dev plugins: detection, console logging, Crash client
     time/                # the wall-clock time:
       clock.lua          #   pure tracking: the time, once known
       sync.lua           #   reads it from the sources below (and the game clock) into clock.lua
@@ -324,10 +327,17 @@ lua spec/ui_smoke.lua
     and its editor shows "Missing: ..." with a note until another is picked.
   - The popup is silent, unlike Alt1's OS notification: a timer that should make a
     sound has its own alarm.
-  - Alarms follow the game's Sound effects and Voice over sliders, or, with "Use
-    master volume", play on the master channel past them (louder than those
-    channels even at 100%). There's no volume slider: the client doesn't scale game
-    sounds by volume.
+  - The client doesn't scale game sounds by a volume of their own, so each Audio
+    choice is a channel. Game volume follows the game's Sound Effects volume and
+    its mute. Full volume plays on the master channel, past both (louder than
+    effects even at 100%). Custom volume plays on the login music channel, also
+    past both, at the game's login screen music volume, which the plugin sets from
+    its slider while it runs (only the login screen plays that music) and puts back
+    when it stops or another choice is picked. Even at 100% it's a little quieter
+    than Full volume. The player's value is also saved while held, with the level
+    set, in case a crash leaves the option at that level: the next run puts it back
+    then, and leaves any other value (one set on the login screen since) alone. In
+    the crash tried, the client had kept the player's own value.
 - **Model**: Alt1 stored `{start,length,paused}` as wall-clock ms. With no `os`
   library in the sandbox, a running timer is stored by its end time, and in a
   session `remaining` counts down per `Event.Logic` tick (which keeps real time);

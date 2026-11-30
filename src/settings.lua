@@ -26,7 +26,8 @@ local M = {}
 ---@field popupX number? the finish popup's spot (nil: the default, top centre)
 ---@field popupY number?
 ---@field popupSeconds integer how long the finish popup stays (0: until closed)
----@field useMasterAudioBus boolean alarms and previews on the master bus, past the game's sliders
+---@field alarmVolume "game"|"full"|"custom" how alarms and previews play (Settings.ALARM_VOLUMES)
+---@field customVolume integer "custom": their volume, in percent (CUSTOM_VOLUME_STEP steps)
 ---@field defaultFillColour string? "RRGGBB", running timers without their own (nil: Colour.DEFAULT_FILL)
 ---@field defaultDoneColour string? "RRGGBB", finished timers without their own (nil: Colour.DEFAULT_DONE)
 
@@ -45,7 +46,8 @@ M.DEFAULTS = {
 	overlayOpacity = 60,
 	overlayManualHeight = false,
 	popupSeconds = 5,
-	useMasterAudioBus = false,
+	alarmVolume = "game",
+	customVolume = 100,
 }
 local LAYOUT_NAMES = { list = true, cards = true } -- src/ui/overlay/layout.lua's layouts
 
@@ -75,6 +77,25 @@ function M.opacity(value)
 	end
 	n = math.max(0, math.min(100, n))
 	return math.floor(n / M.OPACITY_STEP + 0.5) * M.OPACITY_STEP
+end
+
+-- How alarms and previews can play (src/sound/controller.lua): "game", as the
+-- game's own sound effects; "full", at the game's master volume; "custom", at their
+-- custom volume (customVolume). A set: the plugin window's AUDIO_CHOICES gives their order.
+M.ALARM_VOLUMES = { game = true, full = true, custom = true }
+
+-- The plugin window's custom volume slider moves in these steps.
+M.CUSTOM_VOLUME_STEP = 5
+
+-- A valid custom volume: a percentage, 0 to 100, in CUSTOM_VOLUME_STEP steps (rounded
+-- and held in range, as the opacity is), or nil if `value` isn't a number.
+function M.customVolume(value)
+	local n = tonumber(value)
+	if not n or n ~= n then
+		return nil
+	end
+	n = math.max(0, math.min(100, n))
+	return math.tointeger(math.floor(n / M.CUSTOM_VOLUME_STEP + 0.5) * M.CUSTOM_VOLUME_STEP)
 end
 
 -- A valid popup duration: a whole number of seconds >= 0 (0 = until closed), or nil.
@@ -111,7 +132,8 @@ function M.fromStored(stored)
 		popupX = tonumber(stored.popupX),
 		popupY = tonumber(stored.popupY),
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
-		useMasterAudioBus = stored.useMasterAudioBus == true,
+		alarmVolume = M.ALARM_VOLUMES[stored.alarmVolume] and stored.alarmVolume or d.alarmVolume,
+		customVolume = M.customVolume(stored.customVolume) or d.customVolume,
 		defaultFillColour = Timers.cleanColour(stored.defaultFillColour),
 		defaultDoneColour = Timers.cleanColour(stored.defaultDoneColour),
 	}
@@ -136,7 +158,8 @@ function M.toStored(settings)
 		popupX = settings.popupX,
 		popupY = settings.popupY,
 		popupSeconds = settings.popupSeconds,
-		useMasterAudioBus = settings.useMasterAudioBus == true,
+		alarmVolume = settings.alarmVolume,
+		customVolume = settings.customVolume,
 		defaultFillColour = Timers.cleanColour(settings.defaultFillColour),
 		defaultDoneColour = Timers.cleanColour(settings.defaultDoneColour),
 	}

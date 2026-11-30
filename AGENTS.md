@@ -46,6 +46,10 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
     line or the game clock.
   - "Reset all settings" (at the bottom): deletes the saved settings, so every one is back
     at its default, as after a fresh install. Timers and the two checkboxes above are kept.
+  - "Crash client": crashes the game client (src/dev.lua's `crashClient`: sounds that
+    crashed it once, then stylesheet keys of 2^31 or more), so PluginShutdown doesn't
+    run: to test what a crash leaves, such as the login music volume "Custom volume"
+    holds (the next load puts it back if the option is still at the alarms' level).
 - "Test: missing sound (dev only)" in the alarm list, a name the game doesn't have: pick it
   and save to see the missing-alarm handling (the editor's note, the fallback sound).
 - Developer console lines (src/dev.lua's `dev.log`; the client prefixes each with the
@@ -226,9 +230,27 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   the same (checked in the client, Nov 2026), also with `type = SCRIPT` and
   `delayTick = 0` set explicitly, as Event Sound Library (Rcm37) does for its volume slider
   (dev test, Nov 2026). Jagex's docs give `volume` as a 0 to 1 fraction, with examples on
-  plugin resources: it probably scales only those (untested). So there's no volume slider
-  of our own; the plugin window's "Use master volume" (master bus on or off) is the only
-  level control. For plugin resources, should they come back:
+  plugin resources: it probably scales only those (untested; Event Sound Library plays
+  its own .ogg files). The buses are a fixed list (no custom bus), and they're how the
+  plugin window's Audio choice sets the level (src/sound/controller.lua, dev probe on
+  ARCH_INFO_POPUP, Nov 2026):
+  - MUSIC_LOGIN (3; the stubs misspell it MUSIC_LOGIC) plays game sounds in game at the
+    client option `game.options.VolumeLoginMusic` (0 to 255, read/write; Jagex's own docs
+    example sets it), past the effects slider and the game's mute, a little quieter than
+    MASTER at 255. Only the login screen plays music on it, so "Custom volume" holds that
+    option at its slider's level while the plugin runs and puts the player's value back.
+    A client crash ("Crash client") left the option at the player's own value, not the
+    alarms' level (seen in the client, Nov 2026): the client seems to save it only on a
+    clean exit.
+  - MASTER also gets past the mute. VOICEOVER and DIALOG_SUB played at normal level; SFX_SUB
+    and the animation sub-buses quieter; MUSIC, AMBIENT, MUSIC_SUB and the three location
+    buses nothing (their sliders may have been at 0).
+  - Spatial sound (`emitterShape` SPHERE_NO_PANNING, `origin` in fine units, 512 a tile,
+    from `Player.GetEntity().position`) gets quieter with distance from the player or
+    camera, out to `maxDistance` (beyond it `audio.Play` returns nil).
+  - `audio.Play(id.Music.ACHIEVMENT_SONG_1)` (8293, the game's spelling) played nothing on
+    the default bus; the music sliders may have been at 0.
+  For plugin resources, should they come back:
   `audio.Play(Plugin.resources.<name>, params)` loads the resource itself;
   `PluginResource:Load()` returns a status enum, not the resource.
 - `ui.InputField:Setup(visibility, filter, maxLength)`: the first argument is

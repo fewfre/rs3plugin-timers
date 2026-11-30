@@ -36,6 +36,23 @@ local function flipCaret(button, up)
 	end
 end
 
+-- The Audio section's choices (Settings.ALARM_VOLUMES; src/sound/controller.lua),
+-- each on its own row with an info icon saying what it does, pros and cons.
+local AUDIO_CHOICES = {
+	{ key = "game", label = "Game volume",
+		tip = "Alarms play like the game's own sound effects: the game's Sound Effects volume sets"
+			.. " how loud they are, and muting the game's sound silences them. The default." },
+	{ key = "full", label = "Full volume",
+		tip = "Alarms play at the game's master volume, past its Sound Effects volume and its mute:"
+			.. " as loud as they get, and heard even with the game's sound muted. No volume control of its own." },
+	{ key = "custom", label = "Custom volume",
+		tip = "Alarms play at the volume set below, past the game's Sound Effects volume and its mute."
+			.. " Even at 100% they're a little quieter than Full volume.<br><br>To do this, the plugin uses"
+			.. " the game's login screen music volume while it runs (only the login screen plays that"
+			.. " music). Your own setting is put back when you log out, close the game, or pick another"
+			.. " choice." },
+}
+
 -- app fields used:
 --   timers, settings, isAnySoundRepeating(), defer(fn), overlayShown() (Auto-fit
 --   width needs the overlay built), layer() -> the plugin layer (the colour
@@ -46,7 +63,7 @@ end
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
 --            setOverlayColumns, setOverlayOpacity, fitOverlayWidth, resetOverlayPosition,
---            setUseMasterAudioBus, setPopupSeconds, showTestPopup, resetPopupPosition,
+--            setAlarmVolume, setCustomVolume, setPopupSeconds, showTestPopup, resetPopupPosition,
 --            setDefaultColours, resetSettings; setDevChatAccess, setDevPcClock (main.lua)
 function M.create(app)
 	local actions = app.actions
@@ -59,7 +76,10 @@ function M.create(app)
 	local borderToggle ---@type PrettyUI.CheckboxButton?
 	local layoutRadio ---@type PrettyUI.RadioButton?
 	local compactToggle ---@type PrettyUI.CheckboxButton?
-	local alarmToggle ---@type PrettyUI.CheckboxButton?
+	local audioRadios = {} ---@type table<string, PrettyUI.RadioButton> the Audio choices, by key
+	local customVolumeText ---@type ui.Text?
+	local customVolumeSlider ---@type PrettyUI.Slider?
+	local customVolumeDisabled -- whether customVolumeSlider was last disabled (it's for "Custom volume")
 	local opacityText ---@type ui.Text?
 	local opacitySlider ---@type PrettyUI.Slider?
 	local columnText ---@type ui.Text?
@@ -79,6 +99,37 @@ function M.create(app)
 
 	local function opacityLabel()
 		return "Background opacity: " .. tostring(app.settings.overlayOpacity) .. "%"
+	end
+
+	local function customVolumeLabel()
+		return "Custom volume: " .. tostring(app.settings.customVolume) .. "%"
+	end
+
+	-- The Audio choices: only the picked one selected (each row is its own radio
+	-- group, so it can carry its icon); the custom volume slider greyed out unless
+	-- it's "Custom volume", and at the setting's value.
+	local function syncAudio()
+		local mode = app.settings.alarmVolume
+		for key, radio in pairs(audioRadios) do
+			local want = key == mode and key or nil
+			if radio:GetSelectedValue() ~= want then
+				radio:SetSelectedValue(want, false) -- no onChange
+			end
+		end
+		if not customVolumeSlider then
+			return
+		end
+		local disabled = mode ~= "custom"
+		if customVolumeDisabled ~= disabled then
+			customVolumeSlider:SetDisabled(disabled)
+			customVolumeDisabled = disabled
+		end
+		if customVolumeSlider:GetValue() ~= app.settings.customVolume then
+			customVolumeSlider:SetValue(app.settings.customVolume, false) -- no onChange
+			if customVolumeText then
+				customVolumeText.content = customVolumeLabel()
+			end
+		end
 	end
 
 	-- The list's columns as set (the slider's value).
@@ -176,7 +227,8 @@ function M.create(app)
 			pcall(picker.Close, picker)
 		end
 		colourPickers = {}
-		view, summary, overlayToggle, layoutRadio, compactToggle, alarmToggle = nil, nil, nil, nil, nil, nil
+		view, summary, overlayToggle, layoutRadio, compactToggle = nil, nil, nil, nil, nil
+		audioRadios, customVolumeText, customVolumeSlider, customVolumeDisabled = {}, nil, nil, nil
 		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID, stopBtn = nil, nil, nil, nil
@@ -393,16 +445,34 @@ function M.create(app)
 			actions.resetOverlayPosition()
 		end))
 
-		v:AddTitle("Alarms")
-		alarmToggle = v:AddCheckboxButton({
-			{ text = "Use master volume", value = "master", selected = app.settings.useMasterAudioBus },
-		}, {
-			onChange = app.defer(function(_, _, _, selected)
-				actions.setUseMasterAudioBus(selected)
+		v:AddTitle("Audio")
+		-- How alarms (and previews) play. Picking one previews it; so does the slider
+		-- once it stops.
+		for i, choice in ipairs(AUDIO_CHOICES) do
+			local gap = i < #AUDIO_CHOICES and 0 or nil -- stacked rows, as a group's
+			audioRadios[choice.key] = v:AddRadioButton({ { text = choice.label, value = choice.key } }, {
+				selectedValue = app.settings.alarmVolume == choice.key and choice.key or nil,
+				marginBottom = gap,
+				onChange = app.defer(function()
+					actions.setAlarmVolume(choice.key)
+				end),
+			})
+			InfoIcon.add(v, choice.tip, InfoIcon.CHECKBOX_ROW, { marginBottom = gap })
+		end
+		customVolumeText = v:AddText(customVolumeLabel())
+		customVolumeSlider = v:AddSlider({
+			min = 0,
+			max = 100,
+			step = Settings.CUSTOM_VOLUME_STEP,
+			value = app.settings.customVolume,
+			onChange = app.defer(function(_, value)
+				actions.setCustomVolume(value)
+				if customVolumeText and loaded() then
+					customVolumeText.content = customVolumeLabel()
+				end
 			end),
 		})
-		addHint(v, "When enabled, alarms ignore the game's Sound Effects and Voice Over sliders, and may play"
-			.. " louder than those channels do, even when they are at 100%.")
+		syncAudio()
 
 		v:AddTitle("Popup alerts")
 		-- The label doubles as the error message (in red), rather than a line of its
@@ -494,6 +564,10 @@ function M.create(app)
 				end),
 			})
 			addHint(v, "Dev plugins only. Unticked, the PC's clock is skipped at load, so the time comes from the fallbacks (the chat line, the game clock), to test them. Takes effect at the next load (prl).")
+			v:AddSimpleButton("Crash client", app.defer(function()
+				dev.crashClient()
+			end))
+			addHint(v, "Dev plugins only. Crashes the game client, with no shutdown and no save: to test what a crash leaves behind, such as the login music volume Custom volume holds.")
 		end
 	end
 
@@ -532,7 +606,7 @@ function M.create(app)
 		syncCheckbox(headerToggle, "header", settings.overlayHeader ~= false)
 		syncCheckbox(borderToggle, "border", settings.overlayBorder ~= false)
 		syncCheckbox(heightToggle, "height", settings.overlayManualHeight == true)
-		syncCheckbox(alarmToggle, "master", settings.useMasterAudioBus == true)
+		syncAudio()
 		if opacityText and opacitySlider and opacitySlider:GetValue() ~= app.settings.overlayOpacity then
 			opacitySlider:SetValue(app.settings.overlayOpacity, false) -- no onChange
 			opacityText.content = opacityLabel()

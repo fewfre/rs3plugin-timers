@@ -16,6 +16,9 @@ local TIMERS_KEY = "persistent-timers-saved"
 local SETTINGS_KEY = "persistent-timers-settings"
 local DEV_CHAT_KEY = "persistent-timers-dev-chat-access"
 local DEV_PC_CLOCK_KEY = "persistent-timers-dev-pc-clock"
+-- The player's own login music volume, while "Custom volume" holds that option
+-- (src/sound/controller.lua).
+local LOGIN_MUSIC_KEY = "persistent-timers-original-login-music"
 
 -- The saved timers (src/timers.lua's Timers.normalise: running ones wait for the
 -- time with their end time), and when they were saved (wall seconds) or nil.
@@ -61,6 +64,32 @@ end
 
 function M.setDevPcClock(on)
 	PersistentDB:SetStructuredData(DEV_PC_CLOCK_KEY, { on = on == true })
+end
+
+-- While "Custom volume" holds the client's login music option: the player's own
+-- value, and the level the plugin set it to; else nil. Saved, not just kept in
+-- memory: should a crash leave the option at that level, the next load puts the
+-- player's value back rather than take that level for it.
+local function whole(n)
+	-- An integer, as the option gave it: PersistentDB hands numbers back as floats.
+	return type(n) == "number" and math.tointeger(math.floor(n + 0.5)) or nil
+end
+
+function M.loginMusic()
+	local stored = PersistentDB:GetStructuredData(LOGIN_MUSIC_KEY)
+	if type(stored) ~= "table" or whole(stored.volume) == nil then
+		return nil, nil
+	end
+	return whole(stored.volume), whole(stored.level)
+end
+
+-- Remember them (numbers), or forget them (nil) once put back.
+function M.setLoginMusic(volume, level)
+	if volume == nil then
+		PersistentDB:Delete(LOGIN_MUSIC_KEY)
+	else
+		PersistentDB:SetStructuredData(LOGIN_MUSIC_KEY, { volume = volume, level = level })
+	end
 end
 
 -- The settings (src/settings.lua: missing or invalid fields take the defaults).
