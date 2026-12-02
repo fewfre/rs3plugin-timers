@@ -40,23 +40,29 @@ pon persistent-timers   # enable
 prl persistent-timers   # reload after editing
 ```
 
-Then submit the folder to [Mod.io](https://mod.io/) for moderation.
+To publish, commit, then build the zip with `python -I tools/package.py`: it
+writes `dist/persistent-timers-<version>.zip` (the version from `plugin.json`),
+holding only what the client loads (the tracked `plugin.json`, `main.lua`,
+`LICENSE`, and `src/`), and refuses while any of those has uncommitted changes.
+Submit that to [Mod.io](https://mod.io/) for moderation, and tag the commit
+(`git tag v<version>`) so a bug report can be matched to its code.
 
 ## Test the logic locally (no client)
 
 ```
-lua spec/timers_spec.lua
-lua spec/clock_spec.lua
-lua spec/ui_smoke.lua
+lua spec/run.lua
 ```
 
-The first two test the pure modules; `ui_smoke.lua` runs `main.lua` headless
-against a mock of the client API and PrettyUI (`spec/smoke/mock.lua`), with the
+It runs `spec/timers_spec.lua`, `spec/clock_spec.lua`, and `spec/ui_smoke.lua`,
+each in its own process (they can be run alone too), and exits non-zero if any
+fails. The first two test the pure modules; `ui_smoke.lua` runs `main.lua`
+headless against a mock of the client API and PrettyUI (`spec/smoke/mock.lua`), with the
 checks in one file per area in `spec/smoke/`.
 
 ## Layout
 
-No build step. A plugin is a folder the beta client reads:
+The beta client reads the folder as it is (no build step); only the mod.io upload
+is zipped, by `tools/package.py`. The folder:
 
 ```
 persistent-timers/
@@ -99,11 +105,12 @@ persistent-timers/
       interface.lua        # whether a game interface is still loaded
       textfit.lua          # cut labels to a pixel width with "..."
       info_icon.lua        # the game's info icon after a control, carrying its tooltip
+  spec/run.lua           # runs every spec
   spec/*_spec.lua        # offline tests of the pure modules (timers, settings and colours; the clock)
   spec/ui_smoke.lua      # headless run of main.lua against a mocked client + PrettyUI:
   spec/smoke/            #   the mock (mock.lua) and the checks, one file per area
   types/                 # editor-only type stubs (vendored, MIT) + local.d.lua additions
-  tools/                 # sound names from the local cache, the beta launcher (tools/README.md)
+  tools/                 # the release zip, sound names from the local cache, the beta launcher (tools/README.md)
 ```
 
 The split follows [Chore Tracker](https://github.com/UberMouse/rsplugins): a

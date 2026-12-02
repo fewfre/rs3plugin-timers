@@ -241,6 +241,7 @@ Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
 -- The game's login music volume (a client option), which "Custom volume" holds.
 LOGIN_MUSIC = { setting = 40, min = 0, max = 255, sets = 0 }
+---@diagnostic disable-next-line: duplicate-set-field
 function LOGIN_MUSIC:Set(v) self.setting = v; self.setType = math.type(v); self.sets = self.sets + 1; return true end
 game = { options = { VolumeLoginMusic = LOGIN_MUSIC } }
 audio = { AudioBus={MASTER=0, SFX=1}, SoundPlaybackParams={ new=function() return {} end }, Play=function(r, params)

@@ -397,6 +397,7 @@ assert(showOnly:IsSelected("overlay") == false, "the plugin window's box follows
 showOnly:click("overlay"); logic()
 assert(barClose(), "shown again, with its X")
 local unlockedH = PANEL.opts.height
+---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 ticks(25)
 assert(not titleBar() and not barClose() and PANEL.dock.scroll.root.y == 0, "no bar (nor X) while locked")

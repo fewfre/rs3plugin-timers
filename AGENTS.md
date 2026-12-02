@@ -59,9 +59,10 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
   saved data need no migration.
 
 ## Before you finish
-1. Run the specs from the repo root: `lua spec/timers_spec.lua`, `lua spec/clock_spec.lua`
-   and `lua spec/ui_smoke.lua`. For a UI change, extend the smoke checks (and the mock, if
-   the change uses client or PrettyUI behaviour it doesn't model yet): Tooling.
+1. Run the specs from the repo root: `lua spec/run.lua` (it runs `spec/timers_spec.lua`,
+   `spec/clock_spec.lua`, and `spec/ui_smoke.lua`). For a UI change, extend the smoke
+   checks (and the mock, if the change uses client or PrettyUI behaviour it doesn't model
+   yet): Tooling.
 2. Run the LuaLS check (Tooling), if Smart App Control lets it run; aim for no problems.
 3. Update the docs the change affects (below).
 

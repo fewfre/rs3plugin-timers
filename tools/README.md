@@ -1,5 +1,7 @@
 # Tools
 
+- `package.py`: builds the zip to upload to mod.io, with only what the client loads;
+  see [DEVELOPMENT.md](../DEVELOPMENT.md), "Run it in-game".
 - `launch-beta.cmd`: starts the plugin beta client through the Jagex Launcher
   (Windows); see [DEVELOPMENT.md](../DEVELOPMENT.md), "Run it in-game".
 - `sound_names.py`: lists the game's sound names and numbers from the local cache

@@ -113,6 +113,7 @@ assert(LOGIN_MUSIC.setting == 70, "and 70 put back: " .. LOGIN_MUSIC.setting)
 -- the crash case again, should the client apply a Set later (setting not updated at
 -- once): the player's 40 still held, the custom level still set, a failed Set logged
 local realSet, sets = LOGIN_MUSIC.Set, {}
+---@diagnostic disable-next-line: duplicate-set-field
 LOGIN_MUSIC.Set = function(_, v) sets[#sets + 1] = v; return false end
 LOGIN_MUSIC.setting, db["persistent-timers-original-login-music"] = 102, { volume = 40, level = 102 }
 dofile("main.lua")

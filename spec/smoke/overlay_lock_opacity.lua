@@ -35,6 +35,7 @@ assert(d.front == FRONT, "drag layer raised after PrettyUI's drag")
 PANEL.root.x = 300; logic()
 assert(d.x == 300 + 4, "drag layer follows the panel: " .. d.x)
 -- locked: no drag layer (and a click on a stale one does nothing)
+---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 ticks(25)
 assert(not dragLayer() and d.dead, "locked: no drag layer")
@@ -120,6 +121,7 @@ PluginShutdown()
 -- the border: shown by default; hidden (the interface locked), it shows again, with
 -- the background at least 50%, while Alt is held or the interface is unlocked
 db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true, overlayOpacity = 20 }
+---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }
 dofile("main.lua")
 layerSub({ component = comp() })

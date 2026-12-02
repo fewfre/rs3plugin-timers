@@ -8,6 +8,7 @@ local r = { sub = "persistent-timers-activity" }
 db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 } }
 db["persistent-timers-clock"] = {}
 db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
+---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 15 }
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -93,6 +94,7 @@ setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 40); ticks(25)
 setMinute(var.VarPlayer.CLOCK_TIME_DATE_MINUTES.value + 3); ticks(25)
 assert(r.time() == "13:59" or r.time() == "13:58", "a catch-up skips the logout timer: " .. tostring(r.time()))
 -- the game's length unreadable: the shortest, 5 minutes (a 4-minute timer)
+---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.LOGOUT_TIMER_MINUTES = { value = 0 }
 assert(VIEW:find("Add logout timer") == nil, "a fresh plugin window: hidden")
 r.arrow().fn(); logic()
