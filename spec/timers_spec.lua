@@ -72,6 +72,17 @@ eq(T.isRunning(f), false, "isRunning: finished")
 T.resume(r)
 eq(T.isRunning(r), true, "isRunning: resumed")
 
+-- finished: run out and staying so; not while waiting, not a fresh one
+eq(T.isFinished(f), true, "isFinished: run out")
+eq(T.isFinished(r), false, "isFinished: counting")
+local w = T.new("x", 10)
+w.remaining = 0; w.endsAt = 1800000000
+eq(T.isFinished(w), false, "isFinished: not while waiting")
+eq(T.canPause(r), true, "canPause: counting")
+eq(T.canPause(f), false, "canPause: finished")
+w.remaining = 5
+eq(T.canPause(w), false, "canPause: not while waiting")
+
 -- pausing a finished timer is a no-op (it can't get stuck paused at 0)
 local done = T.new("x", 1)
 T.tick(done, 2)

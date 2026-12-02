@@ -170,6 +170,17 @@ function Timers.isRunning(t)
 	return not Timers.isPaused(t) and t.remaining > 0
 end
 
+-- True once it has run out and stays so (a repeating timer goes on to its next
+-- round instead; a waiting one isn't known to have run out yet).
+function Timers.isFinished(t)
+	return not Timers.isWaiting(t) and t.remaining <= 0
+end
+
+-- True while Timers.pause would pause it: counting down, and not waiting.
+function Timers.canPause(t)
+	return Timers.isRunning(t) and not Timers.isWaiting(t)
+end
+
 function Timers.anyWaiting(list)
 	for _, t in ipairs(list) do
 		if Timers.isWaiting(t) then

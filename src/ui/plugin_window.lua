@@ -20,6 +20,7 @@ local M = {}
 local FANCY_BUTTON_ROW = 27 -- a PrettyUI FancyButton's height
 local MORE_BUTTON = 24 -- the square button after "Add timer" (a SimpleButton's height)
 local STOP_SIZE = 20 -- the title line's speaker, as the overlay's buttons
+local BULK_SIZE = 20 -- the bulk actions' icons, as the overlay's buttons
 -- The game's small drop-down caret, 10 x 8 (seen in the client's cache).
 local CARET_SPRITE = id.Sprite.AIF_DROP_DOWN_ARROW
 
@@ -59,7 +60,8 @@ local AUDIO_CHOICES = {
 --   pickers' windows)
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered
 --   (plugin.json offers chat access), devChatAccess, and devPcClock (dev plugins)
---   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(), and the
+--   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(),
+--            restartFinished(), confirmDeleteFinished(), pauseAll(), resumeAll(), and the
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
 --            setOverlayColumns, setOverlayOpacity, fitOverlayWidth, resetOverlayPosition,
@@ -96,6 +98,7 @@ function M.create(app)
 	local remount -- forward: the caret button after "Add timer" rebuilds the window
 	local moreOpen = false -- the caret button after "Add timer" has the other timer kinds showing
 	local stopBtn ---@type PrettyUI.SpriteButton? the title line's speaker, shown while a sound repeats
+	local bulkButtons = {} -- { button, disabled, applies } per bulk action (syncBulk)
 
 	local function opacityLabel()
 		return "Background opacity: " .. tostring(app.settings.overlayOpacity) .. "%"
@@ -176,6 +179,25 @@ function M.create(app)
 		end
 	end
 
+	-- The bulk actions' buttons, each greyed out while there's nothing for it to do.
+	local function anyTimer(test)
+		for _, t in ipairs(app.timers) do
+			if test(t) then
+				return true
+			end
+		end
+		return false
+	end
+	local function syncBulk()
+		for _, b in ipairs(bulkButtons) do
+			local disabled = not anyTimer(b.applies)
+			if b.disabled ~= disabled then
+				b.button:SetDisabled(disabled)
+				b.disabled = disabled
+			end
+		end
+	end
+
 	local function summaryText()
 		local running, waiting, done = 0, 0, 0
 		for _, t in ipairs(app.timers) do
@@ -183,7 +205,7 @@ function M.create(app)
 				waiting = waiting + 1 -- not counting down until the time is known
 			elseif Timers.isRunning(t) then
 				running = running + 1
-			elseif t.remaining <= 0 then
+			elseif Timers.isFinished(t) then
 				done = done + 1
 			end
 		end
@@ -232,6 +254,7 @@ function M.create(app)
 		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID, stopBtn = nil, nil, nil, nil
+		bulkButtons = {}
 	end
 
 	-- True while the client still has the plugin window's interface loaded. Closing
@@ -361,6 +384,25 @@ function M.create(app)
 				.. " be shown (Settings > Interfaces > Game Clock).")
 			or ("Timers keep counting while you are logged out. To catch up after a login, the game"
 				.. " clock must be shown (Settings > Interfaces > Game Clock)."))
+		-- Every timer at once (main.lua's bulk actions): one row of the overlay's icons
+		-- after a label, each with its tooltip (none while greyed out).
+		-- The row lines up and fits (seen in the client, Dec 2026).
+		-- ponytail: the actions and their greying out only run headless (spec/smoke/bulk.lua).
+		v:AddText({ text = "All timers:", columnGap = 4 })
+		local function bulk(sprite, tip, action, applies)
+			local button = v:AddSpriteButton(sprite, app.defer(action), {
+				inline = true,
+				size = BULK_SIZE,
+				offsetY = (InfoIcon.TEXT_ROW - BULK_SIZE) // 2,
+				tooltip = { text = tip, placement = "above" },
+			})
+			bulkButtons[#bulkButtons + 1] = { button = button, applies = applies }
+		end
+		bulk("REFRESH", "Restart finished", actions.restartFinished, Timers.isFinished)
+		bulk("CROSS", "Delete finished", actions.confirmDeleteFinished, Timers.isFinished)
+		bulk("PAUSE", "Pause all", actions.pauseAll, Timers.canPause)
+		bulk("PLAY", "Resume all", actions.resumeAll, Timers.isPaused)
+		syncBulk()
 
 		v:AddTitle("Overlay")
 		-- One checkbox per row, so an info icon can follow a label and carry what it
@@ -626,6 +668,7 @@ function M.create(app)
 		if summary then
 			summary.content = summaryText()
 		end
+		syncBulk()
 		local settings = app.settings ---@type Settings
 		syncCheckbox(overlayToggle, "overlay", settings.overlayVisible)
 		syncCheckbox(headerToggle, "header", settings.overlayHeader ~= false)

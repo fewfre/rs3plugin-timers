@@ -277,6 +277,7 @@ local function host(root)
   function h:AddSpriteButton(sprite, action, o) local b = { sprite = sprite, fn = asPrettyUI(action), o = o,
     label = type(o.tooltip) == "table" and o.tooltip.text or o.tooltip, root = comp(self.content), tooltip = o.tooltip }
     if type(b.tooltip) == "table" then b.tooltip.Hide = function(t) t.hides = (t.hides or 0) + 1 end end
+    function b:SetDisabled(d) self.disabled = d end
     self.added[#self.added+1] = b; return b end
   function h:AddTextField(o) local f = { text = o.text or "", o = { onChange = asPrettyUI(o.onChange), placeholder = o.placeholder, tooltip = o.tooltip, width = o.width, maxLength = o.maxLength, inline = o.inline }, root = { text = {} } }; function f:GetText() return self.text end; self.added[#self.added+1]=f; return f end
   function h:AddCheckboxButton(choices, o) local g = { sel = {}, o = o or {}, choices = choices }

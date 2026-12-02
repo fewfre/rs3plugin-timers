@@ -35,6 +35,7 @@ for _, area in ipairs({
 	"timer_kinds", -- logout and XP timers
 	"editor",
 	"repeat", -- Repeat and the repeated sound
+	"bulk", -- the plugin window's bulk actions
 	"guards", -- a PrettyUI internal that changed: only its part drops out
 	"no_timers", -- last: it unsets prettyui
 }) do

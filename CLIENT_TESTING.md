@@ -19,7 +19,9 @@ mark behaviour not yet verified in the client.
   timestamps (also with chat timestamps hidden);
 - repeating timers (Repeat, and turning it on for a finished one), and "Repeat
   sound until dismissed" with its ways to stop (the speaker buttons on rows and
-  cards, the compact marker and click, the popup's X, the plugin window's speaker).
+  cards, the compact marker and click, the popup's X, the plugin window's speaker);
+- the plugin window's All timers row: its icons line up with the label, fit the
+  window's width, and the X reads as delete.
 
 ## Not yet confirmed
 
@@ -44,6 +46,9 @@ mark behaviour not yet verified in the client.
   skill or a picked one): whether Event.SkillTransmit fires for every skill at
   login, and that its `skill` is the docs' SkillType number for every skill, not
   only the few tried (src/triggers/xp.lua).
+- **The plugin window's bulk actions** (Restart finished, Delete finished, Pause
+  all, Resume all): the row is seen, but what each does, and their greying out as
+  timers change, has only run headless (spec/smoke/bulk.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
 - **Chat access allowed in the Plugin Hub mid-session** (only should it be offered

@@ -118,6 +118,9 @@ The ribbon icon opens it:
 
 - **Add timer**, and under the caret button beside it, **Add logout timer** and
   **Add XP timer**.
+- **All timers**: a row of icons to restart the finished timers, delete them (it asks
+  first), pause every running timer, or resume every paused one. Each is greyed out
+  while there's nothing for it to do.
 - **Overlay**: show or hide the overlay, its header, and its border (with the border
   off, a faint one still shows while the interface is unlocked or Alt is held over
   the overlay); set its height by hand; pick its layout, Compact, and the list's Max

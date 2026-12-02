@@ -271,36 +271,50 @@ function actions.addXpTimer()
 	actions.openEditor(t, true)
 end
 
-function actions.restart(timer)
+-- Start `timer` over (no save or redraw: the caller's).
+local function restartOne(timer)
 	sound.stopRepeating(timer)
-	popup.remove({ timer }) -- no longer finished
 	if owesCatchUp then
 		owesCatchUp[timer] = nil -- starts over on real ticks
 	end
 	restartedSinceLoad[timer] = true
 	Timers.restart(timer)
+end
+
+function actions.restart(timer)
+	restartOne(timer)
+	popup.remove({ timer }) -- no longer finished
 	persist()
 	overlay.refresh()
 	pluginWindow.refresh()
 end
 
-function actions.deleteTimer(timer)
+-- Take `timer` out of the list, if it's there (no save or redraw: the caller's).
+local function deleteOne(timer)
 	local i = indexOf(timer)
 	if not i then
-		return
+		return false
 	end
 	table.remove(timers, i)
 	sound.stopRepeating(timer)
-	popup.remove({ timer })
 	if editor.isEditing(timer) then
 		editor.destroy() -- its Save would otherwise write into a deleted timer
 	end
+	return true
+end
+
+function actions.deleteTimer(timer)
+	if not deleteOne(timer) then
+		return
+	end
+	popup.remove({ timer })
 	persist()
 	overlay.invalidate()
 	pluginWindow.refresh()
 end
 
-function actions.confirmDelete(timer)
+-- Ask before deleting: `onConfirm` runs (deferred) on the dialog's DELETE.
+local function confirm(title, body, onConfirm)
 	local layer = app.layer()
 	if not layer then
 		return -- nothing to draw on (e.g. a loading screen); the user can retry
@@ -310,19 +324,113 @@ function actions.confirmDelete(timer)
 	end
 	confirmDialog = prettyui.Confirm.new(layer, {
 		categoryID = "auto",
-		title = "DELETE TIMER",
-		body = 'Delete "' .. Timers.displayName(timer) .. '"?',
+		title = title,
+		body = body,
 		confirmLabel = "DELETE",
 		confirmVariant = "negative",
 		-- Runs as PrettyUI (see app.defer); returning nil lets the dialog close itself.
 		onConfirm = function()
 			confirmDialog = nil
-			app.defer(actions.deleteTimer)(timer)
+			app.defer(onConfirm)()
 		end,
 		onCancel = function()
 			confirmDialog = nil
 		end,
 	})
+end
+
+function actions.confirmDelete(timer)
+	confirm("DELETE TIMER", 'Delete "' .. Timers.displayName(timer) .. '"?', function()
+		actions.deleteTimer(timer)
+	end)
+end
+
+-------------------------------------------------------------- bulk actions ----
+-- The plugin window's buttons for every timer at once.
+
+-- The timers that have run out and stay so (a repeating one never does; a waiting
+-- one isn't known to have yet).
+local function finishedTimers()
+	local list = {}
+	for _, t in ipairs(timers) do
+		if Timers.isFinished(t) then
+			list[#list + 1] = t
+		end
+	end
+	return list
+end
+
+-- "Restart finished": each starts over from its full length.
+function actions.restartFinished()
+	local list = finishedTimers()
+	if #list == 0 then
+		return
+	end
+	for _, t in ipairs(list) do
+		restartOne(t)
+	end
+	popup.remove(list)
+	persist()
+	overlay.refresh()
+	pluginWindow.refresh()
+end
+
+-- "Delete finished": asks first, then deletes those still finished then (one
+-- restarted meanwhile stays; one finishing meanwhile wasn't asked about).
+function actions.confirmDeleteFinished()
+	local list = finishedTimers()
+	if #list == 0 then
+		return
+	end
+	local body = #list == 1 and ('Delete "' .. Timers.displayName(list[1]) .. '"?')
+		or string.format("Delete the %d finished timers?", #list)
+	confirm(#list == 1 and "DELETE TIMER" or "DELETE TIMERS", body, function()
+		local gone = {}
+		for _, t in ipairs(list) do
+			if Timers.isFinished(t) and deleteOne(t) then
+				gone[#gone + 1] = t
+			end
+		end
+		if #gone == 0 then
+			return
+		end
+		popup.remove(gone)
+		persist()
+		overlay.invalidate()
+		pluginWindow.refresh()
+	end)
+end
+
+-- "Pause all" (the running timers) and "Resume all" (the paused ones).
+function actions.pauseAll()
+	local any = false
+	for _, t in ipairs(timers) do
+		if Timers.canPause(t) then
+			sound.stopRepeating(t) -- as a pause from its own button
+			Timers.pause(t)
+			any = true
+		end
+	end
+	if any then
+		persist()
+		overlay.refresh()
+		pluginWindow.refresh()
+	end
+end
+
+function actions.resumeAll()
+	local any = false
+	for _, t in ipairs(timers) do
+		if Timers.isPaused(t) then
+			Timers.resume(t)
+			any = true
+		end
+	end
+	if any then
+		persist()
+		overlay.refresh()
+		pluginWindow.refresh()
+	end
 end
 
 -- Move a timer one place up (-1) or down (+1) in the list. Returns true if it moved.
