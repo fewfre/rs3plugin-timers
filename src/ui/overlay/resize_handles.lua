@@ -13,9 +13,11 @@
 -- PrettyUI resets a handle's clickthrough and cursor only when it enables or
 -- disables it, so those are re-applied just then, not every tick. Relies on PrettyUI
 -- 1.3.0 internals (panel.dockResize, its `handles`, and `_Refresh`); skipped if they
--- aren't there.
+-- aren't there, and dropped if it ever fails (src/guard.lua): the handles are then
+-- PrettyUI's own, every edge showing its cursor.
 
 local Components = require("src/ui/overlay/components")
+local guard = require("src/guard")
 
 local M = {}
 
@@ -26,11 +28,10 @@ function M.widthOnly(p)
 	if not (resize and resize.handles and resize._Refresh) then
 		return
 	end
-	local horizontal = config.Cursor and config.Cursor.TOPLEVEL_V2_SCALE_HORZ
+	local horizontal = config and config.Cursor and config.Cursor.TOPLEVEL_V2_SCALE_HORZ
 	local adjustedFor = {} -- handle key -> the enabled state last adjusted for
-	local base = resize._Refresh
-	resize._Refresh = function(self, raise)
-		base(self, raise)
+	-- After each of PrettyUI's refreshes; runs as PrettyUI: upvalues only.
+	guard.after("overlay: width-only resize handles", resize, "_Refresh", function(self)
 		for key, handle in pairs(self.handles or {}) do
 			local enabled = handle.enabled == true
 			local vertical = key ~= "e" and key ~= "w" and key:sub(-2) ~= "_v"
@@ -48,7 +49,7 @@ function M.widthOnly(p)
 				end
 			end
 		end
-	end
+	end)
 	resize:Refresh()
 end
 

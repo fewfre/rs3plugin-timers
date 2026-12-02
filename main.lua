@@ -29,6 +29,8 @@ local BuffBar = require("src/ui/buff_bar")
 local ChatClock = require("src/time/chat_clock")
 local TimeSync = require("src/time/sync")
 local dev = require("src/dev")
+local guard = require("src/guard") -- one failing part doesn't stop the rest
+guard.reset() -- this load's failures are logged afresh
 local activity = require("src/triggers/activity")
 local xp = require("src/triggers/xp")
 -- What restarts timers, by Timers.RESTART_ON key; each listens only while some
@@ -115,10 +117,10 @@ function app.defer(fn)
 end
 
 local function runDeferred()
-	-- One at a time, so an error leaves the rest queued for the next tick.
+	-- One at a time; one that fails is noted (src/guard.lua), and the rest still run.
 	while #deferred > 0 do
 		local job = table.remove(deferred, 1)
-		job.fn(table.unpack(job, 1, job.n))
+		guard.run("a deferred action", job.fn, table.unpack(job, 1, job.n))
 	end
 end
 
@@ -193,7 +195,11 @@ function actions.openEditor(timer, adding)
 	editor.open(timer, adding)
 end
 
--- Listen for whatever some timer restarts on (restartSources), and only that.
+-- Listen for whatever some timer restarts on (restartSources), and only that. It
+-- subscribes and unsubscribes, which stay outside pcall (AGENTS.md), so it runs only
+-- at load and from the tick, unguarded; an action, which runs guarded (runDeferred),
+-- sets `listenDue` instead, for the next tick.
+local listenDue = false
 local function listenForRestarts()
 	for trigger, source in pairs(restartSources) do
 		source.setActive(Timers.anyRestartOn(timers, trigger))
@@ -226,7 +232,7 @@ function actions.saveTimer(timer, fields)
 	else
 		persist()
 	end
-	listenForRestarts()
+	listenDue = true
 	overlay.invalidate() -- a row may have been added; rebuild on the next tick
 	pluginWindow.refresh()
 end
@@ -365,12 +371,12 @@ function onFinished(list)
 	-- The popup itself is silent, on purpose: unlike Alt1's OS notification, it
 	-- doesn't play a sound. A timer that should make one has its own alarm; don't
 	-- add a popup sound back.
+	persist() -- first: saved, whatever the UI below does
 	if #names > 0 then
-		popup.show(names, shown)
+		guard.run("the finish popup", popup.show, names, shown)
 	end
-	persist()
-	overlay.refresh()
-	pluginWindow.refresh()
+	guard.run("the overlay", overlay.refresh)
+	guard.run("the plugin window", pluginWindow.refresh)
 end
 
 -- "Stop sound": a full cell's speaker button, or a click on a compact one, while
@@ -427,7 +433,8 @@ end
 -- end (seen in the client, by the lines dev plugins log). Defined before any UI is
 -- built. Unsubscribes directly (not via pcall, which aborted the client on
 -- self-reload: UberMouse/rsplugins docs/api-concepts.md), saves, and destroys
--- everything this plugin created.
+-- everything this plugin created. Past the unsubscribes, each part is guarded
+-- (src/guard.lua), so one failing doesn't leave the others on the shared layer.
 function PluginShutdown()
 	Event.Logic.Unsubscribe(LOGIC_SUB)
 	Event.ContentLayerReady.Unsubscribe(LAYER_SUB)
@@ -443,24 +450,31 @@ function PluginShutdown()
 	end
 	dev.log(string.format("shutdown: start, %d timers (%d running), %.1f s since load", #timers, running,
 		tickCount / LOGIC_HZ))
+	guard.run("saving the timers", persist)
+	guard.run("saving the settings", actions.saveSettings)
+	if confirmDialog then
+		local dialog = confirmDialog
+		confirmDialog = nil
+		guard.run("the confirm dialog", dialog.Destroy, dialog)
+	end
+	guard.run("the editor", editor.destroy)
+	guard.run("the plugin window", pluginWindow.destroy)
+	guard.run("the overlay", overlay.destroy)
+	guard.run("the finish popup", popup.destroy)
+	guard.run("the buff bar", buffBar.destroy)
+	guard.flush()
+	-- The chat clock's unsubscribe: directly too, but last, so should it fail, the
+	-- saves and destroys above are done.
 	if sync then -- nil if the load stopped with an error before it was made
 		sync.shutdown()
 	end
-	persist()
-	actions.saveSettings()
-	if confirmDialog then
-		confirmDialog:Destroy()
-		confirmDialog = nil
-	end
-	editor.destroy()
-	pluginWindow.destroy()
-	overlay.destroy()
-	popup.destroy()
-	buffBar.destroy()
 	dev.log("shutdown: done (timers and the time saved)")
 end
 
-Event.ContentLayerReady.Subscribe(LAYER_SUB, pluginWindow.mount)
+Event.ContentLayerReady.Subscribe(LAYER_SUB, function(...)
+	guard.run("the plugin window", pluginWindow.mount, ...)
+	guard.flush()
+end)
 
 -- Count every timer down by `seconds`, firing finishes together. With `catchUp`,
 -- the seconds are time the clock says was missed rather than ticked: a minute
@@ -529,51 +543,68 @@ sync = TimeSync.create(app, clock, {
 	end,
 })
 
+-- Activity (or an XP gain) restarts the timers that restart on it (`trigger`, from
+-- `source`); one that had finished shows at once (and leaves the popup), the others
+-- at the next refresh. Not saved: they start over at load.
+local function restartFrom(trigger, source)
+	local taken = source.take()
+	if taken then
+		local accepts = source.matches and function(t)
+			return source.matches(t, taken)
+		end
+		local wereDone = Timers.restartAllOn(timers, trigger, accepts)
+		if #wereDone > 0 then
+			for _, t in ipairs(wereDone) do
+				sound.stopRepeating(t)
+			end
+			guard.run("the finish popup", popup.remove, wereDone)
+			guard.run("the overlay", overlay.refresh)
+			guard.run("the plugin window", pluginWindow.refresh)
+		end
+	end
+end
+
+-- Each tick, the timers count down first; then each part takes its turn, guarded
+-- (src/guard.lua): one that fails (a PrettyUI internal changed, say) is noted once
+-- and skipped, and the timers still count, finish, save, and play their alarms.
 Event.Logic.Subscribe(LOGIC_SUB, function()
 	-- First: everything this handler does is one tick (sound.playFinished counts on it).
 	tickCount = tickCount + 1
 	runDeferred()
 	Clock.advance(clock, DT)
-	countDown(DT)
+	guard.run("counting down", countDown, DT)
 	local refreshDue = tickCount % REFRESH_TICKS == 0
-	sync.onTick(refreshDue) -- the time's sources, the time notice, and the clock warning
-	-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
-	if app.settings.overlayVisible and not overlay.isBuilt() and refreshDue and app.layer() then
-		overlay.invalidate()
-	end
-	settingsActions.onTick() -- a slider's save, once it's still
-	overlay.onTick(refreshDue)
-	pluginWindow.onTick()
-	popup.onTick(DT)
-	sound.repeatDue(tickCount, DT)
-	buffBar.onTick(tickCount)
-	-- Activity (or an XP gain) restarts the timers that restart on it; one that had
-	-- finished shows at once (and leaves the popup), the others at the next
-	-- refresh. Not saved: they start over at load.
-	for trigger, source in pairs(restartSources) do
-		local taken = source.take()
-		if taken then
-			local accepts = source.matches and function(t)
-				return source.matches(t, taken)
-			end
-			local wereDone = Timers.restartAllOn(timers, trigger, accepts)
-			if #wereDone > 0 then
-				for _, t in ipairs(wereDone) do
-					sound.stopRepeating(t)
-				end
-				popup.remove(wereDone)
-				overlay.refresh()
-				pluginWindow.refresh()
-			end
+	-- the time's sources, the time notice, and the clock warning
+	guard.run("the time sources", sync.onTick, refreshDue)
+	guard.run("the settings", settingsActions.onTick) -- a slider's save, once it's still
+	guard.run("the overlay", function()
+		-- The layer may not exist yet at load (e.g. still in the lobby): build once it does.
+		if app.settings.overlayVisible and not overlay.isBuilt() and refreshDue and app.layer() then
+			overlay.invalidate()
 		end
+		overlay.onTick(refreshDue)
+	end)
+	guard.run("the plugin window", pluginWindow.onTick)
+	guard.run("the finish popup", popup.onTick, DT)
+	guard.run("repeating alarms", sound.repeatDue, tickCount, DT)
+	guard.run("the buff bar", buffBar.onTick, tickCount)
+	for trigger, source in pairs(restartSources) do
+		guard.run("restarts on " .. tostring(trigger), restartFrom, trigger, source)
 	end
 	if refreshDue then
-		pluginWindow.refresh()
-		buffBar.sync()
-		listenForRestarts()
+		guard.run("the plugin window", pluginWindow.refresh)
+		guard.run("the buff bar", buffBar.sync)
 		if not Clock.known(clock) and Timers.anyWaiting(timers) then
-			sync.requestChatTime() -- chat access may have been granted since (once a load)
+			-- chat access may have been granted since (once a load)
+			guard.run("the time sources", sync.requestChatTime)
 		end
+	end
+	guard.flush() -- log what failed this tick
+	-- Last, unguarded (it subscribes and unsubscribes): should it fail, the rest of
+	-- the tick has run.
+	if refreshDue or listenDue then
+		listenDue = false
+		listenForRestarts()
 	end
 	-- No saves on a timer here: a running timer is saved by its end time, which
 	-- doesn't change while it runs. Every change (and PluginShutdown) saves.
@@ -583,7 +614,8 @@ end)
 -- there and play their alarms; and after PluginShutdown is defined, which puts back
 -- the login music volume "Custom volume" changes.
 sound.setAudio(app.settings)
-sync.start() -- the time at once from the PC's clock, before the overlay first draws
-overlay.build()
+-- The time at once from the PC's clock, before the overlay first draws.
+guard.run("the time sources", sync.start)
+guard.run("the overlay", overlay.build)
 dev.log(string.format("loaded: %d timers", #timers))
 listenForRestarts()

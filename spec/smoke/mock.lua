@@ -226,6 +226,17 @@ for _, n in ipairs({ "KeyDown", "MiniMenuEntrySelected", "SkillTransmit" }) do
   PROBE_SUBS[n] = {}
   Event[n] = { Subscribe=function(name, f) PROBE_SUBS[n][name]=f end, Unsubscribe=function(name) PROBE_SUBS[n][name]=nil end }
 end
+-- Our own unsubscribes stay outside pcall (AGENTS.md): none inside a guard.run
+-- (GUARD_DEPTH, counted by spec/ui_smoke.lua; the guard notes the error, and the
+-- runner fails on it).
+GUARD_DEPTH = 0
+for _, n in ipairs({ "ChatMessage", "KeyDown", "MiniMenuEntrySelected", "SkillTransmit" }) do
+  local unsubscribe = Event[n].Unsubscribe
+  Event[n].Unsubscribe = function(name)
+    assert(GUARD_DEPTH == 0, n .. " unsubscribed inside a guard.run")
+    unsubscribe(name)
+  end
+end
 Plugin = {
   HasPermission = function(p) return p == PluginPermissions.chatAccess and CHAT_OK end }
 -- The game's login music volume (a client option), which "Custom volume" holds.
@@ -313,7 +324,7 @@ local function host(root)
         entriesByID = {}, rebuilds = 0, root = comp(LAYER) }
       function c.dropdown:_RebuildRows() self.rebuilds = self.rebuilds + 1 end
       function c.dropdown:SetSelected() end
-      function c.dropdown:SetScrollPosition() end
+      if not COMBO_NO_SCROLL then function c.dropdown:SetScrollPosition() end end -- a later PrettyUI's may not have it
       function c.dropdown:SetEntryVisible(entryID, v) self.entriesByID[entryID].visible = v; self:_RebuildRows() end
       function c:_LayoutDropdown() end
       c.entries, c.entriesByID = {}, {}

@@ -68,6 +68,7 @@ persistent-timers/
     settings_actions.lua # the actions that change the settings
     store.lua            # PersistentDB: timer list + settings
     dev.lua              # dev plugins: detection, console logging, Crash client
+    guard.lua            # one failing part (a changed PrettyUI internal) doesn't stop the rest
     time/                # the wall-clock time:
       clock.lua          #   pure tracking: the time, once known
       sync.lua           #   reads it from the sources below (and the game clock) into clock.lua

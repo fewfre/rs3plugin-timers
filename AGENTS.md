@@ -38,6 +38,16 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
 - Modules `require` the modules they use; `app` (main.lua) carries only the session's
   state, actions, and callbacks, and each module's "app fields used" comment lists what it
   reads.
+- What may change under the plugin (PrettyUI internals, undocumented client behaviour)
+  fails alone (src/guard.lua). Check an internal is there before using it, and change a
+  PrettyUI method only with `guard.replace` (its own takes over if ours fails) or
+  `guard.after` (ours is dropped if it fails); where PrettyUI's own would be worse
+  (the combo box's slow filter), run ours under `guard.run` with no fallback. main.lua
+  runs each part of the tick, each deferred action, and each part of the shutdown with
+  `guard.run`, so a failure is logged (once per name and error a load, up to three
+  errors a name; published plugins too) and the timers keep counting, saving, and
+  playing alarms. The smoke runner fails on any guarded failure, and
+  `spec/smoke/guards.lua` breaks internals on purpose.
 - Modules stay loaded across main.lua's loads (the smoke test dofiles it again and again):
   keep per-load state in `create()` closures or reset it at load (`sound.reset()`). A cache
   that's refilled before it's read (src/ui/overlay/layout.lua's widths) can stay at module
@@ -235,6 +245,12 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 - No `os`/`io` in the sandbox: both globals are nil (probed in the client, Nov 2026).
 - The client's `require` gives nil for a module that returns a function (seen in the
   client, Nov 2026): return a table.
+- Never pass a client function straight to `pcall` (`pcall(Event.Logic.Unsubscribe, name)`):
+  called so, it has no Lua caller, so the client can't tell whose call it is (PrettyUI
+  1.3.3's `src/core/components.lua` says so of `log`, read Dec 2026), and Unsubscribe
+  passed so aborted the client on self-reload (rsplugins). Call it from a Lua function
+  instead (`pcall(function() ... end)`), as src/guard.lua's callers do. Keep our own
+  Unsubscribe calls outside pcall altogether: only that form is confirmed safe.
 - A global `PluginShutdown()` must unsubscribe events (directly, not via pcall) and destroy
   everything this plugin put on the shared plugin build layer, or `prl` stacks duplicates.
 - Logging out to the lobby stops the plugin, calling `PluginShutdown()`, which runs to the

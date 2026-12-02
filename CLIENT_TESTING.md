@@ -50,6 +50,12 @@ mark behaviour not yet verified in the client.
   again; while timers wait for the time): whether the client grants it without a
   reload. Granted from a dev plugin's "Chat access" checkbox instead, the line goes
   out and the timers settle (seen in the client, Nov 2026).
+- **Failing parts** (src/guard.lua): only run headless, by breaking PrettyUI internals
+  on purpose (spec/smoke/guards.lua). In the client, nothing has failed yet, so none
+  of the fallbacks has been seen: the combo box filter stopping where it failed,
+  PrettyUI's own resize handles taking over, the band drawn over the cells, or a
+  failed overlay build cleaned up and tried again. Nor whether a published plugin's
+  failure lines (`dev.warn`) show in a player's developer console.
 - **The game clock alone**: with "Use PC clock" and "Chat access" both unticked
   (the latter revokes `chatAccess` with `ppd`), no chat line, catch-up from the
   game clock only, and the notice when the clock is hidden.

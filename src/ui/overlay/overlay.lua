@@ -59,6 +59,7 @@ local InfoIcon = require("src/ui/info_icon") -- the notice line's (i), carrying 
 local Interface = require("src/ui/interface") -- whether the plugin layer is still loaded
 local DelayedTooltip = require("src/ui/delayed_tooltip") -- a timer's tooltips, shown after a moment
 local ResizeHandles = require("src/ui/overlay/resize_handles") -- width-only resizing
+local guard = require("src/guard") -- PrettyUI internals that may change
 
 local M = {}
 
@@ -301,16 +302,28 @@ function M.create(app)
 	local function measure(width, height)
 		return fit(layoutName, width, #app.timers, height - band - 2 * PANEL_BORDER, builtExtra, builtColumns)
 	end
+	-- PrettyUI keeps its own idea of where the panel is (1.3.0 internals: dockBounds):
+	-- bring it up to date after we move the panel, if it's there.
+	local function clampBounds(p)
+		local bounds = p.dockBounds
+		if type(bounds) == "table" and type(bounds.Clamp) == "function" then
+			guard.run("overlay: PrettyUI's own panel position", bounds.Clamp, bounds)
+		end
+	end
 	-- Wheel turns over something that takes the mouse (a cell's buttons, a compact cell, the
 	-- click catcher) stop there: pass them on to the scrolling area, as PrettyUI's
-	-- own parts do (1.3.0 internals: the scroll controller's handler; without it,
-	-- return true, passing the turn on).
+	-- own parts do (1.3.0 internals: the scroll controller's handler; without it, or
+	-- should it fail, return true, passing the turn on).
 	local function forwardsWheel(component)
 		component:Subscribe(ui.Hook.ONSCROLLWHEEL, HOOK_ID, function(c, delta)
 			local scroll = panel and panel.dock and panel.dock.scroll
 			local handler = scroll and scroll._onScrollWheel
-			if handler then
-				return handler(c, delta)
+			if type(handler) == "function" then
+				local ok, passOn = pcall(handler, c, delta)
+				if ok then
+					return passOn
+				end
+				guard.report("overlay: wheel turns to the scrolling area", passOn)
 			end
 			return true
 		end)
@@ -378,28 +391,35 @@ function M.create(app)
 
 	-- Destroy a panel and what we made for it (buttons, tooltips, the drag layer).
 	-- PrettyUI's own Destroy checks that its interface is still loaded; the plain
-	-- components (the drag layer, the bar's X) are only touched while it is.
+	-- components (the drag layer, the bar's X) are only touched while it is. Each
+	-- destroy is guarded (src/guard.lua): takeParts() has already forgotten them, so
+	-- one that fails mustn't keep the rest, the panel above all, from going.
+	local function destroyPart(part)
+		guard.run("overlay: destroying its parts", function()
+			part:Destroy() -- from Lua, not passed straight to pcall (AGENTS.md)
+		end)
+	end
 	local function dropParts(parts)
 		-- The tooltips first: they unhook from their targets, the buttons among them.
 		for _, tip in ipairs(parts.tooltips) do
-			tip:Destroy()
+			destroyPart(tip)
 		end
 		for _, b in ipairs(parts.buttons) do
-			b:Destroy()
+			destroyPart(b)
 		end
 		if interfaceLoaded(parts.interfaceID) then
 			if parts.barClose then
-				parts.barClose:Destroy()
+				destroyPart(parts.barClose)
 			end
 			if parts.dragLayer then
-				parts.dragLayer:Destroy()
+				destroyPart(parts.dragLayer)
 			end
 		end
 		if parts.container and prettyui.Tooltip.unregisterContext then
-			prettyui.Tooltip.unregisterContext(parts.container)
+			guard.run("overlay: destroying its parts", prettyui.Tooltip.unregisterContext, parts.container)
 		end
 		if parts.panel then
-			parts.panel:Destroy()
+			destroyPart(parts.panel)
 		end
 	end
 
@@ -417,7 +437,7 @@ function M.create(app)
 	end
 
 	local function destroyPanel()
-		closeMenu()
+		guard.run("overlay: destroying its parts", closeMenu) -- mustn't keep the panel from going
 		dropParts(takeParts())
 	end
 
@@ -688,9 +708,7 @@ function M.create(app)
 				-- PrettyUI keeps its own idea of where the panel is (to hold it on screen
 				-- when the game window resizes); Clamp updates it and moves the resize
 				-- handles and Alt-drag layer along.
-				if p.dockBounds then
-					p.dockBounds:Clamp()
-				end
+				clampBounds(p)
 				held.moved = true
 				placeHandles() -- the bar's X comes along
 				if menu then
@@ -786,7 +804,8 @@ function M.create(app)
 		return minH, allH, math.max(minH, math.floor(layerH or allH)), per, lines
 	end
 
-	local function build()
+	local buildingOld -- the parts a build has taken over and not yet dropped
+	local function buildParts()
 		dirty = false
 		closeMenu()
 		-- Keep the old panel until the new one exists. PrettyUI drops its per-tick
@@ -800,7 +819,9 @@ function M.create(app)
 			stopDrag() -- save where a drag in progress got to, rather than snap back
 		end
 		local old = takeParts()
+		buildingOld = old
 		local function dropOld()
+			buildingOld = nil
 			dropParts(old)
 		end
 
@@ -903,7 +924,7 @@ function M.create(app)
 			end)
 		end
 		if not builtManual then
-			ResizeHandles.widthOnly(p)
+			guard.run("overlay: width-only resize handles", ResizeHandles.widthOnly, p)
 		end
 		-- PrettyUI has no resize callback, but its resize handles call SetSize.
 		-- That runs as PrettyUI, so only note it; onTick lays out and saves.
@@ -922,10 +943,19 @@ function M.create(app)
 		-- band is drawn over the top of the cells, which still works).
 		local frame = p.dock and p.dock.container
 		local scroll = p.dock and p.dock.scroll
+		local banded = false
 		if frame and scroll and scroll.root and scroll.SetSize then
-			scroll.root:SetPos(0, band)
-			scroll:SetSize(0, -band, 1.0, 1.0)
-		else
+			banded = guard.run("overlay: the band above the scroll area", function()
+				scroll.root:SetPos(0, band)
+				scroll:SetSize(0, -band, 1.0, 1.0)
+			end)
+			if not banded then
+				pcall(function()
+					scroll.root:SetPos(0, 0) -- back where PrettyUI put it, should SetSize have failed
+				end)
+			end
+		end
+		if not banded then
 			frame = content
 		end
 		container = frame ~= content and frame or nil
@@ -993,6 +1023,32 @@ function M.create(app)
 		dropOld() -- now that the new panel holds PrettyUI's subscriptions
 	end
 
+	-- Build (or rebuild) the overlay. Should it fail partway (a PrettyUI internal
+	-- changed, say), drop both what it made and the old parts it took over, then pass
+	-- the error on (main.lua notes it, src/guard.lua): the next try (main.lua retries
+	-- while it isn't built) starts clean, rather than leaving another panel behind.
+	local function build()
+		local before = panel
+		local ok, err = pcall(buildParts)
+		if not ok then
+			reopenMenuFor = nil -- not for a later build to open unasked
+			local old = buildingOld
+			buildingOld = nil
+			if old then
+				pcall(dropParts, old)
+			end
+			-- Failed before taking the old parts over (closing the menu, ending a drag): the
+			-- overlay as it was is still whole, so keep it, and try the rebuild again next
+			-- tick (each of those steps forgets its own state first, so it isn't hit again).
+			if old or panel ~= before then
+				pcall(destroyPanel)
+			else
+				dirty = true
+			end
+			error(err, 0)
+		end
+	end
+
 	-- The width that shows the timers without wrapping, for the plugin window's
 	-- "Auto-fit width" (Layout.fitWidth), measured against the overlay as built (its
 	-- header, the notice line): nil while it isn't (hidden), as without a layer.
@@ -1040,9 +1096,7 @@ function M.create(app)
 			local y = math.max(0, math.min(savedY, math.floor(layer.height) - height))
 			if y > root.y then
 				root:SetPos(root.x, y)
-				if panel.dockBounds then
-					panel.dockBounds:Clamp()
-				end
+				clampBounds(panel)
 			end
 		end
 		contentH = builtExtra + linesHeight(layoutName, lines)

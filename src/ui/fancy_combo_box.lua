@@ -4,13 +4,16 @@
 -- then changes it through its internals (PrettyUI 1.3.x: `_Filter`, `_Open`,
 -- `_Close`, `_pendingInputContents`, and its list, `dropdown`, with
 -- `entriesByID`, `_RebuildRows`, and `_onEntryClick`; the window's `overlays`).
--- Each change is skipped if what it needs isn't there, and the combo then works
--- as PrettyUI's own. What it adds:
+-- Each change is skipped if what it needs isn't there, and is dropped if it ever
+-- fails (src/guard.lua): the combo then works as PrettyUI's own, except a filter
+-- that fails, which stays as far as it got (filterInOneRebuild). What it adds:
 --   * typing filters the list with one rebuild (filterInOneRebuild);
 --   * emptying the field shows the whole list again (dropStaleEchoes);
 --   * a click elsewhere in the window closes the list (closeOnClickElsewhere);
 --   * optionally, the list stays open after a pick (keepOpenAfterPick);
 --   * `setIcons` puts icons on the rows with one rebuild.
+
+local guard = require("src/guard")
 
 local M = {}
 
@@ -20,19 +23,23 @@ local HOOK_ID = "persistenttimers-combo"
 -- hides entries one at a time, and every change rebuilds all the rows: with many
 -- entries (the alarm sounds) that's thousands of components per open, which froze
 -- the game and hit the client's 1-second limit. Same filter, one rebuild, and none
--- when nothing changed (a plain open). Runs as PrettyUI: standard library only.
+-- when nothing changed (a plain open). Needs only what the one rebuild needs: the
+-- rest of PrettyUI's filter (select, scroll to the top, lay out) is done if it's
+-- there. Should it fail, the list stays as far as it got, and the failure is noted:
+-- no falling back to PrettyUI's own filter, the slow path above (so not
+-- guard.replace). Runs as PrettyUI: standard library only.
 local function filterInOneRebuild(combo, list)
 	if not (list.entriesByID and list._RebuildRows and combo._Filter) then
 		return
 	end
-	combo._Filter = function(self, value)
+	local function filter(self, value)
 		local query = string.lower(tostring(value or ""))
 		local changed = false
 		for _, entry in ipairs(self.entries) do
 			local visible = query == "" or string.find(string.lower(entry.label), query, 1, true) ~= nil
 			entry.visible = visible
 			local row = list.entriesByID[entry.id]
-			if row and row.visible ~= visible then
+			if type(row) == "table" and row.visible ~= visible then
 				row.visible = visible
 				if not visible then
 					row.selected = false
@@ -44,11 +51,18 @@ local function filterInOneRebuild(combo, list)
 			list:_RebuildRows()
 		end
 		local selected = self.selectedID and self.entriesByID[self.selectedID]
-		if selected and selected.visible then
+		if selected and selected.visible and list.SetSelected then
 			list:SetSelected(self.selectedID, true, false)
 		end
-		list:SetScrollPosition(0)
-		self:_LayoutDropdown()
+		if list.SetScrollPosition then
+			list:SetScrollPosition(0)
+		end
+		if self._LayoutDropdown then
+			self:_LayoutDropdown()
+		end
+	end
+	combo._Filter = function(self, value)
+		guard.run("combo box: one-rebuild filter", filter, self, value)
 	end
 end
 
@@ -92,9 +106,9 @@ local function keepOpenAfterPick(combo, list)
 	end
 	-- Runs as PrettyUI: only upvalues. Select fires onChange (deferred) with its
 	-- default event type, SELECTED, as PrettyUI's own handler does.
-	list._onEntryClick = function(_, entryID)
+	guard.replace("combo box: open after a pick", list, "_onEntryClick", function(_, entryID)
 		combo:Select(entryID, true)
-	end
+	end)
 end
 
 -- Close the list on a click elsewhere in the window `w`. The client has no global
@@ -119,19 +133,16 @@ local function closeOnClickElsewhere(combo, list, w)
 		combo:_Close()
 		return true
 	end)
-	local openList, closeList = combo._Open, combo._Close
-	combo._Open = function(self, clearInput)
-		openList(self, clearInput)
+	guard.after("combo box: close on a click elsewhere", combo, "_Open", function(self)
 		if self.open then
 			catcher.hidden = false
 			catcher:MoveToFront()
 			list.root:MoveToFront() -- the list (on the layer, over the window) stays on top
 		end
-	end
-	combo._Close = function(self)
-		closeList(self)
+	end)
+	guard.after("combo box: close on a click elsewhere (closing)", combo, "_Close", function()
 		catcher.hidden = true
-	end
+	end)
 	-- PrettyUI can also hide the list without _Close: the window re-syncs its
 	-- overlays (on show, move, scroll) and hides the list while its field is out of
 	-- view. Follow the list's own visibility there too, so the catcher is never up
@@ -141,7 +152,7 @@ local function closeOnClickElsewhere(combo, list, w)
 	if type(entry) == "table" and type(entry.isVisible) == "function" then
 		local listVisible = entry.isVisible
 		entry.isVisible = function()
-			local visible = listVisible()
+			local visible = listVisible() -- PrettyUI's own: only our one line below added
 			catcher.hidden = not visible
 			return visible
 		end
@@ -160,12 +171,12 @@ function M.add(w, options, extras)
 	local internals = combo --[[@as table]]
 	local list = internals.dropdown
 	if type(list) == "table" then
-		filterInOneRebuild(internals, list)
-		dropStaleEchoes(internals)
+		guard.run("combo box: one-rebuild filter", filterInOneRebuild, internals, list)
+		guard.run("combo box: whole list when emptied", dropStaleEchoes, internals)
 		if extras and extras.keepOpenAfterPick then
-			keepOpenAfterPick(internals, list)
+			guard.run("combo box: open after a pick", keepOpenAfterPick, internals, list)
 		end
-		closeOnClickElsewhere(internals, list, w)
+		guard.run("combo box: close on a click elsewhere", closeOnClickElsewhere, internals, list, w)
 	end
 	return combo
 end
@@ -182,17 +193,19 @@ function M.setIcons(combo, iconFor)
 	if type(list) ~= "table" or type(list.entriesByID) ~= "table" or type(list._RebuildRows) ~= "function" then
 		return
 	end
-	local any = false
-	for entryID, entry in pairs(list.entriesByID) do
-		local icon = type(entry) == "table" and iconFor(entryID)
-		if icon then
-			entry.icon = icon
-			any = true
+	guard.run("combo box: row icons", function()
+		local any = false
+		for entryID, entry in pairs(list.entriesByID) do
+			local icon = type(entry) == "table" and iconFor(entryID)
+			if icon then
+				entry.icon = icon
+				any = true
+			end
 		end
-	end
-	if any then
-		list:_RebuildRows()
-	end
+		if any then
+			list:_RebuildRows()
+		end
+	end)
 end
 
 return M

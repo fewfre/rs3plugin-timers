@@ -9,6 +9,16 @@
 -- this file, not alone.
 
 dofile("spec/smoke/mock.lua")
+-- Count the guard.runs under way, for the mock's check that no unsubscribe runs in one.
+local guard = require("src/guard")
+local run = guard.run
+---@diagnostic disable-next-line: duplicate-set-field
+guard.run = function(...)
+	GUARD_DEPTH = GUARD_DEPTH + 1
+	local ok = run(...)
+	GUARD_DEPTH = GUARD_DEPTH - 1
+	return ok
+end
 for _, area in ipairs({
 	"walkthrough", -- the first load, end to end
 	"catch_up", -- time logged out, from the game clock
@@ -25,7 +35,12 @@ for _, area in ipairs({
 	"timer_kinds", -- logout and XP timers
 	"editor",
 	"repeat", -- Repeat and the repeated sound
+	"guards", -- a PrettyUI internal that changed: only its part drops out
 	"no_timers", -- last: it unsets prettyui
 }) do
 	dofile("spec/smoke/" .. area .. ".lua")
+	-- A guarded part that failed (src/guard.lua) carries on quietly: fail here instead.
+	for name, err in pairs(guard.failures) do
+		error(area .. ": " .. name .. " failed: " .. err, 0)
+	end
 end
