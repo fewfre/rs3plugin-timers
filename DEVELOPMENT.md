@@ -133,6 +133,10 @@ settings' in `src/settings_actions.lua`.
   on their time. Until the time is known they wait (`aligning`); a saved end time is
   then only when one was due, so `Timers.settle` can tell it went off while away.
   The sandbox can't give the player's time zone, so they're UTC only.
+- **Show until dismissed**: a repeating timer (or alarm) with `untilDismissed` that
+  goes off is `wentOff` (saved) until dismissed (main.lua's `dismiss`: the ways that
+  stop a repeated sound), and meanwhile shows ALARM, pulses, and shows in the buff
+  bar as a finished timer does (`Timers.isAlerting`).
 - **The PC's clock**: the sandbox has no `os.time`, but Lua 5.4's
   `math.randomseed()`, called with no arguments, reseeds Lua's random numbers from
   the C clock and returns the Unix time. The plugin reads it once per load, only

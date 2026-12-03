@@ -1,14 +1,22 @@
 -- src/ui/buff_bar.lua — Finished timers in the game's own buff or debuff bar.
 --
 -- A timer with `buffBar` set ("buff" or "debuff") gets an entry in that bar
--- through PrettyUI's BuffBar while it's finished: a timer icon labelled DONE, its
--- name in the tooltip, and (buffs only; debuffs are always red) a border in its
--- finished colour. Restarting, editing it off, or deleting the timer removes it;
+-- through PrettyUI's BuffBar while it's finished, or for a repeating timer (or
+-- alarm) with "Show until dismissed", once it went off until dismissed
+-- (Timers.isAlerting): a timer icon labelled DONE, its name in the tooltip, and
+-- (buffs only; debuffs are always red) a border in its finished colour. Restarting, editing it off, or deleting the timer removes it;
 -- after a reload, a timer still finished shows again. With "Pulse when finished"
 -- a faint wash of the finished colour behind the icon pulses with the overlay's
 -- bar: its background, which the handles can't change, so through a PrettyUI
 -- 1.3.0 internal (backgroundOf); without that, no pulse. The label stays white,
 -- like the game's own buffs.
+--
+-- Clicking an entry that's waiting to be dismissed (app.needsDismiss: ALARM, or
+-- its sound repeating) dismisses it. BuffBar has no click option and its parts
+-- are click-through; only the layer its tooltip hangs on takes the mouse, so the
+-- click is hooked there, through the same internal entry lookup (tooltipTargetOf).
+-- Without it, no click. Seen working in the client (Dec 2026); the entry keeps the
+-- click from the game under it, as it did before the hook.
 --
 -- The label's font fits the game's icon size (its buff bar settings: small to
 -- large), read from the bar's own slots as PrettyUI does; a size change adds the
@@ -133,6 +141,24 @@ local function backgroundOf(handle)
 	return nil
 end
 
+-- The layer an entry's tooltip hangs on, the one part of an entry that isn't
+-- click-through (PrettyUI 1.3.3's setTooltip: `entry.tooltipTarget`, made when the
+-- entry has a tooltip, as ours always do); nil if that isn't there.
+local function tooltipTargetOf(handle)
+	local ok, target = pcall(function()
+		local entry = handle._bar.entriesByID[handle._id]
+		return entry.tooltipTarget
+	end)
+	if ok and target ~= nil and pcall(function()
+		return target.Subscribe
+	end) then
+		return target
+	end
+	return nil
+end
+
+local HOOK_ID = "persistenttimers-buff"
+
 -- Whether a bar's interface is loaded, by its number: the high 16 bits of the
 -- render layer's component id (`id.Component`: interface << 16 | component), so
 -- no component is touched to find out.
@@ -144,7 +170,8 @@ local function barLoaded(kind)
 	return combined and Interface.loaded(combined >> 16) or false
 end
 
--- app fields used: timers (list), settings (the default colours)
+-- app fields used: timers (list), settings (the default colours), defer,
+-- needsDismiss, actions.stopSound
 function M.create(app)
 	local entries = {} -- timer -> { handle, kind, key, wash? }
 	local sprite -- resolved on first use
@@ -169,7 +196,7 @@ function M.create(app)
 
 	-- The entry a timer should have now: nil for none, else what it shows.
 	local function wanted(t)
-		if not Timers.BUFF_BARS[t.buffBar] or t.remaining > 0 or Timers.isWaiting(t) then
+		if not Timers.BUFF_BARS[t.buffBar] or not Timers.isAlerting(t) then
 			return nil
 		end
 		-- Its finished colour (its own, else the default: amber unless changed in the
@@ -177,7 +204,7 @@ function M.create(app)
 		local hex = Colour.doneOf(t, app.settings)
 		local colour = Colour.rgba(hex)
 		local border = t.buffBar == "buff" and colour or nil
-		local tip = "Timer finished: " .. Timers.displayName(t)
+		local tip = (t.wentOff and "Went off: " or "Timer finished: ") .. Timers.displayName(t)
 		local font = labelFont(iconSize(t.buffBar))
 		local wash = DEFAULT_WASH
 		if hex ~= Colour.DEFAULT_DONE then
@@ -218,6 +245,22 @@ function M.create(app)
 		})
 		if ok and handle then
 			entries[t] = { handle = handle, kind = want.kind, key = want.key, wash = want.wash }
+			-- A click dismisses it (deferred: it may run as PrettyUI); the entry goes
+			-- with the next sync. Returns true so later listeners still run.
+			local target = tooltipTargetOf(handle)
+			if target then
+				local dismiss = app.defer(function()
+					if entries[t] and app.needsDismiss(t) then
+						app.actions.stopSound(t)
+					end
+				end)
+				pcall(function()
+					target:Subscribe(ui.Hook.ONCLICK, HOOK_ID, function()
+						dismiss()
+						return true
+					end)
+				end)
+			end
 		else
 			waitSyncs = RETRY_SYNCS
 		end

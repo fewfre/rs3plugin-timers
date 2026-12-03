@@ -380,6 +380,35 @@ do
   ok_(n[1].repeats and n[1].repeatSound, "repeat and repeated alarm: stored and loaded")
   local n2 = T.normalise({ { length = 60, repeats = true, kind = "xp" }, { length = 60, repeats = "yes" } })
   ok_(not n2[1].repeats and not n2[2].repeats and not n2[2].repeatSound, "normalise: no repeat for an XP timer; bad values off")
+  -- went off: a repeating one shows so (ALARM, pulse, buff bar) until dismissed
+  local plain = T.new("p", 10)
+  plain.repeats = true
+  T.tick(plain, 11)
+  ok_(not plain.wentOff and not T.isAlerting(plain), "without Show until dismissed: never alerting")
+  local w = T.new("w", 10)
+  T.applyEdit(w, { name = "w", length = 10, repeats = true, untilDismissed = true })
+  ok_(w.untilDismissed and not T.isAlerting(w), "running: not alerting")
+  local nr = T.new("n", 10)
+  T.applyEdit(nr, { name = "n", length = 10, untilDismissed = true })
+  ok_(not nr.untilDismissed, "applyEdit: not without Repeat")
+  T.tick(w, 11)
+  ok_(w.wentOff and T.isAlerting(w) and not T.isFinished(w) and w.remaining == 9, "went off: alerting, its next round counting")
+  ok_(T.normalise(T.toStored({ w }))[1].wentOff, "went off: saved and loaded")
+  ok_(not T.normalise({ { length = 60, wentOff = true, untilDismissed = true } })[1].wentOff,
+    "normalise: only a repeating one")
+  ok_(not T.normalise({ { length = 60, repeats = true, wentOff = true } })[1].wentOff,
+    "normalise: only with Show until dismissed")
+  ok_(not T.normalise({ { length = 60, repeats = true, untilDismissed = true, paused = true, wentOff = true } })[1].wentOff,
+    "normalise: not a paused one (pausing dismissed it)")
+  do local loaded = T.normalise({ { length = 60, repeats = true, untilDismissed = true, wentOff = true,
+      endsAt = "2000000000" } })[1]
+    ok_(loaded.wentOff and T.isWaiting(loaded) and not T.isAlerting(loaded),
+      "loaded running: still went off, but not alerting while it waits for the time") end
+  T.restart(w)
+  ok_(not w.wentOff and not T.isAlerting(w), "restarted: no longer")
+  local once = T.new("once", 10)
+  T.tick(once, 11)
+  ok_(not once.wentOff and T.isAlerting(once), "a finished one alerts by being finished")
 end
 
 -- end times, for the compact tooltip: UTC, the day added when it isn't today

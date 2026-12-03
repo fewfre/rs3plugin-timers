@@ -399,7 +399,11 @@ do
     local h = { kind = kind, o = o, live = true, _id = #BUFFS + 1000 * (MOCK_BUFF_IDS or 0),
       _bar = { entriesByID = {} } }
     MOCK_BUFF_IDS = (MOCK_BUFF_IDS or 0) + 1
-    h._bar.entriesByID[h._id] = { background = { rgba = o.backgroundRgba or 0 } }
+    -- (and, with a tooltip, the layer it hangs on: the one part taking the mouse)
+    h._bar.entriesByID[h._id] = { background = { rgba = o.backgroundRgba or 0 },
+      tooltipTarget = o.tooltip ~= nil and comp(nil) or nil }
+    function h:click() local t = self._bar.entriesByID[self._id].tooltipTarget
+      return t.hooks[ui.Hook.ONCLICK]() end
     function h:SetVisible() return self.live end
     function h:SetLabel(text, rgba) if not self.live then return false end
       self.o.label = text; self.o.labelRgba = rgba or self.o.labelRgba; return true end

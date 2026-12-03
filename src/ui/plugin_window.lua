@@ -56,7 +56,7 @@ local AUDIO_CHOICES = {
 }
 
 -- app fields used:
---   timers, settings, isAnySoundRepeating(), defer(fn), overlayShown() (Auto-fit
+--   timers, settings, anyNeedsDismiss(), defer(fn), overlayShown() (Auto-fit
 --   width needs the overlay built), layer() -> the plugin layer (the colour
 --   pickers' windows)
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered
@@ -309,10 +309,11 @@ function M.create(app)
 		})
 		view = v
 		local title = v:AddTitle("Persistent Timers")
-		-- While a timer's sound repeats ("Repeat sound until dismissed"): the game's
-		-- speaker just after the title, a way to stop it with the overlay hidden and no
-		-- popup. Placed by hand (absolute: outside the flow), so refresh() can show and
-		-- hide it without moving anything; the view still destroys it.
+		-- While a timer's sound repeats ("Repeat sound until dismissed"), or a
+		-- repeating timer shows ALARM: the game's speaker just after the title, a way
+		-- to dismiss them with the overlay hidden and no popup. Placed by hand
+		-- (absolute: outside the flow), so refresh() can show and hide it without
+		-- moving anything; the view still destroys it.
 		-- Seen in the client, in place and working (Nov 2026).
 		local titleW = 0
 		pcall(function()
@@ -325,9 +326,9 @@ function M.create(app)
 			x = math.floor((title.x or 0) + (titleW > 0 and titleW or 17 * 10) + 8),
 			y = math.floor((title.y or 0) + (28 - STOP_SIZE) / 2), -- a title's row is 28 tall
 			size = STOP_SIZE,
-			tooltip = { text = "Stop sound", placement = "above" },
+			tooltip = { text = "Stop sound and dismiss", placement = "above" },
 		})
-		stopBtn.root.hidden = not app.isAnySoundRepeating()
+		stopBtn.root.hidden = not app.anyNeedsDismiss()
 		summary = v:AddText(summaryText())
 		-- Callbacks run as PrettyUI, so they go through app.defer (main.lua).
 		v:AddFancyButton("Add timer", app.defer(function()
@@ -664,7 +665,7 @@ function M.create(app)
 			forget()
 			return
 		end
-		local hideStop = not app.isAnySoundRepeating()
+		local hideStop = not app.anyNeedsDismiss()
 		if stopBtn and stopBtn.root.hidden ~= hideStop then
 			stopBtn.root.hidden = hideStop
 			if hideStop and stopBtn.tooltip then

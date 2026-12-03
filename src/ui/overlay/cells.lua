@@ -66,10 +66,11 @@ local function doneFill(t, app)
 end
 
 -- A cell's countdown text, as Alt1 showed it: PAUSED / DONE / the time left; or
--- WAITING for a timer that waits for the time to be known.
+-- WAITING for a timer that waits for the time to be known, and ALARM for a
+-- repeating one (or an alarm) that went off, until dismissed.
 local function statusOf(t)
 	return Timers.isWaiting(t) and "WAITING" or Timers.isPaused(t) and "PAUSED" or t.remaining <= 0 and "DONE"
-		or Timers.countdownLabel(t.remaining)
+		or t.wentOff and "ALARM" or Timers.countdownLabel(t.remaining)
 end
 
 -- List cells: place the countdown at its text's width, centred or (compact) at the
@@ -105,7 +106,7 @@ end
 -- Timer `t`'s cell on the panel's `content`, for `spec` (a Layout.LAYOUTS entry);
 -- place() positions it. `host` lends the overlay's own parts:
 --   app: settings (the default colours), defer(fn), ticks() (the pulse), now() and
---     endsAt(t) (a compact cell's end time), isSoundRepeating(t), and
+--     endsAt(t) (a compact cell's end time), isSoundRepeating(t), needsDismiss(t), and
 --     actions: restart(t), togglePause(t), stopSound(t)
 --   button(parent, sprite, tip, action, keepMenu) -> a SpriteButton the overlay keeps
 --   delayedTip(target, parent, text) -> a tooltip that shows after a short
@@ -150,7 +151,7 @@ function M.build(host, content, t, spec)
 		-- as without the alarm).
 		root.clickthrough = false
 		local openMenu = app.defer(function()
-			if app.isSoundRepeating(t) then
+			if app.needsDismiss(t) then
 				actions.stopSound(t)
 				if host.menuOpenFor(t) then
 					return -- already open: stopping it doesn't close it
@@ -184,9 +185,10 @@ function M.build(host, content, t, spec)
 		cell.menuBtn = host.button(content, "MENU", "More actions", function()
 			host.toggleMenu(t)
 		end, true)
-		-- While its alarm keeps playing ("Repeat sound until dismissed"): the game's
-		-- speaker, left of the main button (a card's: of the menu button, by the
-		-- countdown). Silences it without restarting, or pausing a repeating timer.
+		-- While its alarm keeps playing ("Repeat sound until dismissed"), or a
+		-- repeating timer shows ALARM: the game's speaker, left of the main button (a
+		-- card's: of the menu button, by the countdown). Dismisses it without
+		-- restarting, or pausing a repeating timer.
 		cell.stopBtn = host.button(content, "AUDIO", "Stop sound", function()
 			actions.stopSound(t)
 		end)
@@ -270,29 +272,40 @@ end
 function M.refresh(cell, t, app)
 	local paused = Timers.isPaused(t)
 	local done = t.remaining <= 0
+	local alerting = Timers.isAlerting(t) -- DONE or ALARM: its finished colours
 	local status = statusOf(t)
 	local soundRepeating = app.isSoundRepeating(t)
-	-- Compact: the speaker while its alarm keeps playing; a pill shows it
-	-- instead of its name, a row beside the countdown (placed below).
-	-- Full: the speaker button, the same way (a list row's countdown clears it).
-	if (cell.speaker or cell.stopBtn) and cell.soundShown ~= soundRepeating then
-		cell.soundShown = soundRepeating
+	-- Compact: the speaker while there's something to dismiss (its alarm keeps
+	-- playing, or ALARM); a pill shows it instead of its name, a row beside the
+	-- countdown (placed below). Full: the speaker button, the same way (a list
+	-- row's countdown clears it).
+	local dismissable = app.needsDismiss(t)
+	if cell.stopBtn then
+		-- (Dismissing an ALARM stops its sound too.)
+		local tipText = alerting and t.wentOff and "Dismiss" or "Stop sound"
+		if cell.stopTip ~= tipText then
+			cell.stopBtn:SetTooltip(tipText)
+			cell.stopTip = tipText
+		end
+	end
+	if (cell.speaker or cell.stopBtn) and cell.soundShown ~= dismissable then
+		cell.soundShown = dismissable
 		if cell.speaker then
-			cell.speaker.hidden = not soundRepeating
+			cell.speaker.hidden = not dismissable
 			if not cell.time then
-				cell.name.hidden = soundRepeating
+				cell.name.hidden = dismissable
 			end
 		else
-			cell.stopBtn.root.hidden = not soundRepeating
+			cell.stopBtn.root.hidden = not dismissable
 			-- A card's countdown line makes room for it (the card keeps its width;
 			-- a long countdown is cut meanwhile, below).
 			if cell.timeLineW then
-				cell.time:SetSize(cell.timeLineW - (soundRepeating and BTN + BTN_GAP or 0), 20)
+				cell.time:SetSize(cell.timeLineW - (dismissable and BTN + BTN_GAP or 0), 20)
 			end
 			-- Hidden under the pointer (just clicked), it gets no mouse-leave, so
 			-- its tooltip would stay up: take it down too.
 			local tip = cell.stopBtn.tooltip
-			if not soundRepeating and type(tip) == "table" and tip.Hide then
+			if not dismissable and type(tip) == "table" and tip.Hide then
 				tip:Hide()
 			end
 		end
@@ -314,15 +327,17 @@ function M.refresh(cell, t, app)
 		cell.shownName = display
 	end
 
-	local colour = done and TEXT_DONE or paused and TEXT_PAUSED or TEXT
+	local colour = alerting and TEXT_DONE or paused and TEXT_PAUSED or TEXT
 	cell.name.rgba = colour
-	cell.fill.rgba = done and doneFill(t, app) or paused and FILL_PAUSED or runningFill(t, app.settings)
+	cell.fill.rgba = alerting and doneFill(t, app) or paused and FILL_PAUSED or runningFill(t, app.settings)
 	-- (Not placed yet: no fill. build() places every cell before its first refresh.)
-	cell.fill:SetSize(math.floor((cell.w or 0) * Timers.progress(t) + 0.5), cell.h or ROW_H)
+	-- ALARM fills the bar, as DONE does, while its next round counts underneath.
+	local progress = alerting and 1 or Timers.progress(t)
+	cell.fill:SetSize(math.floor((cell.w or 0) * progress + 0.5), cell.h or ROW_H)
 	if cell.time then
 		-- A card's countdown, while the speaker button shortens its line, cut
 		-- to fit ("DONE" always does; a repeating timer's time may not).
-		cell.time.content = cell.timeLineW and soundRepeating
+		cell.time.content = cell.timeLineW and dismissable
 			and textfit.fit(status, cell.timeLineW - BTN - BTN_GAP) or status
 		cell.time.rgba = colour
 	end
@@ -351,7 +366,8 @@ function M.refresh(cell, t, app)
 	-- runs, when it ends (once the time is known).
 	if cell.tip then
 		local now = app.now()
-		local tipText = soundRepeating and display .. ": sound playing, click to stop it"
+		local tipText = app.isSoundRepeating(t) and display .. ": sound playing, click to stop it"
+			or alerting and t.wentOff and display .. ": went off, click to dismiss"
 			or display .. ": " .. (Timers.isWaiting(t) and "waiting for the time"
 			or paused and "paused, " .. Timers.countdownLabel(t.remaining) .. " left"
 			or done and "done" or Timers.countdownLabel(t.remaining) .. " left"
@@ -363,9 +379,9 @@ function M.refresh(cell, t, app)
 	end
 end
 
--- A finished, pulsing timer's fill, a step further through its pulse.
+-- A finished (or ALARM), pulsing timer's fill, a step further through its pulse.
 function M.pulse(cell, t, app)
-	if t.remaining <= 0 and t.pulse then
+	if Timers.isAlerting(t) and t.pulse then
 		cell.fill.rgba = doneFill(t, app)
 	end
 end

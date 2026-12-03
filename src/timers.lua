@@ -43,6 +43,8 @@ Timers.DEFAULT_SOUND = ""
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
 ---@field repeats boolean starts its next round as soon as it finishes (never for a logout or XP timer)
 ---@field repeatSound boolean once finished, its alarm plays every Timers.SOUND_EVERY s until dismissed
+---@field untilDismissed boolean a repeating timer's (or alarm's) "Show until dismissed": once it goes off, `wentOff`
+---@field wentOff boolean? a repeating timer (or alarm) with untilDismissed that went off, until dismissed (Timers.isAlerting)
 ---@field kind TimerKind? what sort of timer it is (Timers.KINDS); nil: a plain one
 ---@field xpSkill string? an XP timer's skill (a Timers.SKILLS key; nil: any skill)
 ---@field atMinute integer? an alarm's time of day, minutes past 00:00 UTC
@@ -62,6 +64,9 @@ function Timers.new(name, length)
 		-- rhythm (Timers.tick, settle). Never for a timer with a trigger
 		-- (Timers.restartOn), which restarts it already; always for an alarm.
 		repeats = false,
+		-- A repeating one's "Show until dismissed": once it goes off, it shows so
+		-- (ALARM, pulse, buff bar) until dismissed (`wentOff`, Timers.isAlerting).
+		untilDismissed = false,
 		notify = false,
 		pulse = false,
 		buffBar = nil,
@@ -298,10 +303,12 @@ end
 
 -- A timer whose time ran out `over` seconds ago: a repeating one is that far into
 -- its next round (so it keeps its rhythm, a logout included; rounds missed meanwhile
--- finish as one), any other stays finished at 0.
+-- finish as one), and with untilDismissed, went off until dismissed; any other
+-- stays finished at 0.
 local function runOut(t, over)
 	if t.repeats and t.length > 0 then
 		t.remaining = t.length - (over % t.length)
+		t.wentOff = t.untilDismissed or nil
 	else
 		t.remaining = 0
 	end
@@ -339,6 +346,16 @@ function Timers.restart(t)
 	t.remaining = t.length
 	t.paused = false
 	t.endsAt = nil
+	t.wentOff = nil
+end
+
+-- Showing that it went off (DONE or ALARM; its pulse and buff bar entry): finished,
+-- or a repeating timer (or alarm) with "Show until dismissed" that went off and isn't
+-- dismissed yet (`wentOff`), while its next round already counts. Not while it
+-- waits for the time (loaded, it shows WAITING until settled). main.lua's
+-- dismiss() and its callers are what clear `wentOff`.
+function Timers.isAlerting(t)
+	return not Timers.isWaiting(t) and (t.remaining <= 0 or t.wentOff == true)
 end
 
 -- Restart the timers that restart on `trigger` (a Timers.TRIGGERS value) and are
@@ -404,6 +421,10 @@ function Timers.applyEdit(t, fields)
 	t.notify = fields.notify == true
 	t.pulse = fields.pulse == true
 	t.repeats = fields.repeats == true and not Timers.restartOn(t)
+	t.untilDismissed = fields.untilDismissed == true and (t.repeats or Timers.isAlarm(t))
+	if not t.untilDismissed then
+		t.wentOff = nil
+	end
 	t.repeatSound = fields.repeatSound == true
 	t.fillColour = Timers.cleanColour(fields.fillColour)
 	t.doneColour = Timers.cleanColour(fields.doneColour)
@@ -468,6 +489,7 @@ function Timers.settle(list, now)
 			local missed = t.endsAt ~= nil and t.endsAt <= now
 			Timers.align(t, now)
 			if missed then
+				t.wentOff = t.untilDismissed or nil
 				finished[#finished + 1] = t
 			end
 		elseif Timers.isWaiting(t) then
@@ -695,6 +717,9 @@ function Timers.normalise(list)
 				loaded.repeats = true
 				Timers.align(loaded, nil)
 			end
+			-- Went off and not dismissed: still so (a paused one was dismissed).
+			loaded.untilDismissed = t.untilDismissed == true and loaded.repeats
+			loaded.wentOff = t.wentOff == true and loaded.untilDismissed and not loaded.paused or nil
 			-- A timer that restarts on something counts from login (for activity,
 			-- logging in resets the game's idle timer): it starts over at load, so
 			-- neither the time away nor its end time counts. A paused one keeps what it
@@ -731,6 +756,8 @@ function Timers.toStored(list, now, nowFor)
 			xpSkill = t.xpSkill,
 			repeats = t.repeats == true,
 			repeatSound = t.repeatSound == true,
+			untilDismissed = t.untilDismissed == true,
+			wentOff = t.wentOff or nil,
 			atMinute = t.atMinute,
 			atDay = t.atDay,
 		}

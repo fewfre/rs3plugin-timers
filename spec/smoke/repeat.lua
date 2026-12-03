@@ -24,7 +24,8 @@ local function add(name, seconds, boxes)
   WINDOW:find("Add timer").fn(); logic()
 end
 
--- Repeat greys out Pulse and the buff bar (and its Buff / Debuff), keeping their ticks
+-- Repeat greys out Pulse and the buff bar (and its Buff / Debuff), keeping their
+-- ticks, unless "Show until dismissed" (beside it, greyed out until Repeat) is ticked
 fresh()
 VIEW:find("Add timer").fn(); logic()
 do
@@ -40,28 +41,45 @@ for _, x in ipairs(WINDOW.added) do
 end
 assert(label and icon and icon.root.spriteID == 505 and icon.o.inline and icon.o.size == 16
   and icon.o.x + 16 + 6 == label.o.x and icon.o.offsetY == 4, "a speaker before Alarm sound")
-assert(not box.pulse.disabled and not box.buff.disabled, "not greyed out to start with")
+assert(not box.pulse.disabled and not box.buff.disabled and box.untilDismissed.disabled,
+  "not greyed out to start with; Show until dismissed is")
 box.repeats:click("repeats"); logic()
-assert(box.pulse.disabled and box.buff.disabled and box.radio.disabled and not box.notify.disabled,
-  "Repeat ticked: Pulse and the buff bar greyed out, the popup not")
+assert(box.pulse.disabled and box.buff.disabled and box.radio.disabled and not box.notify.disabled
+  and not box.untilDismissed.disabled, "Repeat ticked: Pulse and the buff bar greyed out, Show until dismissed not")
+box.untilDismissed:click("untilDismissed"); logic()
+assert(not box.pulse.disabled and not box.buff.disabled and box.pulse:IsSelected("pulse"),
+  "Show until dismissed ticked: Pulse and the buff bar back, Pulse still ticked")
 box.repeats:click("repeats"); logic()
-assert(not box.pulse.disabled and not box.buff.disabled and box.pulse:IsSelected("pulse"), "unticked: back, Pulse still ticked")
+assert(box.untilDismissed.disabled and not box.pulse.disabled, "Repeat unticked: Show until dismissed greyed out")
 end
 WINDOW:find("Cancel").fn(); logic()
 -- Repeat: the alarm and popup at the end of each round, never shown as finished
-add("Loop", 10, { repeats = true, notify = true })
+-- (here with Show until dismissed: ALARM until dismissed)
+add("Loop", 10, { repeats = true, untilDismissed = true, notify = true })
 assert(db["persistent-timers"][1].repeats == true, "Repeat saved")
 btn("MENU").action(); logic()
 MENU:find("Edit").fn(); logic()
 do local pulseBox; for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "pulse" then pulseBox = a end end
-assert(pulseBox.disabled, "editing a repeating timer: Pulse greyed out from the start") end
+assert(not pulseBox.disabled, "editing one with Show until dismissed: Pulse as any") end
 WINDOW:find("Cancel").fn(); logic()
 local before = #played
 ticks(10 * 50 + 5)
 assert(#played == before + 1 and popupShows("Loop"), "end of a round: alarm and popup: " .. (#played - before))
 assert(not overlayText("DONE") and db["persistent-timers"][1].remaining > 9, "straight into the next round, saved so")
+-- it went off: ALARM in place of its countdown until dismissed, saved so, and the
+-- speaker button (Dismiss: no sound repeats) to dismiss it
+assert(overlayText("ALARM") and db["persistent-timers"][1].wentOff == true and btn("AUDIO")
+  and btn("AUDIO").tooltip.text == "Dismiss", "went off: ALARM until dismissed")
 ticks(10 * 50)
 assert(#played == before + 2, "and again at the end of the next: " .. (#played - before))
+btn("AUDIO").action(); logic()
+assert(not overlayText("ALARM") and not btn("AUDIO") and db["persistent-timers"][1].wentOff == nil,
+  "dismissed: its countdown back, saved so")
+-- pausing dismisses it too
+ticks(10 * 50)
+assert(overlayText("ALARM"), "went off again")
+btn("PAUSE").action(); logic()
+assert(not overlayText("ALARM") and db["persistent-timers"][1].wentOff == nil, "paused: dismissed")
 PluginShutdown()
 
 -- the repeated alarm: every 5 s once finished, until dismissed
@@ -280,17 +298,25 @@ WINDOW:find("Save").fn(); logic()
 assert(not objs[POPUP] and overlayText("DONE"), "edited: the popup gone, the timer still done")
 PluginShutdown()
 
--- the plugin window's "Stop sound", while any sound repeats (say, the overlay hidden)
+-- the plugin window's "Stop sound and dismiss", while any sound repeats (say, the
+-- overlay hidden) or a repeating timer shows ALARM
 fresh()
 add("Bell", 3, { repeatSound = true })
-do local stop = VIEW:find("Stop sound")
+do local stop = VIEW:find("Stop sound and dismiss")
 assert(stop and stop.sprite == "AUDIO" and stop.root.hidden and stop.o.absolute, "nothing playing: the title's speaker hidden")
 ticks(3 * 50 + 5 + 25)
-assert(not stop.root.hidden and VIEW:find("Stop sound") == stop, "playing: shown, the window not rebuilt")
+assert(not stop.root.hidden and VIEW:find("Stop sound and dismiss") == stop, "playing: shown, the window not rebuilt")
 before = #played
 stop.fn(); logic(); ticks(12 * 50)
 assert(#played == before and stop.root.hidden and (stop.tooltip.hides or 0) >= 1 and not btn("AUDIO"),
   "stopped: no more, the speaker and its tooltip gone, the overlay's too: " .. (#played - before)) end
+-- a repeating one's ALARM (no sound repeating): shown, and it dismisses that
+add("Loop", 3, { repeats = true, untilDismissed = true })
+ticks(3 * 50 + 5 + 25)
+do local stop = VIEW:find("Stop sound and dismiss")
+assert(not stop.root.hidden and overlayText("ALARM"), "ALARM: the title's speaker shown")
+stop.fn(); logic(); ticks(25)
+assert(stop.root.hidden and not overlayText("ALARM"), "dismissed from the plugin window") end
 PluginShutdown()
 
 -- one sound plays once a tick: B finishes in the tick A's repeat of the same sound
@@ -327,7 +353,7 @@ dofile("main.lua")
 layerSub({ component = comp() })
 before = #played
 ticks(12 * 50)
-assert(#played == before and VIEW:find("Stop sound").root.hidden and not btn("AUDIO") and overlayText("DONE"),
+assert(#played == before and VIEW:find("Stop sound and dismiss").root.hidden and not btn("AUDIO") and overlayText("DONE"),
   "reloaded: still done, no alarm, no Stop sound: " .. (#played - before))
 PluginShutdown()
 print("OK: a reload stops the repeated alarm")

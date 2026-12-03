@@ -113,13 +113,15 @@ for i, a in ipairs(WINDOW.added) do
     if icon and icon.sprite and icon.o.inline and icon.o.tooltip then icons[#icons + 1] = icon end
   end
 end
-assert(#boxes == 5 and #icons == 5, "five checkboxes, each followed by an info icon: " .. #boxes .. " " .. #icons)
+assert(#boxes == 6 and #icons == 6, "six checkboxes, each followed by an info icon: " .. #boxes .. " " .. #icons)
 for _, b in ipairs(boxes) do assert(b.choices[1].tooltip == nil and b.o.tooltip == nil, "no tooltip on the checkbox") end
-assert(icons[1].o.tooltip:find("^Starts again") and icons[2].o.tooltip:find("^Shows a popup")
-  and icons[3].o.tooltip:find("brightens and dims") and icons[4].o.tooltip:find("buff bar or debuff bar")
-  and icons[5].o.tooltip:find("every 5 seconds"), "the icons say what each does")
-assert(boxes[1].choices[1].text == "Repeat" and boxes[5].choices[1].text == "Repeat sound until dismissed",
-  "Repeat first, the repeated alarm last (under the sound)")
+assert(icons[1].o.tooltip:find("^Starts again") and icons[2].o.tooltip:find("^Once it goes off")
+  and icons[3].o.tooltip:find("^Shows a popup")
+  and icons[4].o.tooltip:find("brightens and dims") and icons[5].o.tooltip:find("buff bar or debuff bar")
+  and icons[6].o.tooltip:find("every 5 seconds"), "the icons say what each does")
+assert(boxes[1].choices[1].text == "Repeat" and boxes[2].choices[1].text == "Show until dismissed"
+  and boxes[2].o.inline and boxes[2].disabled and boxes[6].choices[1].text == "Repeat sound until dismissed",
+  "Repeat first, Show until dismissed beside it (greyed out until Repeat), the repeated alarm last")
 assert(icons[1].root.spriteID == id.Sprite.RS3_ICON_INFO_21PX_2 and icons[1].o.size == 17, "the game's info icon, 17 px")
 local combo; for _, a in ipairs(WINDOW.added) do if a.GetSelectedID then combo = a end end
 -- Alt1's order (Nuclear Meltdown, unused there, last), kept by `order`: the game's combo sorts by label

@@ -22,6 +22,8 @@ r.dayCombo = function() for _, a in ipairs(WINDOW.added) do
 r.box = function(value) for _, a in ipairs(WINDOW.added) do
   if a.IsSelected and a.choices[1].value == value then return a end end end
 r.near = function(a, b) return math.abs(a - b) < 2 end
+r.alarmBuff = function() for _, b in ipairs(BUFFS) do
+  if type(b.o.tooltip) == "string" and b.o.tooltip:find("^Went off: ") then return b end end end
 
 -- "Add alarm: Daily", five seconds before midnight: the add window, an alarm's
 db["persistent-timers"] = {}
@@ -42,9 +44,11 @@ assert(#r.f == 3 and r.f[1]:GetText() == "" and r.f[1].o.placeholder == "Daily r
 assert(r.dayCombo():GetSelectedID() == 0, "every day")
 assert(r.box("repeats") and r.box("repeats"):IsSelected("repeats") and r.box("repeats").disabled,
   "Repeat shown ticked and greyed out: it always repeats")
-assert(not r.box("pulse") and not r.box("buff"), "no Pulse or buff bar: it never stays finished")
+assert(r.box("untilDismissed") and not r.box("untilDismissed").disabled and not r.box("untilDismissed"):IsSelected("untilDismissed")
+  and r.box("pulse").disabled and r.box("buff").disabled,
+  "Show until dismissed offered, off; Pulse and the buff bar greyed out until it's ticked")
 r.n = 0; for _, a in ipairs(WINDOW.added) do if a.pick and a.GetValue then r.n = r.n + 1 end end
-assert(r.n == 1, "only the running colour: " .. r.n)
+assert(r.n == 2, "both colours (finished: its ALARM's): " .. r.n)
 -- the Day list above the time row
 r.dayAt, r.hhAt = nil, nil
 for i, a in ipairs(WINDOW.added) do if a == r.dayCombo() then r.dayAt = i end if a == r.f[2] then r.hhAt = i end end
@@ -60,6 +64,10 @@ for i, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content
 assert(r.descAt and r.descAt > r.hhAt and WINDOW.added[r.descAt].o.colour == 0x8E8E8EFF,
   "the description below the time, in the descriptions' grey")
 r.box("notify"):click("notify")
+r.box("untilDismissed"):click("untilDismissed"); logic()
+assert(not r.box("pulse").disabled and not r.box("buff").disabled, "ticked: Pulse and the buff bar back")
+r.box("pulse"):click("pulse")
+r.box("buff"):click("buff")
 WINDOW:find("Add alarm").fn(); logic()
 r.t = L()[1]
 assert(r.t and r.t.atMinute == 0 and r.t.atDay == nil and r.t.length == DAY and r.t.repeats, "added: daily, 00:00")
@@ -78,10 +86,14 @@ WINDOW:find("Cancel").fn(); logic()
 ticks(6 * 50)
 assert(popupShows("Daily reset"), "the popup at midnight")
 assert(r.near(r.t.remaining, DAY - 1), "then a day to the next: " .. r.t.remaining)
+-- ALARM until dismissed: on the row, and in the buff bar
+assert(overlayText("ALARM") and r.alarmBuff() and r.alarmBuff().o.tooltip == "Went off: Daily reset"
+  and r.alarmBuff().o.label == "DONE", "ALARM on the row, and DONE in the buff bar")
 -- paused, it's off: it doesn't count; resumed, it's placed at its next time from
 -- then, not from where it was paused
-btn("PAUSE").action(); logic()
+btn("PAUSE").action(); logic(); ticks(25)
 assert(r.t.paused and btn("PLAY") and not btn("PLAY").disabled, "paused")
+assert(not r.t.wentOff and not overlayText("ALARM") and not r.alarmBuff(), "pausing dismissed it")
 r.was = r.t.remaining
 ticks(60 * 50)
 assert(r.t.remaining == r.was, "paused: it doesn't count")
@@ -117,8 +129,12 @@ PluginShutdown()
 
 -- back after its midnight: it goes off once, at load, and is placed at the next
 r.load(WED + DAY + 60)
-assert(popupShows("Daily reset"), "the missed reset goes off at load")
+assert(popupShows("Daily reset") and overlayText("ALARM") and r.alarmBuff(), "the missed reset goes off at load")
 assert(r.near(L()[1].remaining, DAY - 60 - 0.5), "placed at the next: " .. L()[1].remaining)
+-- clicking its buff bar entry dismisses it
+assert(r.alarmBuff():click() == true, "the click passes on to later listeners")
+logic(); ticks(25)
+assert(not L()[1].wentOff and not overlayText("ALARM") and not r.alarmBuff(), "clicking the buff dismissed it")
 PluginShutdown()
 SYS_TIME = nil
 print("OK: alarms")

@@ -142,6 +142,27 @@ local owesCatchUp ---@type table<Timer, true>?
 -- marker) while a timer's alarm repeats, the plugin window "Stop sound" while any does.
 app.isSoundRepeating = sound.isRepeating
 app.isAnySoundRepeating = sound.anyRepeating
+-- What dismissing takes away: a repeated sound, or a repeating timer's (or alarm's)
+-- ALARM, pulse, and buff bar entry (Timers.isAlerting; not while it waits for the
+-- time, when it shows WAITING). The overlay's speaker button (compact: a click) and
+-- the plugin window's shows while it's there.
+local function showsAlarm(t)
+	return t.wentOff == true and Timers.isAlerting(t)
+end
+function app.needsDismiss(t)
+	return sound.isRepeating(t) or showsAlarm(t)
+end
+function app.anyNeedsDismiss()
+	if sound.anyRepeating() then
+		return true
+	end
+	for _, t in ipairs(app.timers) do
+		if showsAlarm(t) then
+			return true
+		end
+	end
+	return false
+end
 local overlay = Overlay.create(app)
 local editor = Editor.create(app)
 -- Whether the overlay is on screen (built): the plugin window's "Auto-fit width"
@@ -206,6 +227,13 @@ local function listenForRestarts()
 	end
 end
 
+-- Dismiss `timer` (no save or redraw: the caller's): its repeated sound stops, and
+-- a repeating one (or an alarm) that went off stops showing so (app.needsDismiss).
+local function dismiss(timer)
+	sound.stopRepeating(timer)
+	timer.wentOff = nil
+end
+
 -- Place an alarm at its next time (Timers.align), from `wall`: never ahead of the
 -- real time, so it errs late, by what owesCatchUp takes off (as for the timers
 -- settled from a save); with the time unknown, it waits until it's known.
@@ -222,7 +250,7 @@ function actions.saveTimer(timer, fields)
 	if timer and indexOf(timer) then
 		-- Editing it is seeing it: its sound stops and its popup line goes (the
 		-- popup too, if that was its only line).
-		sound.stopRepeating(timer)
+		dismiss(timer)
 		popup.remove({ timer })
 		local wasDone = timer.remaining <= 0
 		-- Shortened below the time already run: it finishes now.
@@ -263,7 +291,7 @@ local function resumeOne(timer)
 end
 
 function actions.togglePause(timer)
-	sound.stopRepeating(timer)
+	dismiss(timer)
 	if Timers.isPaused(timer) then
 		resumeOne(timer)
 	else
@@ -309,7 +337,7 @@ end
 -- alarm, which follows the clock and never stays finished; should something, it's
 -- placed at its next time, unpaused, as a restart unpauses any timer.
 local function restartOne(timer)
-	sound.stopRepeating(timer)
+	dismiss(timer)
 	if Timers.isAlarm(timer) then
 		resumeOne(timer)
 		return
@@ -336,7 +364,7 @@ local function deleteOne(timer)
 		return false
 	end
 	table.remove(timers, i)
-	sound.stopRepeating(timer)
+	dismiss(timer)
 	if editor.isEditing(timer) then
 		editor.destroy() -- its Save would otherwise write into a deleted timer
 	end
@@ -446,7 +474,7 @@ function actions.pauseAll()
 	local any = false
 	for _, t in ipairs(timers) do
 		if Timers.canPause(t) then
-			sound.stopRepeating(t) -- as a pause from its own button
+			dismiss(t) -- as a pause from its own button
 			Timers.pause(t)
 			any = true
 		end
@@ -527,28 +555,34 @@ function onFinished(list)
 	guard.run("the plugin window", pluginWindow.refresh)
 end
 
--- "Stop sound": a full cell's speaker button, or a click on a compact one, while
--- the alarm keeps playing.
+-- "Stop sound" / "Dismiss": a full cell's speaker button, or a click on a compact
+-- one, while there's something to dismiss (app.needsDismiss).
 function actions.stopSound(timer)
-	sound.stopRepeating(timer)
+	dismiss(timer)
+	persist() -- `wentOff` is saved
 	overlay.refresh() -- the main button is restart or pause again
 	pluginWindow.refresh()
 end
 
--- The plugin window's "Stop sound": every timer's.
+-- The plugin window's speaker: every timer's.
 function actions.stopAllSounds()
 	sound.stopAllRepeating()
+	for _, t in ipairs(timers) do
+		t.wentOff = nil
+	end
+	persist()
 	overlay.refresh()
 	pluginWindow.refresh()
 end
 
--- The finish popup closed with its X: its timers' alarms stop.
+-- The finish popup closed with its X: its timers are dismissed.
 function actions.dismissSounds(list)
 	for _, timer in ipairs(list) do
 		if timer then -- false for a line that isn't a timer's (the test popup)
-			sound.stopRepeating(timer)
+			dismiss(timer)
 		end
 	end
+	persist()
 	overlay.refresh()
 	pluginWindow.refresh()
 end
@@ -703,7 +737,7 @@ local function restartFrom(trigger, source)
 		local wereDone = Timers.restartAllOn(timers, trigger, accepts)
 		if #wereDone > 0 then
 			for _, t in ipairs(wereDone) do
-				sound.stopRepeating(t)
+				dismiss(t)
 			end
 			guard.run("the finish popup", popup.remove, wereDone)
 			guard.run("the overlay", overlay.refresh)

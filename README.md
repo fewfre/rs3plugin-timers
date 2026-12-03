@@ -21,13 +21,14 @@ been checked in the client so far is in [CLIENT_TESTING.md](CLIENT_TESTING.md).
 
 A semi-transparent panel listing your timers. Each row has a progress bar, the
 name, the countdown ("47h 59:59"; above 48 hours, days and hours such as "3d 1h";
-or PAUSED / DONE) and its buttons:
+or PAUSED / DONE, or ALARM for a repeating timer with "Show until dismissed" that
+went off, until dismissed) and its buttons:
 
 - **Pause / resume**, which becomes restart once the timer is done (restarting also
   stops its alarm). On rows 240 px wide or more, such as the default overlay's,
   restart has a button of its own and pause greys out once the timer is done.
-- **The game's speaker icon**, while the timer's alarm keeps playing: it stops the
-  sound without restarting.
+- **The game's speaker icon**, while the timer's alarm keeps playing or it shows
+  ALARM: it stops the sound and dismisses the ALARM, without restarting.
 - **The action menu**: Restart, Edit, Delete (it asks first), and with more than
   one timer, arrows to reorder: up and down while the overlay shows one timer
   per line, else left and right (the menu stays open under the moved timer). A
@@ -66,8 +67,8 @@ Picked in the plugin window or from the header's layout button.
   to 140 px; longer names are cut). Hover a timer for its details (name, time left
   and, while it runs and once the time is known, when it ends: "ends 14:32 UTC");
   click it for the action menu, which then also has Pause / Resume. While its alarm
-  repeats, the speaker icon shows (in place of a pill's name, or left of a row's
-  countdown) and the click also stops the sound.
+  repeats or it shows ALARM, the speaker icon shows (in place of a pill's name, or
+  left of a row's countdown) and the click also stops the sound and dismisses it.
 
 ### Adding and editing timers
 
@@ -76,17 +77,20 @@ Picked in the plugin window or from the header's layout button.
   over, and the most is 999:59:59.
 - **Repeat**: the timer starts again as soon as it finishes (after its alarm and
   popup), keeping its rhythm across logouts. Not for logout or XP timers, and
-  alarms always repeat. It greys
-  out Pulse and the buff bar, which a repeating timer never uses.
+  alarms always repeat. A repeating timer never shows as finished, so Pulse and
+  the buff bar are greyed out, unless **Show until dismissed** (beside Repeat) is
+  ticked: then once it goes off it shows ALARM, in its finished colour (with its
+  pulse and buff bar entry), until dismissed, while its next round counts.
 - **Popup when finished**, **Pulse when finished**, **Show in buff bar** (Buff or
   Debuff).
 - **Alarm**: the game's own sound effects, then its "Voice: ..." lines. Type in
   the box to filter; a sound plays when picked.
 - **Repeat sound until dismissed**: the alarm plays again every 5 seconds once the
   timer finishes, until you restart, pause, edit, or delete it, click its speaker
-  button (in compact, the timer), close its popup, or click the speaker after the
-  plugin window's title. Logout and XP timers also stop it by starting over. It
-  doesn't carry over a logout.
+  button (in compact, the timer) or its buff bar entry, close its popup, or click
+  the speaker after the plugin window's title. Logout and XP timers also stop it by
+  starting over. It doesn't carry over a logout. Those are also what dismiss an
+  ALARM, which does carry over one.
 - **Bar colours**, running and finished: colour pickers. Default puts both back
   to the plugin window's defaults.
 
@@ -106,6 +110,11 @@ unless the edit turns Repeat on, which starts it.
   is the finished colour, a debuff's always red. The label's font follows the
   game's buff icon size, and with Pulse a faint wash of the finished colour pulses
   behind the icon.
+- A repeating timer or an alarm with **Show until dismissed** does the same when it
+  goes off, with ALARM in place of its countdown, until dismissed (above), while its
+  next round counts.
+- Clicking a buff bar entry stops its timer's repeating sound, and dismisses an
+  ALARM (a DONE entry stays until the timer is restarted).
 - With **Popup when finished**, a popup lists the timer's name. Names collect as
   more finish; a repeating timer keeps one line however many rounds end, and
   restarting or editing a timer takes its line off. It shows at the top centre of
@@ -164,16 +173,15 @@ window, **Day** sets Every day or one day of the week, and **Time** the time
 (HH : MM UTC, 00:00 to 23:59). Times are UTC, the game's time.
 
 - It goes off (alarm, popup, and so on) at its time, then counts down to the next
-  one at once, so it never shows as finished. Its Repeat shows ticked and greyed
-  out, to say so.
-- Pausing it turns it off: it doesn't go off until it's resumed, and then counts
-  down to its next time. It can't be restarted (it follows the clock), so its row
-  has no Restart button, and its menu no Restart.
+  one at once (with **Show until dismissed**, showing ALARM until dismissed). Its
+  Repeat shows ticked and greyed out, to say it always repeats.
+- Pausing it turns it off (and dismisses it): it doesn't go off until it's
+  resumed, and then counts down to its next time. It can't be restarted (it
+  follows the clock), so its row has no Restart button, and its menu no Restart.
 - One that went off while you were logged out goes off once at login, then counts
   down to its next time.
 - Its name starts blank: a blank name shows the reset it's at ("Daily reset",
   "Weekly reset"), or else its time, like "Mon 07:05 UTC".
-- It has no Pulse, buff bar, or finished colour, which only show a finished timer.
 
 ### Saving, and time spent logged out
 

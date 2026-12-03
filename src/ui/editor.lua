@@ -288,71 +288,86 @@ function M.create(app)
 		-- the tooltip in the way). The window owns the icons and their tooltips.
 		-- Repeat (made below) isn't offered for a logout or XP timer: what it watches
 		-- restarts it. An alarm always repeats: its Repeat shows ticked and greyed out,
-		-- to say so. A repeating timer never stays finished, so ticking Repeat greys
-		-- out Pulse and the buff bar (their ticks kept, for if it's unticked).
+		-- to say so. Beside it, "Show until dismissed", only while Repeat is ticked: a
+		-- repeating timer (or alarm) that goes off then shows ALARM, pulses, and shows
+		-- in the buff bar until dismissed (Timers.isAlerting), as a finished one does
+		-- until restarted. Without it, a repeating timer never shows as finished, so
+		-- Pulse and the buff bar are greyed out (their ticks kept, for if it's ticked).
 		local pulse, buffBox, buffRadio ---@type PrettyUI.CheckboxButton?, PrettyUI.CheckboxButton?, PrettyUI.RadioButton?
-		local repeatBox ---@type PrettyUI.CheckboxButton|false
+		local repeatBox, untilBox ---@type PrettyUI.CheckboxButton|false, PrettyUI.CheckboxButton?
 		local function greyForRepeat()
-			-- Runs as PrettyUI too (repeatBox's onChange): upvalues and methods only.
-			local on = repeatBox and repeatBox:IsSelected("repeats") or false
+			-- Runs as PrettyUI too (the boxes' onChange): upvalues and methods only.
+			local repeating = repeatBox and repeatBox:IsSelected("repeats") or false
+			if untilBox then
+				untilBox:SetDisabled(not repeating)
+			end
+			local held = untilBox and untilBox:IsSelected("untilDismissed") or false
 			for _, control in ipairs({ pulse, buffBox, buffRadio }) do
 				if control then
-					control:SetDisabled(on) -- both are SelectionButtons (1.3.x source)
+					control:SetDisabled(repeating and not held) -- SelectionButtons (1.3.x source)
 				end
 			end
 		end
 		repeatBox = not (timer and Timers.restartOn(timer)) and InfoIcon.checkbox(w,
 			{ text = "Repeat", value = "repeats", selected = alarm or (timer ~= nil and timer.repeats) },
 			alarm and ("An alarm always repeats: as soon as it goes off, it counts down to its next"
-					.. " time, so it never shows as finished. One that went off while you were logged out"
-					.. " goes off once at login.")
+					.. " time. One that went off while you were logged out goes off once at login.")
 				or ("Starts again as soon as it finishes (after its alarm and popup), so it never shows as"
-					.. " finished. It keeps its rhythm: rounds that end while you're logged out count, and"
-					.. " it carries on in the one it would be in by now."),
+					.. " finished, unless 'Show until dismissed'. It keeps its rhythm: rounds that end while"
+					.. " you're logged out count, and it carries on in the one it would be in by now."),
 			false, { onChange = greyForRepeat })
-		if alarm and repeatBox then
-			repeatBox:SetDisabled(true)
+		if repeatBox then
+			if alarm then
+				repeatBox:SetDisabled(true)
+			end
+			untilBox = InfoIcon.checkbox(w,
+				{ text = "Show until dismissed", value = "untilDismissed",
+					selected = timer ~= nil and timer.untilDismissed },
+				"Once it goes off, it shows ALARM in place of its countdown, in its finished colour (with"
+					.. " Pulse and the buff bar, if ticked). Dismiss it with its speaker button (or, compact,"
+					.. " by clicking the timer), its buff bar entry, its popup's X, or the speaker by the"
+					.. " plugin window's title; pausing, editing, or restarting it dismisses it too."
+					.. "<br>The timer still counts down while waiting to be dismissed.",
+				false, { inline = true, onChange = greyForRepeat })
 		end
-		-- An alarm never stays finished, so Pulse and the buff bar, which show a
-		-- finished timer, aren't there at all for it (greyed out, they'd never apply).
 		local notify = InfoIcon.checkbox(w,
 			{ text = "Popup when finished", value = "notify", selected = timer ~= nil and timer.notify },
 			"Shows a popup with the timer's name when it finishes. Drag the popup by its title"
-				.. " bar to move it, or place it with 'Show test popup' in the plugin window.", alarm)
-		if not alarm then
-			pulse = InfoIcon.checkbox(w,
-				{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
-				"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it;"
-					.. " a bright finished colour dims a little instead. Every pulsing timer keeps in step.")
-			-- The game's buff bar or debuff bar, chosen on the same row, after the info
-			-- icon, and only shown while it's ticked (on its own row it would leave a gap:
-			-- PrettyUI's flow can't take a row out).
-			local buffKind = timer and timer.buffBar
-			buffBox = InfoIcon.checkbox(w,
-				{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
-				"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
-					.. " debuff bar until you restart it, with the timer's name in the icon's tooltip. A"
-					.. " buff's border is the timer's finished colour; a debuff's is always red. With"
-					.. " 'Pulse when finished', the icon's background pulses too.",
-				true,
-				{
-					-- Runs as PrettyUI: upvalues only.
-					onChange = function()
-						if buffRadio and buffRadio.root and buffBox then
-							buffRadio.root.hidden = not buffBox:IsSelected("buff")
-						end
-					end,
-				})
-			buffRadio = w:AddRadioButton({
-				{ text = "Buff", value = "buff" },
-				{ text = "Debuff", value = "debuff" },
-			}, {
-				inline = true, -- on the checkbox's row, and the two choices side by side
-				selectedValue = buffKind or "buff",
+				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
+		pulse = InfoIcon.checkbox(w,
+			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
+			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it, or"
+				.. " with 'Show until dismissed', until it's dismissed; a bright finished colour dims a"
+				.. " little instead. Every pulsing timer keeps in step.")
+		-- The game's buff bar or debuff bar, chosen on the same row, after the info
+		-- icon, and only shown while it's ticked (on its own row it would leave a gap:
+		-- PrettyUI's flow can't take a row out).
+		local buffKind = timer and timer.buffBar
+		buffBox = InfoIcon.checkbox(w,
+			{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
+			"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
+				.. " debuff bar until you restart it (with 'Show until dismissed', until it's"
+				.. " dismissed), with the timer's name in the icon's tooltip. A buff's border is the"
+				.. " timer's finished colour; a debuff's is always red. With 'Pulse when finished', the"
+				.. " icon's background pulses too.",
+			true,
+			{
+				-- Runs as PrettyUI: upvalues only.
+				onChange = function()
+					if buffRadio and buffRadio.root and buffBox then
+						buffRadio.root.hidden = not buffBox:IsSelected("buff")
+					end
+				end,
 			})
-			if buffRadio.root then
-				buffRadio.root.hidden = buffKind == nil
-			end
+		buffRadio = w:AddRadioButton({
+			{ text = "Buff", value = "buff" },
+			{ text = "Debuff", value = "debuff" },
+		}, {
+			inline = true, -- on the checkbox's row, and the two choices side by side
+			selectedValue = buffKind or "buff",
+		})
+		if buffRadio.root then
+			buffRadio.root.hidden = buffKind == nil
 		end
 		greyForRepeat()
 
@@ -395,7 +410,9 @@ function M.create(app)
 				selected = timer ~= nil and timer.repeatSound },
 			"Once it finishes, the alarm plays again every " .. Timers.SOUND_EVERY .. " seconds until you"
 				.. " restart, pause, edit, or delete the timer, click its speaker button (or, compact, the"
-				.. " timer), close its popup, or click the speaker by the plugin window's title. A logout or XP timer also stops it by starting over. It stops at logout.",
+				.. " timer) or its buff bar entry, close its popup, or click the speaker by the plugin"
+				.. " window's title. A logout or XP timer also stops it by starting over. It stops at"
+				.. " logout.",
 			true)
 		-- Bar colours, while running and once finished; Default puts both back to the
 		-- defaults (the plugin window's, else the built-in ones). Each picker opens its
@@ -415,26 +432,21 @@ function M.create(app)
 			windowTitle = "Running colour",
 		})
 		w:AddText({ text = "Running", inline = true, width = LABEL_W })
-		-- No finished colour for an alarm: it never shows as finished.
-		local donePicker ---@type PrettyUI.ColourPicker?
-		if not alarm then
-			donePicker = w:AddColourPicker({
-				inline = true,
-				value = colours.done.start,
-				buttonSize = SWATCH,
-				windowTitle = "Finished colour",
-			})
-			w:AddText({ text = "Finished", inline = true, width = LABEL_W })
-		end
+		-- (A repeating timer's too, with "Show until dismissed": its ALARM.)
+		local donePicker = w:AddColourPicker({
+			inline = true,
+			value = colours.done.start,
+			buttonSize = SWATCH,
+			windowTitle = "Finished colour",
+		})
+		w:AddText({ text = "Finished", inline = true, width = LABEL_W })
 		w:AddSimpleButton("Default", app.defer(function()
 			if window == w then
 				-- Following the defaults again, whatever they are when it's saved.
 				colours.fill = { start = pickerValue(Colour.fillOf(nil, app.settings)) }
 				colours.done = { start = pickerValue(Colour.doneOf(nil, app.settings)) }
 				fillPicker:SetValue(colours.fill.start, false)
-				if donePicker then
-					donePicker:SetValue(colours.done.start, false)
-				end
+				donePicker:SetValue(colours.done.start, false)
 			end
 		end), { inline = true })
 
@@ -476,12 +488,13 @@ function M.create(app)
 				length = length,
 				notify = notify:IsSelected("notify"),
 				pulse = pulse ~= nil and pulse:IsSelected("pulse"),
+				untilDismissed = untilBox ~= nil and untilBox:IsSelected("untilDismissed"),
 				repeats = repeatBox and repeatBox:IsSelected("repeats") or false,
 				repeatSound = repeatSoundBox:IsSelected("repeatSound"),
 				buffBar = buffBox and buffBox:IsSelected("buff") and buffRadio and buffRadio:GetSelectedValue() or nil,
 				-- The defaults are stored as none, so they follow any change to them.
 				fillColour = ownColour(fillPicker, colours.fill, Colour.fillOf(nil, app.settings)),
-				doneColour = donePicker and ownColour(donePicker, colours.done, Colour.doneOf(nil, app.settings)),
+				doneColour = ownColour(donePicker, colours.done, Colour.doneOf(nil, app.settings)),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
 				-- An XP timer's skill (nil: any skill).

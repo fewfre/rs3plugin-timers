@@ -31,7 +31,12 @@ mark behaviour not yet verified in the client.
   window's width, and the X reads as delete; and its actions (Restart finished,
   Delete finished, Pause all, Resume all) and their greying out (Dec 2026);
 - the edit window's descriptions of alarms, logout, and XP timers, in the plugin
-  window's grey (Dec 2026).
+  window's grey (Dec 2026);
+- Show until dismissed: its checkbox beside Repeat and the greying, and ALARM until
+  dismissed, with its colours, pulse, Dismiss button, and DONE buff bar entry. An
+  ALARM label in the buff bar overflowed its icon, so the entry stays DONE (Dec 2026);
+- clicking a buff bar entry dismisses it; the game under it doesn't get the click,
+  as before (Dec 2026).
 
 ## Not yet confirmed
 

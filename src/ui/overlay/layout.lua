@@ -250,7 +250,7 @@ local function fitWidth(settings, timers, screenWidth, room, extra)
 		for _, t in ipairs(timers) do
 			local display = Timers.displayName(t)
 			local nameW = textfit.width(display) or #display * 8
-			local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"),
+			local timeW = math.max(timeWidth("PAUSED"), timeWidth("DONE"), timeWidth("ALARM"),
 				timeWidth(Timers.countdownLabel(t.length or 0)), timeWidth(Timers.countdownLabel(t.remaining or 0)))
 			half = math.max(half, math.max(nameW + 10, buttonsW) + timeW / 2)
 			row = math.max(row, 6 + nameW + 6 + timeW + TIME_RIGHT_PAD)
