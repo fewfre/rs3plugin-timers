@@ -12,7 +12,7 @@
 --     the height fixed, dragging one only changes the width, like the side edges.
 -- PrettyUI resets a handle's clickthrough and cursor only when it enables or
 -- disables it, so those are re-applied just then, not every tick. Relies on PrettyUI
--- 1.3.0 internals (panel.dockResize, its `handles`, and `_Refresh`); skipped if they
+-- internals (panel.dockResize, its `handles`, and `_Refresh`); skipped if they
 -- aren't there, and dropped if it ever fails (src/guard.lua): the handles are then
 -- PrettyUI's own, every edge showing its cursor.
 

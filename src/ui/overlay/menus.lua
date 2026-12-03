@@ -40,13 +40,22 @@ local function newPanel(layer, x, y, width, lines)
 	})
 end
 
--- Timer `t`'s action menu at x, y on `layer`: Restart (not for an alarm, which
--- follows the clock), Edit, Delete, and arrows
--- to reorder (with more than one timer): up / down while the overlay shows one
--- timer per line, else left / right. o: { pause (add Pause / Resume), index, and
--- count (its place in the list), oneColumn (one timer per line), close() (closes
--- this menu), moved() (it moved: reopen the menu under it after the rebuild) }.
--- Returns the menu's panel.
+---@class ActionMenuOptions
+---@field pause boolean add Pause / Resume
+---@field index integer the timer's place in the list
+---@field count integer how many timers there are
+---@field oneColumn boolean the overlay shows one timer per line
+---@field close fun() closes this menu
+---@field moved fun() the timer moved: reopen the menu under it after the rebuild
+
+-- Timer `t`'s action menu at x, y on `layer`, with these items:
+-- - Pause / Resume, if `o.pause`
+-- - Restart (not for an alarm, which follows the clock)
+-- - Edit and Delete
+-- - arrows to reorder, with more than one timer: up / down while the overlay
+--   shows one timer per line, else left / right
+---@param t Timer
+---@param o ActionMenuOptions
 ---@return PrettyUI.Panel
 function M.actions(app, layer, x, y, t, o)
 	local actions = app.actions

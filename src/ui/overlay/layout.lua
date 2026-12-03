@@ -59,7 +59,7 @@ local CELL_GAP = 4
 local LIST_MIN_W = 160
 local LIST_COMPACT_MIN_W = 110
 local PILL_PAD = 4 -- a compact card's name, in from each side
--- A compact cell's marker while its alarm keeps playing: the game's speaker icon
+-- A compact cell's marker while there's something to dismiss: the game's speaker icon
 -- (the one PrettyUI's AUDIO button shows), in place of a pill's name, or just left
 -- of a row's countdown. Only a marker: the cell takes the click.
 local SPEAKER = 16

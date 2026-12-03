@@ -89,7 +89,8 @@ local app = {
 }
 sound.reset()
 
--- Event.Logic ticks since load: what the finished-timer pulse follows (src/ui/colour.lua).
+-- Event.Logic ticks since load: what the finished-timer pulse (src/ui/colour.lua) and
+-- the overlay's countdown beat follow.
 function app.ticks()
 	return tickCount
 end
@@ -138,14 +139,13 @@ local sync -- forward: made once the countdown exists (below)
 -- nothing missed. Weak keys, so a deleted timer drops out.
 local owesCatchUp ---@type table<Timer, true>?
 
--- "Repeat sound until dismissed": the overlay shows its speaker button (compact:
--- marker) while a timer's alarm repeats, the plugin window "Stop sound" while any does.
+-- "Repeat sound until dismissed": whether a timer's alarm is repeating (a compact
+-- cell's tooltip says so).
 app.isSoundRepeating = sound.isRepeating
-app.isAnySoundRepeating = sound.anyRepeating
 -- What dismissing takes away: a repeated sound, or a repeating timer's (or alarm's)
 -- ALARM, pulse, and buff bar entry (Timers.isAlerting; not while it waits for the
--- time, when it shows WAITING). The overlay's speaker button (compact: a click) and
--- the plugin window's shows while it's there.
+-- time, when it shows WAITING). The overlay's and the plugin window's speaker
+-- buttons show while there's something to dismiss.
 local function showsAlarm(t)
 	return t.wentOff == true and Timers.isAlerting(t)
 end
@@ -297,7 +297,7 @@ function PluginShutdown()
 	activity.stop() -- their own unsubscribes
 	xp.stop()
 	sound.restoreLoginVolume() -- the player's own, if "Custom volume" held it
-	-- After the unsubscribes, and written so it can't fail: nothing may stop them.
+	-- For the log line: written so it can't fail, so nothing stops the saves below.
 	local running = 0
 	for _, t in ipairs(timers) do
 		if (tonumber(t.remaining) or 0) > 0 and t.paused ~= true then -- as Timers.isPaused

@@ -4,11 +4,12 @@
 -- through PrettyUI's BuffBar while it's finished, or for a repeating timer (or
 -- alarm) with "Show until dismissed", once it went off until dismissed
 -- (Timers.isAlerting): a timer icon labelled DONE, its name in the tooltip, and
--- (buffs only; debuffs are always red) a border in its finished colour. Restarting, editing it off, or deleting the timer removes it;
--- after a reload, a timer still finished shows again. With "Pulse when finished"
+-- (buffs only; debuffs are always red) a border in its finished colour.
+-- Restarting, editing it off, or deleting the timer removes it; after a reload, a
+-- timer still finished shows again. With "Pulse when finished"
 -- a faint wash of the finished colour behind the icon pulses with the overlay's
 -- bar: its background, which the handles can't change, so through a PrettyUI
--- 1.3.0 internal (backgroundOf); without that, no pulse. The label stays white,
+-- internal (backgroundOf); without that, no pulse. The label stays white,
 -- like the game's own buffs.
 --
 -- Clicking an entry that's waiting to be dismissed (app.needsDismiss: ALARM, or
@@ -85,7 +86,7 @@ local function spriteID()
 	return nil
 end
 
--- The icon size in a bar, as PrettyUI 1.3.0 reads it: its first native slot's
+-- The icon size in a bar, as PrettyUI reads it: its first native slot's
 -- width less 2.
 local function iconSize(kind)
 	local size
@@ -129,7 +130,7 @@ local function labelFont(size)
 	return fontFor[size]
 end
 
--- An entry's background rectangle, as PrettyUI 1.3.0's own handle methods find
+-- An entry's background rectangle, as PrettyUI's own handle methods find
 -- the entry (Handle:SetLabel: `self._bar.entriesByID[self._id]`); nil if that
 -- isn't there (a later PrettyUI, or the entry removed).
 local function backgroundOf(handle)
@@ -145,9 +146,8 @@ local function backgroundOf(handle)
 	return nil
 end
 
--- The layer an entry's tooltip hangs on, the one part of an entry that isn't
--- click-through (PrettyUI 1.3.3's setTooltip: `entry.tooltipTarget`, made when the
--- entry has a tooltip, as ours always do); nil if that isn't there.
+-- The layer an entry's tooltip hangs on (PrettyUI's setTooltip: `entry.tooltipTarget`,
+-- made when the entry has a tooltip, as ours always do); nil if that isn't there.
 local function tooltipTargetOf(handle)
 	local ok, target = pcall(function()
 		local entry = handle._bar.entriesByID[handle._id]
@@ -237,8 +237,6 @@ function M.create(app)
 			-- PrettyUI v2 and logs a notice to the console; with it, no notice (both seen
 			-- in the client, Nov 2026). Read from these options in PrettyUI 1.3.3's
 			-- buff_bar.lua (Components.policyOf); the Buff Bar docs don't list it.
-			-- ponytail: that the entries, their tooltips, and the pulse look the same with
-			-- it isn't checked yet.
 			categoryID = "auto",
 			spriteID = sprite,
 			label = LABEL,

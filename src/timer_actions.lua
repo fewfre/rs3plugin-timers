@@ -315,10 +315,10 @@ function M.create(app, ui, host)
 	---------------------------------------------------------------- finish ----
 
 	-- Timers that finished in the same tick (several at once is likely in the login
-	-- catch-up). Each distinct alarm plays once rather than stacking, and the popup is
-	-- built once with all their names.
+	-- catch-up). Each distinct alarm plays once rather than stacking (so does the
+	-- fallback shared by several missing alarms), and the popup is built once with
+	-- all their names.
 	onFinished = function(list)
-		-- Each sound once a tick, so several missing alarms' fallback plays once.
 		local names, shown = {}, {}
 		for _, timer in ipairs(list) do
 			host.finishedSinceLoad[timer] = true
@@ -341,12 +341,13 @@ function M.create(app, ui, host)
 		guard.run("the plugin window", pluginWindow.refresh)
 	end
 
-	-- "Stop sound" / "Dismiss": a full cell's speaker button, or a click on a compact
-	-- one, while there's something to dismiss (app.needsDismiss).
+	-- "Stop sound" / "Dismiss": a full cell's speaker button, a click on a compact
+	-- one, or on its buff bar entry, while there's something to dismiss
+	-- (app.needsDismiss).
 	function actions.stopSound(timer)
 		dismiss(timer)
 		persist() -- `wentOff` is saved
-		overlay.refresh() -- the main button is restart or pause again
+		overlay.refresh()
 		pluginWindow.refresh()
 	end
 

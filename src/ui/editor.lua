@@ -162,9 +162,7 @@ end
 -- app fields used:
 --   layer() -> parent, settings (the default colours, repeatSoundSeconds), defer(fn)
 --   actions: saveTimer(timer?, fields)
---     fields = { name, length, notify, pulse, repeats, repeatSound, buffBar?,
---                fillColour?, doneColour?, sound?, xpSkill?, atMinute?, atDay? }
---                (Timers.applyEdit)
+--     fields: as Timers.applyEdit takes them
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local editing = nil -- the timer being edited, or the preset being added; nil when adding a blank one
@@ -430,7 +428,7 @@ function M.create(app)
 			windowTitle = "Running colour",
 		})
 		w:AddText({ text = "Running", inline = true, width = LABEL_W })
-		-- (A repeating timer's too, with "Show until dismissed": its ALARM.)
+		-- (Also the colour of a repeating timer's ALARM, with "Show until dismissed".)
 		local donePicker = w:AddColourPicker({
 			inline = true,
 			value = colours.done.start,

@@ -8,7 +8,7 @@
 -- game window's height, then it scrolls; with settings.overlayManualHeight its top
 -- and bottom edges set the height instead. Position, width, and that height are
 -- saved. The header (which the plugin window can hide) holds the title and the
--- Add / Hide buttons, and stays put while the timers below it scroll. One cell per
+-- add, layout, and hide buttons, and stays put while the timers below it scroll. One cell per
 -- timer, laid out as the plugin window chooses (settings.overlayLayout, and
 -- .overlayCompact for the smaller version of either):
 --
@@ -53,7 +53,8 @@
 -- interrupted, and the height follows the number of lines as the width changes
 -- (followHeight()). Once the drag ends it is rebuilt only to add or drop the
 -- scrollbar (by hand, the height decides that). refresh() updates the cells in
--- place every 500 ms.
+-- place twice a second (the countdowns once a second, TIME_EVERY); the bars move
+-- every ANIMATE_EVERY ticks.
 
 local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout") -- the layouts, and how cells fit a width
@@ -160,7 +161,7 @@ function M.create(app)
 	-- with the pointer over the overlay, or an Alt-drag going on. Then it's faint
 	-- (BORDER_REVEAL_FRAME), and the background at least BORDER_REVEAL_ALPHA, so its
 	-- edges can be seen. Alt alone doesn't: the game has many Alt shortcuts.
-	-- PrettyUI 1.3.0 internals: the panel's frame sprites (`panel.dock`), which
+	-- PrettyUI internals: the panel's frame sprites (`panel.dock`), which
 	-- PrettyUI doesn't change after building them, and its Alt-drag layer
 	-- (`panel.dockDragLayer`), which takes the mouse over the panel only while Alt is
 	-- held: the pointer entering it is Alt and hover. The client reports that entry
@@ -218,7 +219,7 @@ function M.create(app)
 		if hideable and show then
 			alpha = math.max(alpha, BORDER_REVEAL_ALPHA)
 		end
-		-- As PrettyUI 1.3.0 applies it (Panel:_SetBackgroundTransparency).
+		-- As PrettyUI applies it (Panel:_SetBackgroundTransparency).
 		p.backgroundAlpha = alpha
 		if dock.background then
 			dock.background.alpha = alpha * (p.transparencyScale or 1)
@@ -241,7 +242,7 @@ function M.create(app)
 	local function measure(width, height)
 		return fit(layoutName, width, #app.timers, height - bandH - 2 * PANEL_BORDER, builtExtra, builtColumns)
 	end
-	-- PrettyUI keeps its own idea of where the panel is (1.3.0 internals: dockBounds):
+	-- PrettyUI keeps its own idea of where the panel is (internal: dockBounds):
 	-- bring it up to date after we move the panel, if it's there.
 	local function clampBounds(p)
 		local bounds = p.dockBounds
@@ -251,7 +252,7 @@ function M.create(app)
 	end
 	-- Wheel turns over something that takes the mouse (a cell's buttons, a compact cell, the
 	-- click catcher) stop there: pass them on to the scrolling area, as PrettyUI's
-	-- own parts do (1.3.0 internals: the scroll controller's handler; without it, or
+	-- own parts do (internal: the scroll controller's handler; without it, or
 	-- should it fail, return true, passing the turn on).
 	local function forwardsWheel(component)
 		component:Subscribe(ui.Hook.ONSCROLLWHEEL, HOOK_ID, function(c, delta)
@@ -588,7 +589,7 @@ function M.create(app)
 			backgroundAlpha = backgroundAlpha(),
 			-- By hand, PrettyUI shows the scrollbar as the height needs it.
 			scrollable = scrolls or builtManual,
-			contentHeight = contentH,
+			contentHeight = contentH, -- Panel has no SetContentHeight (its content owners do)
 			-- Width only, unless the height is set by hand; not while the game's
 			-- interface is locked (rebuilt when the lock changes).
 			resizable = not builtLocked,
@@ -640,7 +641,7 @@ function M.create(app)
 
 		local content = p.content
 		-- The band goes in the frame container, above PrettyUI's scroll area, which
-		-- is moved down to start under it (PrettyUI 1.3.0 internals; without them the
+		-- is moved down to start under it (PrettyUI internals; without them the
 		-- band is drawn over the top of the cells, which still works).
 		local frame = p.dock and p.dock.container
 		local scroll = p.dock and p.dock.scroll
@@ -673,8 +674,6 @@ function M.create(app)
 		contents.build(content, { layoutName = layoutName, columns = builtColumns, listTop = listTop, listH = listH,
 			showHeader = showHeader, notice = shownNotice })
 		layout()
-		-- contentHeight is set through the options: Panel itself has no SetContentHeight
-		-- (only its inner content owners do).
 		refresh()
 		frameShown = nil
 		applyFrame(true)
@@ -724,7 +723,7 @@ function M.create(app)
 	-- the lines the new width needs, as build() would size it, so none end up out of
 	-- sight below. Scrolling is left to the rebuild once the drag settles: not while
 	-- it scrolls, and lines past the game window's height (the height stops there)
-	-- stay hidden, with no scrollbar, until then. Uses PrettyUI 1.3.0 internals: the
+	-- stay hidden, with no scrollbar, until then. Uses PrettyUI internals: the
 	-- panel's and its resize controller's min/max height pin the height (so the top
 	-- and bottom edges can't change it), and the controller keeps the height it
 	-- finds on the panel when the drag moves.
@@ -766,7 +765,7 @@ function M.create(app)
 
 	-- After a resize: lay the parts out again, and save the new width (and height,
 	-- if set by hand, and the position: dragging the left or top edge moves the
-	-- panel) once the edge has been still for 25 ticks, rather than on every tick.
+	-- panel) once the edge has been still for RESIZE_SAVE_TICKS, not on every tick.
 	local function applyResize()
 		resized = false
 		if not panel then

@@ -2,8 +2,7 @@
 --
 -- ui.Text can't clip or ellipsise, so labels that must stay clear of buttons
 -- are measured with the client's font metrics
--- (config.Font.<name>:GetStringWidth(text, false), as PrettyUI and Chore
--- Tracker do) and cut. "..." is three ASCII dots: game fonts may lack "…".
+-- (config.Font.<name>:GetStringWidth(text, false), as PrettyUI does) and cut. "..." is three ASCII dots: game fonts may lack "…".
 
 local M = {}
 

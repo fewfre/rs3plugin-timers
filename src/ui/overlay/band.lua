@@ -305,10 +305,15 @@ function M.create(host)
 		return d
 	end
 
+	---@class BandOptions
+	---@field showHeader boolean
+	---@field locked boolean the interface lock it's built for
+	---@field layoutName string the header's layout icon
+
 	return {
 		-- Build the band in the panel's frame container (`frame`), its parts that
-		-- move the overlay on the plugin layer (`layer`). opts: showHeader, locked
-		-- (the interface lock it's built for), layoutName (the header's layout icon).
+		-- move the overlay on the plugin layer (`layer`).
+		---@param opts BandOptions
 		build = function(frame, layer, opts)
 			height = M.heightFor(opts.showHeader, opts.locked)
 			if opts.showHeader then

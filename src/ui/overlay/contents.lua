@@ -61,9 +61,16 @@ function M.create(host)
 			host.closesMenu(catcher)
 			host.forwardsWheel(catcher)
 		end,
-		-- Then the rest, in the scrolling `content`. opts: layoutName, columns, listTop,
-		-- listH (the lines' height), showHeader (the empty text's wording), notice (a
-		-- src/ui/overlay/notices.lua notice, or nil).
+		---@class ContentsOptions
+		---@field layoutName string
+		---@field columns integer
+		---@field listTop number
+		---@field listH number the lines' height
+		---@field showHeader boolean (the empty text's wording)
+		---@field notice Notice? the notice line, if any
+
+		-- Then the rest, in the scrolling `content`.
+		---@param opts ContentsOptions
 		build = function(content, opts)
 			layoutName, columns, listTop = opts.layoutName, opts.columns, opts.listTop
 			if #app.timers == 0 then

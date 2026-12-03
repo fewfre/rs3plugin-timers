@@ -36,8 +36,13 @@ local WARN_TIP = "The game only updates its clock while the clock is shown. If i
 	.. " hidden at your next login, running timers wait until you show it (Settings >"
 	.. " Interfaces > Game Clock) to count the time you were away."
 
--- The notice line, { text, tip }, or nil for none. app fields used: timeStatus,
--- chatOffered, clockStale.
+---@class Notice
+---@field text string
+---@field tip string
+
+-- The notice line, or nil for none. app fields used: timeStatus, chatOffered,
+-- clockStale.
+---@return Notice?
 function M.of(app)
 	if app.timeStatus then
 		local shown = TIME_NOTICES[app.timeStatus]

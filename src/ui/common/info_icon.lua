@@ -42,7 +42,7 @@ end
 -- `last` leaves the usual gap below the final one. `options` go to the checkbox
 -- (onChange, ...). Returns the checkbox.
 ---@param host PrettyUI.ContentHost
----@param choice table { text, value, selected }
+---@param choice { text: string, value: any, selected: boolean? }
 ---@param tip string?
 ---@param last boolean?
 ---@param options table?

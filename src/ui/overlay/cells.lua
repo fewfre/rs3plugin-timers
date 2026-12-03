@@ -1,7 +1,7 @@
 -- src/ui/overlay/cells.lua — One timer's cell on the overlay: built, placed, and kept
 -- up to date.
 --
--- Cells are hand-built from native components (like Chore Tracker's rows), because
+-- Cells are hand-built from native components, because
 -- PrettyUI has no progress bar and its flow rows can't layer a fill behind text: a
 -- track, the progress fill over it, an outline, the name, and (in most layouts) the
 -- countdown. In layouts with buttons, those are PrettyUI SpriteButtons with
@@ -9,8 +9,8 @@
 -- cell has none, takes the click itself (it opens the action menu), and has a
 -- tooltip with the details. src/ui/overlay/overlay.lua builds one per timer
 -- (build), places them for the panel's width (place: at build and after a resize),
--- and updates them in place (refresh, every 500 ms; bar, a running timer's fill, and
--- pulse, a finished one's, every couple of ticks).
+-- and updates them in place (refresh, every 500 ms, the countdowns once a second;
+-- bar, a running timer's fill, and pulse, a finished one's, every couple of ticks).
 
 local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout")
@@ -289,7 +289,6 @@ function M.refresh(cell, t, app, keepTime)
 	-- change on the same tick (src/ui/overlay/overlay.lua's TIME_EVERY).
 	local status = keepTime and cell.statusShown or statusOf(t)
 	cell.statusShown = status
-	local soundRepeating = app.isSoundRepeating(t)
 	-- Compact: the speaker while there's something to dismiss (its alarm keeps
 	-- playing, or ALARM); a pill shows it instead of its name, a row beside the
 	-- countdown (placed below). Full: the speaker button, the same way (a list

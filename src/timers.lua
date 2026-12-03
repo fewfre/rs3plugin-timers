@@ -36,7 +36,7 @@ Timers.DEFAULT_SOUND = ""
 ---@field endsAt number? wall seconds it ends: set while it waits for the time (Timers.isWaiting)
 ---@field paused boolean
 ---@field notify boolean popup when finished
----@field pulse boolean pulse the row while finished
+---@field pulse boolean its bar pulses while it shows as gone off (Timers.isAlerting)
 ---@field sound string its alarm, a src/sound/list.lua key ("" for none)
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
@@ -51,8 +51,9 @@ Timers.DEFAULT_SOUND = ""
 ---@field atDay integer? an alarm's day, 0 (Sunday) to 6; nil: every day
 ---@field aligning boolean? an alarm waiting for the time, to be placed then (not saved; Timers.align)
 
--- Create a fresh timer. `length` is the total duration in seconds.
--- A blank name is kept blank: Timers.displayName shows the duration instead.
+-- Create a fresh timer (the fields: the Timer class above). `length` is the total
+-- duration in seconds. A blank name is kept blank: Timers.displayName shows the
+-- duration instead.
 ---@return Timer
 function Timers.new(name, length)
 	return {
@@ -60,28 +61,16 @@ function Timers.new(name, length)
 		length = math.max(0, length or 0),
 		remaining = math.max(0, length or 0),
 		paused = false,
-		-- Starts its next round as soon as it finishes (after the alarm), keeping its
-		-- rhythm (Timers.tick, settle). Never for a timer with a trigger
-		-- (Timers.restartOn), which restarts it already; always for an alarm.
 		repeats = false,
-		-- A repeating one's "Show until dismissed": once it goes off, it shows so
-		-- (ALARM, pulse, buff bar) until dismissed (`wentOff`, Timers.isAlerting).
 		untilDismissed = false,
 		notify = false,
 		pulse = false,
 		buffBar = nil,
-		sound = Timers.DEFAULT_SOUND, -- silent by default; single source of truth
-		-- Its alarm plays again every few seconds once it finishes, until dismissed
-		-- (src/sound/controller.lua).
+		sound = Timers.DEFAULT_SOUND,
 		repeatSound = false,
-		-- Optional, nil for the defaults: bar colours ("RRGGBB", Timers.cleanColour)
-		-- while running and once finished, and the game bar to show it in once
-		-- finished (Timers.BUFF_BARS).
 		fillColour = nil,
 		doneColour = nil,
-		-- What sort of timer it is (Timers.KINDS), nil for a plain one.
 		kind = nil,
-		-- An XP timer's skill (Timers.SKILLS), nil for any: only XP in it restarts it.
 		xpSkill = nil,
 	}
 end
@@ -406,18 +395,35 @@ function Timers.move(list, timer, delta)
 	return true
 end
 
--- Apply an editor save to a timer. fields = { name, length, notify, pulse,
--- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound?, xpSkill?,
--- atMinute?, atDay? } (sound nil keeps the current one; xpSkill counts only for an
--- XP timer; atMinute and atDay only for an alarm, which the caller then places with
--- Timers.align: length and repeats don't apply to it). A timer with a trigger
--- (Timers.restartOn) starts over, as at its trigger (a paused one stays paused).
--- Otherwise, like Alt1, which kept the start time: elapsed time is kept when the
--- length changes. A timer whose new length is
--- already used up finishes there and then (paused or not): returns true, so the
--- caller fires its finish (alarm, popup); a repeating one goes on into its next
--- round. A finished timer stays finished until restarted, unless the edit turns
--- Repeat on: then it starts its first round. Pause state is otherwise kept.
+-- An editor save: the Timer fields it sets, cleaned up by Timers.applyEdit. A
+-- missing flag is off.
+---@class TimerEdit
+---@field name string?
+---@field length number? seconds (nil keeps the current one; not for an alarm)
+---@field notify boolean?
+---@field pulse boolean?
+---@field repeats boolean? (not for an alarm, which always repeats)
+---@field untilDismissed boolean?
+---@field repeatSound boolean?
+---@field fillColour string?
+---@field doneColour string?
+---@field buffBar string? "buff" or "debuff" (anything else: none)
+---@field sound string? nil keeps the current one
+---@field xpSkill string? only for an XP timer
+---@field atMinute integer? only for an alarm, which the caller then places (Timers.align)
+---@field atDay integer? only for an alarm
+
+-- Apply an editor save to a timer.
+-- A timer with a trigger (Timers.restartOn) starts over, as at its trigger (a
+-- paused one stays paused). Otherwise, like Alt1, which kept the start time,
+-- elapsed time is kept when the length changes. A timer whose new length is already
+-- used up finishes there and then (paused or not): returns true, so the caller
+-- fires its finish (alarm, popup); a repeating one goes on into its next round. A
+-- finished timer stays finished until restarted, unless the edit turns Repeat on:
+-- then it starts its first round. Pause state is otherwise kept.
+---@param t Timer
+---@param fields TimerEdit
+---@return boolean finished
 function Timers.applyEdit(t, fields)
 	local wasRepeating = t.repeats == true
 	t.name = Timers.cleanName(fields.name) or ""

@@ -287,10 +287,8 @@ end
 
 -- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
 -- plays again every `every` seconds (the settings' repeatSoundSeconds), by the seconds
--- until it next does.
--- Not saved, so it stops at logout. Dismissed (stopRepeating) by restarting,
--- pausing, editing, or deleting the timer, its speaker button (a click, compact), the
--- finish popup's X, and for a logout or XP timer, what restarts it (main.lua).
+-- until it next does. Not saved, so it stops at logout. src/timer_actions.lua's
+-- dismiss() stops it (stopRepeating), as does what restarts a logout or XP timer.
 local repeating = {} ---@type table<Timer, number>
 -- The tick each alarm (by sound number) last played: one sound plays at most once a
 -- tick, whether for a finish or a repeat.
@@ -350,12 +348,12 @@ function M.reset()
 	playedOnTick = {}
 end
 
--- The overlay shows its speaker button (compact: marker) while this is true.
+-- Part of app.needsDismiss (main.lua): the speaker buttons show while it's true.
 function M.isRepeating(timer)
 	return repeating[timer] ~= nil
 end
 
--- The plugin window shows "Stop sound" while this is true.
+-- Part of app.anyNeedsDismiss (main.lua).
 function M.anyRepeating()
 	return next(repeating) ~= nil
 end
