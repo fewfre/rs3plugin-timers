@@ -36,7 +36,10 @@ mark behaviour not yet verified in the client.
   dismissed, with its colours, pulse, Dismiss button, and DONE buff bar entry. An
   ALARM label in the buff bar overflowed its icon, so the entry stays DONE (Dec 2026);
 - clicking a buff bar entry dismisses it; the game under it doesn't get the click,
-  as before (Dec 2026).
+  as before (Dec 2026);
+- the plugin window's "Repeat sound every" slider, and the edit window's "Repeat
+  sound until dismissed" tooltip showing its value. An edit window already open
+  keeps the value it opened with (Dec 2026).
 
 ## Not yet confirmed
 

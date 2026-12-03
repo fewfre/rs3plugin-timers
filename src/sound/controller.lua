@@ -9,7 +9,6 @@
 local dev = require("src/dev")
 local store = require("src/store") -- the player's own login music volume, while held
 local list = require("src/sound/list")
-local Timers = require("src/timers") -- SOUND_EVERY
 
 local M = {}
 
@@ -287,7 +286,8 @@ end
 ---------------------------------------------------------- finished timers ----
 
 -- "Repeat sound until dismissed" (a timer's repeatSound): finished timers whose alarm
--- plays again every Timers.SOUND_EVERY seconds, by the seconds until it next does.
+-- plays again every `every` seconds (the settings' repeatSoundSeconds), by the seconds
+-- until it next does.
 -- Not saved, so it stops at logout. Dismissed (stopRepeating) by restarting,
 -- pausing, editing, or deleting the timer, its speaker button (a click, compact), the
 -- finish popup's X, and for a logout or XP timer, what restarts it (main.lua).
@@ -304,26 +304,27 @@ end
 
 -- A timer finished on Event.Logic tick `tick`: its alarm plays (the fallback for a
 -- missing one; an alarm several timers share plays once), and with repeatSound it
--- keeps playing.
-function M.playFinished(timer, tick)
+-- keeps playing, every `every` seconds.
+function M.playFinished(timer, tick, every)
 	local soundID = M.alarmID(timer.sound)
 	if not soundID then
 		return
 	end
 	playOnce(soundID, tick)
 	if timer.repeatSound then
-		repeating[timer] = Timers.SOUND_EVERY
+		repeating[timer] = every
 	end
 end
 
--- Per tick (`dt` seconds): play each alarm that's due again (5 s give or take a
--- tick). A sound already played this tick (for another timer, or a finish) isn't
+-- Per tick (`dt` seconds): play each alarm that's due again, every `every` seconds
+-- (give or take a tick). Made shorter, it applies at once: none waits longer than
+-- `every`. A sound already played this tick (for another timer, or a finish) isn't
 -- played again.
-function M.repeatDue(tick, dt)
+function M.repeatDue(tick, dt, every)
 	for timer, left in pairs(repeating) do
-		left = left - dt
+		left = math.min(left, every) - dt
 		if left <= 0 then
-			left = Timers.SOUND_EVERY
+			left = every
 			local soundID = M.alarmID(timer.sound)
 			if soundID then
 				playOnce(soundID, tick)

@@ -42,7 +42,7 @@ Timers.DEFAULT_SOUND = ""
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
 ---@field repeats boolean starts its next round as soon as it finishes (never for a logout or XP timer)
----@field repeatSound boolean once finished, its alarm plays every Timers.SOUND_EVERY s until dismissed
+---@field repeatSound boolean once finished, its alarm plays again (settings' repeatSoundSeconds) until dismissed
 ---@field untilDismissed boolean a repeating timer's (or alarm's) "Show until dismissed": once it goes off, `wentOff`
 ---@field wentOff boolean? a repeating timer (or alarm) with untilDismissed that went off, until dismissed (Timers.isAlerting)
 ---@field kind TimerKind? what sort of timer it is (Timers.KINDS); nil: a plain one
@@ -85,9 +85,6 @@ function Timers.new(name, length)
 		xpSkill = nil,
 	}
 end
-
--- How often "Repeat sound until dismissed" plays the alarm again, in seconds.
-Timers.SOUND_EVERY = 5
 
 ---------------------------------------------------------------- kinds ----
 -- What sort of timer it is (`kind`), nil for a plain one. Set when it's made from

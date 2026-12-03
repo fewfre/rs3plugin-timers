@@ -160,7 +160,7 @@ local function skillSprite(key)
 end
 
 -- app fields used:
---   layer() -> parent, settings (the default colours), defer(fn)
+--   layer() -> parent, settings (the default colours, repeatSoundSeconds), defer(fn)
 --   actions: saveTimer(timer?, fields)
 --     fields = { name, length, notify, pulse, repeats, repeatSound, buffBar?,
 --                fillColour?, doneColour?, sound?, xpSkill?, atMinute?, atDay? }
@@ -408,7 +408,8 @@ function M.create(app)
 		local repeatSoundBox = InfoIcon.checkbox(w,
 			{ text = "Repeat sound until dismissed", value = "repeatSound",
 				selected = timer ~= nil and timer.repeatSound },
-			"Once it finishes, the alarm plays again every " .. Timers.SOUND_EVERY .. " seconds until you"
+			"Once it finishes, the alarm plays again every " .. app.settings.repeatSoundSeconds .. " seconds (set"
+				.. " in the plugin window's Audio section) until you"
 				.. " restart, pause, edit, or delete the timer, click its speaker button (or, compact, the"
 				.. " timer) or its buff bar entry, close its popup, or click the speaker by the plugin"
 				.. " window's title. A logout or XP timer also stops it by starting over. It stops at"

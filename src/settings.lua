@@ -28,6 +28,7 @@ local M = {}
 ---@field popupSeconds integer how long the finish popup stays (0: until closed)
 ---@field alarmVolume "game"|"full"|"custom" how alarms and previews play (Settings.ALARM_VOLUMES)
 ---@field customVolume integer "custom": their volume, in percent (CUSTOM_VOLUME_STEP steps)
+---@field repeatSoundSeconds integer how often "Repeat sound until dismissed" plays the alarm again
 ---@field defaultFillColour string? "RRGGBB", running timers without their own (nil: Colour.DEFAULT_FILL)
 ---@field defaultDoneColour string? "RRGGBB", finished timers without their own (nil: Colour.DEFAULT_DONE)
 
@@ -48,6 +49,7 @@ M.DEFAULTS = {
 	popupSeconds = 5,
 	alarmVolume = "game",
 	customVolume = 100,
+	repeatSoundSeconds = 5,
 }
 local LAYOUT_NAMES = { list = true, cards = true } -- src/ui/overlay/layout.lua's layouts
 
@@ -98,6 +100,23 @@ function M.customVolume(value)
 	return math.tointeger(math.floor(n / M.CUSTOM_VOLUME_STEP + 0.5) * M.CUSTOM_VOLUME_STEP)
 end
 
+-- "Repeat sound until dismissed" plays the alarm again every REPEAT_SOUND_MIN to
+-- REPEAT_SOUND_MAX seconds (the plugin window's slider). Shorter, a longer game sound
+-- would run into itself; longer, it no longer nags.
+M.REPEAT_SOUND_MIN = 2
+M.REPEAT_SOUND_MAX = 60
+
+-- A valid repeat interval: whole seconds, REPEAT_SOUND_MIN to REPEAT_SOUND_MAX
+-- (rounded and held in range), or nil if `value` isn't a number.
+function M.repeatSoundSeconds(value)
+	local n = tonumber(value)
+	if not n or n ~= n then
+		return nil
+	end
+	n = math.max(M.REPEAT_SOUND_MIN, math.min(M.REPEAT_SOUND_MAX, math.floor(n + 0.5)))
+	return math.tointeger(n)
+end
+
 -- A valid popup duration: a whole number of seconds >= 0 (0 = until closed), or nil.
 -- An integer, so it shows as "5", not "5.0": PersistentDB hands numbers back as floats.
 function M.popupSeconds(value)
@@ -134,6 +153,7 @@ function M.fromStored(stored)
 		popupSeconds = M.popupSeconds(stored.popupSeconds) or d.popupSeconds,
 		alarmVolume = M.ALARM_VOLUMES[stored.alarmVolume] and stored.alarmVolume or d.alarmVolume,
 		customVolume = M.customVolume(stored.customVolume) or d.customVolume,
+		repeatSoundSeconds = M.repeatSoundSeconds(stored.repeatSoundSeconds) or d.repeatSoundSeconds,
 		defaultFillColour = Timers.cleanColour(stored.defaultFillColour),
 		defaultDoneColour = Timers.cleanColour(stored.defaultDoneColour),
 	}
@@ -160,6 +180,7 @@ function M.toStored(settings)
 		popupSeconds = settings.popupSeconds,
 		alarmVolume = settings.alarmVolume,
 		customVolume = settings.customVolume,
+		repeatSoundSeconds = settings.repeatSoundSeconds,
 		defaultFillColour = Timers.cleanColour(settings.defaultFillColour),
 		defaultDoneColour = Timers.cleanColour(settings.defaultDoneColour),
 	}

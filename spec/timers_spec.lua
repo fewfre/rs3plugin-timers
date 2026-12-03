@@ -445,13 +445,18 @@ do
   ok_(audio.alarmVolume == "game" and audio.customVolume == 100 and S.customVolume(42) == 40
     and math.type(S.customVolume(42.0)) == "integer" and S.customVolume("x") == nil,
     "settings: an unknown alarm volume is game; custom volume held in range, in 5% steps")
+  ok_(S.fromStored({ repeatSoundSeconds = 0 }).repeatSoundSeconds == S.REPEAT_SOUND_MIN
+    and S.repeatSoundSeconds(500) == S.REPEAT_SOUND_MAX and S.repeatSoundSeconds(7.4) == 7
+    and math.type(S.repeatSoundSeconds(7.0)) == "integer" and S.repeatSoundSeconds("x") == nil
+    and S.fromStored({ repeatSoundSeconds = "x" }).repeatSoundSeconds == 5,
+    "settings: the repeat interval held in range, whole seconds")
   local held = S.fromStored({ overlayColumns = 40, overlayOpacity = 63, popupSeconds = 7.0 })
   ok_(held.overlayColumns == S.COLUMNS_MAX and held.overlayOpacity == 65 and math.type(held.popupSeconds) == "integer"
     and held.popupSeconds == 7, "settings: columns and opacity held in range, seconds whole")
   local set = S.fromStored({ overlayX = 12, overlayY = 34, overlayWidth = 400, overlayHeight = 150,
     overlayVisible = false, overlayHeader = false, overlayBorder = false, overlayLayout = "cards",
     overlayCompact = true, overlayColumns = 3, overlayOpacity = 20, overlayManualHeight = true,
-    popupX = 5, popupY = 6, popupSeconds = 0, alarmVolume = "custom", customVolume = 30,
+    popupX = 5, popupY = 6, popupSeconds = 0, alarmVolume = "custom", customVolume = 30, repeatSoundSeconds = 12,
     defaultFillColour = "aabbcc", defaultDoneColour = "112233" })
   local back = S.fromStored(S.toStored(set))
   for key, value in pairs(set) do

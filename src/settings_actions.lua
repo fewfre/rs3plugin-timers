@@ -193,6 +193,18 @@ function M.create(app, ui)
 		previewOnSave = true
 	end
 
+	-- How often "Repeat sound until dismissed" plays the alarm again, in seconds (the
+	-- plugin window's slider): applied as it moves (from each alarm's next play, or
+	-- sooner, src/sound/controller.lua), saved once it stops.
+	function actions.setRepeatSoundSeconds(seconds)
+		local every = Settings.repeatSoundSeconds(seconds)
+		if not every or every == app.settings.repeatSoundSeconds then
+			return
+		end
+		app.settings.repeatSoundSeconds = every
+		sliderSaveIn = SLIDER_SAVE_TICKS
+	end
+
 	-- The bar colours of timers without their own ("RRGGBB"; nil for the built-in
 	-- default), keyed "defaultFillColour" (running) and "defaultDoneColour"
 	-- (finished); a key left out is unchanged. One save and one rebuild for both.

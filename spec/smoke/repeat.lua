@@ -101,6 +101,20 @@ ticks(5 * 50)
 assert(#played == before + 3, "5 s later, again (the popup timing out doesn't stop it): " .. (#played - before))
 ticks(5 * 50)
 assert(#played == before + 4, "and again")
+-- the plugin window's slider: a shorter repeat applies at once, and is saved once still
+do local slider, label
+  for i, a in ipairs(VIEW.added) do
+    if type(a.content) == "string" and a.content:find("^Repeat sound every: ") then slider, label = VIEW.added[i + 1], a end
+  end
+  assert(slider and slider:GetValue() == 5 and label.content == "Repeat sound every: 5 seconds", "the repeat slider, at 5 s")
+  slider:SetValue(2); logic()
+  assert(label.content == "Repeat sound every: 2 seconds", "its label follows")
+  ticks(2 * 50)
+  assert(#played == before + 5 and db["persistent-timers-settings"].repeatSoundSeconds == 2,
+    "2 s later, again (not 5), and saved: " .. (#played - before))
+  slider:SetValue(5); logic()
+  before = before + 1 -- the extra play
+end
 -- the menu has no Stop sound (the speaker button beside the others is it), and the
 -- usual height
 btn("MENU").action(); logic()

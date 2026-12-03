@@ -66,8 +66,9 @@ local AUDIO_CHOICES = {
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
 --            setOverlayColumns, setOverlayOpacity, fitOverlayWidth, resetOverlayPosition,
---            setAlarmVolume, setCustomVolume, setPopupSeconds, showTestPopup, resetPopupPosition,
---            setDefaultColours, resetSettings; setDevChatAccess, setDevPcClock (main.lua)
+--            setAlarmVolume, setCustomVolume, setRepeatSoundSeconds, setPopupSeconds,
+--            showTestPopup, resetPopupPosition, setDefaultColours, resetSettings;
+--            setDevChatAccess, setDevPcClock (main.lua)
 function M.create(app)
 	local actions = app.actions
 
@@ -83,6 +84,8 @@ function M.create(app)
 	local customVolumeText ---@type ui.Text?
 	local customVolumeSlider ---@type PrettyUI.Slider?
 	local customVolumeDisabled -- whether customVolumeSlider was last disabled (it's for "Custom volume")
+	local repeatSoundText ---@type ui.Text?
+	local repeatSoundSlider ---@type PrettyUI.Slider?
 	local opacityText ---@type ui.Text?
 	local opacitySlider ---@type PrettyUI.Slider?
 	local columnText ---@type ui.Text?
@@ -107,6 +110,10 @@ function M.create(app)
 
 	local function customVolumeLabel()
 		return "Custom volume: " .. tostring(app.settings.customVolume) .. "%"
+	end
+
+	local function repeatSoundLabel()
+		return "Repeat sound every: " .. tostring(app.settings.repeatSoundSeconds) .. " seconds"
 	end
 
 	-- The Audio choices: only the picked one selected (each row is its own radio
@@ -245,6 +252,7 @@ function M.create(app)
 		colourPickers = {}
 		view, summary, overlayToggle, layoutRadio, compactToggle = nil, nil, nil, nil, nil
 		audioRadios, customVolumeText, customVolumeSlider, customVolumeDisabled = {}, nil, nil, nil
+		repeatSoundText, repeatSoundSlider = nil, nil
 		headerToggle, heightToggle, borderToggle = nil, nil, nil
 		opacityText, opacitySlider, columnText, columnSlider, columnDisabled = nil, nil, nil, nil, nil
 		fitButton, fitDisabled, viewInterfaceID, stopBtn = nil, nil, nil, nil
@@ -288,6 +296,7 @@ function M.create(app)
 		relayout(columnSlider, 1, Settings.COLUMNS_MAX)
 		relayout(opacitySlider, 0, 100)
 		relayout(customVolumeSlider, 0, 100)
+		relayout(repeatSoundSlider, Settings.REPEAT_SOUND_MIN, Settings.REPEAT_SOUND_MAX)
 	end)
 
 	-- Event.ContentLayerReady handler.
@@ -546,6 +555,21 @@ function M.create(app)
 			end),
 		})
 		syncAudio()
+		-- How often a timer with "Repeat sound until dismissed" plays its alarm again.
+		repeatSoundText = v:AddText(repeatSoundLabel())
+		repeatSoundSlider = v:AddSlider({
+			min = Settings.REPEAT_SOUND_MIN,
+			max = Settings.REPEAT_SOUND_MAX,
+			step = 1,
+			value = app.settings.repeatSoundSeconds,
+			onChange = app.defer(function(_, value)
+				actions.setRepeatSoundSeconds(value)
+				if repeatSoundText and loaded() then
+					repeatSoundText.content = repeatSoundLabel()
+				end
+			end),
+		})
+		addHint(v, "Applies only to timers with \"Repeat sound until dismissed\" turned on.")
 
 		v:AddTitle("Popup alerts")
 		-- The label doubles as the error message (in red), rather than a line of its

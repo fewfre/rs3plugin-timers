@@ -85,10 +85,11 @@ Picked in the plugin window or from the header's layout button.
   Debuff).
 - **Alarm**: the game's own sound effects, then its "Voice: ..." lines. Type in
   the box to filter; a sound plays when picked.
-- **Repeat sound until dismissed**: the alarm plays again every 5 seconds once the
-  timer finishes, until you restart, pause, edit, or delete it, click its speaker
-  button (in compact, the timer) or its buff bar entry, close its popup, or click
-  the speaker after the plugin window's title. Logout and XP timers also stop it by
+- **Repeat sound until dismissed**: the alarm plays again every few seconds (5 to
+  start with; the plugin window's Audio section sets it) once the timer finishes,
+  until you restart, pause, edit, or delete it, click its speaker button (in
+  compact, the timer) or its buff bar entry, close its popup, or click the speaker
+  after the plugin window's title. Logout and XP timers also stop it by
   starting over. It doesn't carry over a logout. Those are also what dismiss an
   ALARM, which does carry over one.
 - **Bar colours**, running and finished: colour pickers. Default puts both back
@@ -141,7 +142,8 @@ The ribbon icon opens it:
 - **Audio**: how alarms play. **Game volume** (the default), as the game's own
   sound effects; **Full volume**, at the game's master volume; or **Custom volume**,
   at the volume its slider sets. Picking one, or letting go of the slider, plays a
-  preview.
+  preview. **Repeat sound every** sets how often a timer with "Repeat sound until
+  dismissed" turned on plays its alarm again: 2 to 60 seconds, 5 by default.
 - **Popup alerts**: how long popups stay, a test popup, and resetting the popup's
   position.
 - **Default timer colours**: the running and finished colours of timers without

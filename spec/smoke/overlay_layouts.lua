@@ -29,12 +29,12 @@ assert(columnLabel.content == "Max columns: 10" and columnSlider.disabled == fal
 local hints = 0
 for _, a in ipairs(VIEW.added) do
   if type(a.content) == "string" and (a.content:find("^Unlock the game's interface")
-      or a.content:find("^Timers keep counting") or a.content:find("^Drag a popup")) then
+      or a.content:find("^Timers keep counting") or a.content:find("^Drag a popup") or a.content:find("^Applies only to timers with")) then
     assert(a.o and a.o.colour == 0x8E8E8EFF and a.o.font == id.Font.MUSEO_SANS_11PT_REGULAR, "muted, smaller: " .. a.content)
     hints = hints + 1
   end
 end
-assert(hints == 3 and not columnLabel.o, "three descriptions muted; the column label isn't")
+assert(hints == 4 and not columnLabel.o, "four descriptions muted; the column label isn't")
 -- what it does: on the game's info icon just after its label's text; not on the
 -- label (the icon has it) or the slider (its tooltip would only show between its parts)
 assert(columnSlider.o.tooltip == nil, "no tooltip on the slider itself")

@@ -24,7 +24,8 @@ local LOGOUT_WARN = 60
 --   freshRound(t): `t` starts a round counted on real ticks: it owes no catch-up
 --   restartedSinceLoad, finishedSinceLoad: sets of timers, for the time-away summary
 --   listenLater(): listen for what the timers restart on, from the next tick
--- app fields used: timers, actions, layer(), defer(fn), ticks()
+-- app fields used: timers, settings (repeatSoundSeconds), actions, layer(), defer(fn),
+-- ticks()
 -- Returns { onFinished(list), dismiss(timer), destroy() }: a tick's finishes, a
 -- timer's dismissal (no save or redraw), and the confirm dialog's end at shutdown.
 function M.create(app, ui, host)
@@ -321,7 +322,8 @@ function M.create(app, ui, host)
 		local names, shown = {}, {}
 		for _, timer in ipairs(list) do
 			host.finishedSinceLoad[timer] = true
-			sound.playFinished(timer, app.ticks()) -- the fallback for a missing sound
+			-- The fallback for a missing sound; with repeatSound, again every few seconds.
+			sound.playFinished(timer, app.ticks(), app.settings.repeatSoundSeconds)
 			if timer.notify then
 				-- Alt1 showed an OS notification; our popup is the in-game equivalent.
 				names[#names + 1] = Timers.displayName(timer)

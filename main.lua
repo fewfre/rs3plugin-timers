@@ -438,7 +438,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	end)
 	guard.run("the plugin window", pluginWindow.onTick)
 	guard.run("the finish popup", popup.onTick, DT)
-	guard.run("repeating alarms", sound.repeatDue, tickCount, DT)
+	guard.run("repeating alarms", sound.repeatDue, tickCount, DT, app.settings.repeatSoundSeconds)
 	guard.run("the buff bar", buffBar.onTick, tickCount)
 	for trigger, source in pairs(restartSources) do
 		guard.run("restarts on " .. tostring(trigger), restartFrom, trigger, source)
