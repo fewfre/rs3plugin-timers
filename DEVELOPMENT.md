@@ -101,10 +101,12 @@ persistent-timers/
       editor.lua           # PrettyUI add/edit Window
       plugin_window.lua    # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
       popup.lua            # movable "timer finished" popup (PrettyUI Window)
+      stopwatch.lua        # stopwatches, each in its own PrettyUI Window (not saved)
       buff_bar.lua         # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
       colour.lua           # bar colours and the finished-timer pulse (pure)
       common/              # generic UI helpers, nothing timer-specific:
         textfit.lua        #   cut labels to a pixel width with "..."
+        seven_segment.lua  #   a digital clock's seven-segment digits, from rectangles
         info_icon.lua      #   the game's info icon after a control, carrying its tooltip
         hint.lua           #   descriptions under controls, in the game's secondary grey
         fancy_combo_box.lua #  PrettyUI's combo box with our list fixes (filtering, closing, icons)

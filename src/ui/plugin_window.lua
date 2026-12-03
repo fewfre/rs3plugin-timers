@@ -61,7 +61,8 @@ local AUDIO_CHOICES = {
 --   pickers' windows)
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered
 --   (plugin.json offers chat access), devChatAccess, and devPcClock (dev plugins)
---   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), addResetAlarm(kind), stopAllSounds(),
+--   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), addResetAlarm(kind), openStopwatch(startCs),
+--            stopAllSounds(),
 --            restartFinished(), confirmDeleteFinished(), pauseAll(), resumeAll(), and the
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
@@ -391,6 +392,12 @@ function M.create(app)
 			InfoIcon.add(v, "A timer that starts over whenever you gain XP (in any skill, or one you pick),"
 				.. " and finishes once you've gone its length without any: when AFK skilling stops, say.",
 				InfoIcon.BUTTON_ROW)
+			-- This row stays open, so several can be opened in turn.
+			v:AddSimpleButton("Open stopwatch", app.defer(function()
+				actions.openStopwatch()
+			end))
+			InfoIcon.add(v, "A stopwatch in its own window, with laps. Open as many as you like."
+				.. " They aren't saved: closing one discards it, and logging out discards them all.", InfoIcon.BUTTON_ROW)
 		end
 		-- With the time from the PC's clock (src/time/sync.lua), neither chat access
 		-- nor the game clock is needed for it: only the first sentence. Chat access is
@@ -642,6 +649,10 @@ function M.create(app)
 				actions.resetSettings()
 			end))
 			addHint(v, "Dev plugins only. Every setting in this window back to its default, as after a fresh install; timers are kept.")
+			v:AddSimpleButton("Stopwatch at 59:50", app.defer(function()
+				actions.openStopwatch(3590 * 100)
+			end))
+			addHint(v, "Dev plugins only. Opens a stopwatch 10 seconds short of an hour: Start it to see the time grow to H:MM:SS.t.")
 			v:AddCheckboxButton({
 				{ text = "Chat access", value = "chat", selected = app.devChatAccess },
 			}, {

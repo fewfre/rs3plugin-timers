@@ -26,6 +26,7 @@ local Overlay = require("src/ui/overlay/overlay")
 local Editor = require("src/ui/editor")
 local PluginWindow = require("src/ui/plugin_window")
 local Popup = require("src/ui/popup")
+local Stopwatch = require("src/ui/stopwatch")
 local BuffBar = require("src/ui/buff_bar")
 local ChatClock = require("src/time/chat_clock")
 local TimeSync = require("src/time/sync")
@@ -173,6 +174,7 @@ end
 
 local pluginWindow = PluginWindow.create(app)
 local popup = Popup.create(app)
+local stopwatches = Stopwatch.create(app)
 local buffBar = BuffBar.create(app)
 local settingsActions = SettingsActions.create(app, { overlay = overlay, pluginWindow = pluginWindow, popup = popup })
 
@@ -245,6 +247,12 @@ local timerActions = TimerActions.create(app, {
 local onFinished, dismiss = timerActions.onFinished, timerActions.dismiss
 local actions = app.actions
 
+-- The plugin window's "Open stopwatch" button: one more, in its own window, at zero
+-- (dev plugins' Dev section passes `startCs`, centiseconds, to start it later).
+function actions.openStopwatch(startCs)
+	stopwatches.open(startCs)
+end
+
 -- Dev plugins: the plugin window's "Use PC clock" checkbox. It applies from the next
 -- load (prl), when the time is read.
 function actions.setDevPcClock(on)
@@ -313,6 +321,7 @@ function PluginShutdown()
 	guard.run("the plugin window", pluginWindow.destroy)
 	guard.run("the overlay", overlay.destroy)
 	guard.run("the finish popup", popup.destroy)
+	guard.run("the stopwatches", stopwatches.destroy)
 	guard.run("the buff bar", buffBar.destroy)
 	guard.flush()
 	-- The chat clock's unsubscribe: directly too, but last, so should it fail, the
@@ -438,6 +447,7 @@ Event.Logic.Subscribe(LOGIC_SUB, function()
 	end)
 	guard.run("the plugin window", pluginWindow.onTick)
 	guard.run("the finish popup", popup.onTick, DT)
+	guard.run("the stopwatches", stopwatches.onTick, DT)
 	guard.run("repeating alarms", sound.repeatDue, tickCount, DT, app.settings.repeatSoundSeconds)
 	guard.run("the buff bar", buffBar.onTick, tickCount)
 	for trigger, source in pairs(restartSources) do

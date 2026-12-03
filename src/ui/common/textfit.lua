@@ -31,6 +31,19 @@ function M.width(text)
 	return width and width(text) or nil
 end
 
+-- A PrettyUI FancyButton's width with this label, as PrettyUI computes it
+-- (Cinzel text + 25 px segments + end caps); a rough estimate if getSize isn't there.
+function M.fancyButtonWidth(label)
+	local getSize = prettyui.FancyButton and prettyui.FancyButton.getSize
+	if getSize then
+		local ok, width = pcall(getSize, label)
+		if ok and type(width) == "number" then
+			return width
+		end
+	end
+	return 50 + math.ceil((#label * 9 + 24) / 25) * 25
+end
+
 -- `text` cut to fit `maxWidth` px, or unchanged if it fits.
 function M.fit(text, maxWidth)
 	local width = measurer()

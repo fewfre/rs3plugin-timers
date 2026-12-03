@@ -43,7 +43,15 @@ mark behaviour not yet verified in the client.
   keeps the value it opened with (Dec 2026);
 - the overlay's countdowns ticking over together, once a second, and a 30 s
   timer's bar moving smoothly in between, with no slowdown with 8 timers
-  (Dec 2026).
+  (Dec 2026);
+- stopwatches: Start / Stop and Lap / Reset changing their labels in place, the
+  window growing for laps, and several open at once; the seven-segment time, its
+  size and smaller tenth, centred in its row (with hours too), the faint unlit
+  segments, and the digits all one width and height, at their larger size, with
+  45-degree ends and a one-pixel gap between every pair of segments; and the lap
+  table, with its header, right-aligned times, and stripes under the text; and
+  each new one opening clear of the open ones; and logging out with one running,
+  with no crash or console error (Dec 2026).
 
 ## Not yet confirmed
 

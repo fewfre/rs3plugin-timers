@@ -43,18 +43,7 @@ local SPEAKER_SPRITE = id.Sprite.RS3_AUDIO_OPTION_ICONS_5
 -- "RRGGBB" as an opaque 0xRRGGBBAA for a colour picker, and back.
 local pickerValue, pickerHex = Colour.rgba, Colour.hex
 
--- A FancyButton's width, as PrettyUI computes it (Cinzel text + 25 px segments +
--- end caps); a rough estimate if getSize isn't there.
-local function fancyWidth(label)
-	local getSize = prettyui.FancyButton and prettyui.FancyButton.getSize
-	if getSize then
-		local ok, width = pcall(getSize, label)
-		if ok and type(width) == "number" then
-			return width
-		end
-	end
-	return 50 + math.ceil((#label * 9 + 24) / 25) * 25
-end
+local fancyWidth = textfit.fancyButtonWidth
 
 -- A row label's width: its text plus a little (then the row's usual 8 px gap).
 function M.labelWidth(label)

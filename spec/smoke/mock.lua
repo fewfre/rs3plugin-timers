@@ -61,7 +61,7 @@ MOCK_SOUND = setmetatable({}, { __index = function(_, name)
   if not soundNumbers[name] then lastSound = lastSound + 1; soundNumbers[name] = lastSound end
   return soundNumbers[name] end })
 id = { Component={TOPLEVEL_V2__PLUGIN_BUILD_LAYER_TOP=1, BUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[1], DEBUFF_BAR__BUFF_RENDER_LAYER=BUFF_IDS[2]},
-  Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3,
+  Font={MUSEO_SANS_15PT_REGULAR=1, CINZEL_13PT_BOLD=2, MUSEO_SANS_11PT_REGULAR=3, CINZEL_18PT_BOLD=4,
     NOTOSANS_BOLD_12=12, NOTOSANS_BOLD_11=11, NOTOSANS_BOLD_10=10, NOTOSANS_10=100, NOTOSANS_9=9}, Sound=MOCK_SOUND,
   Sprite={RS3_ICON_INFO_21PX_2=503, AIF_DROP_DOWN_ARROW=318, RS3_ICON_DIRECTION_UP_32PX_2=501, RS3_ICON_DIRECTION_DOWN_32PX_2=502,
     RS3_ICON_DIRECTION_LEFT_32PX_2=511, RS3_ICON_DIRECTION_RIGHT_32PX_2=512,
@@ -78,6 +78,7 @@ config = { Font = { MUSEO_SANS_15PT_REGULAR = { GetStringWidth = function(_, s) 
     NOTOSANS_9 = { GetStringWidth = function(_, s) return #s * 6 end } },
   Cursor = { TOPLEVEL_V2_SCALE_HORZ = { id = 555 }, TOPLEVEL_V2_MOVE = { id = 556 } } }
 INSTANCES = {}
+STOPWATCHES = {} -- every stopwatch window made, oldest first
 function playingNames() local n = {} for _, i in ipairs(INSTANCES) do if i.playing then n[#n+1] = i.name end end return table.concat(n, ",") end
 ALT = false
 Keyboard = { IsAvailable=function() return true end, IsBlocked=function() return false end, IsAltDown=function() return ALT end }
@@ -351,6 +352,9 @@ local function host(root)
     end
     self.added[#self.added+1]=c; return c end
   function h:AddFancyButton(label, fn, o) local b = { label = label, fn = asPrettyUI(fn), o = o or {} }; function b:SetDisabled(d) self.disabled = d end; self.added[#self.added+1]=b
+    -- like PrettyUI's FancyButton (a SimpleButton has neither)
+    function b:SetText(t) self.label = t end
+    function b:SetVariant(v) self.variant = v end
     -- like PrettyUI's SimpleButton with a sprite: its icon (`content`) in its root
     if type(label) == "number" then b.root = comp(root); b.content = comp(b.root); b.content.spriteID = label end
     return b end
@@ -523,7 +527,9 @@ prettyui = {
     function w:Close() if o.onClose then o.onClose(self) end self:Destroy() end
     w.contentHeight = 380 -- what PrettyUI's flow layout would report for the form
     function w:SetSize(width, height) self.fitted = { width, height } end
-    if o.title and o.title:find("FINISHED") then POPUP = w else WINDOW = w end
+    if o.title and o.title:find("FINISHED") then POPUP = w
+    elseif o.title == "STOPWATCH" then STOPWATCHES[#STOPWATCHES + 1] = w
+    else WINDOW = w end
     w.opts = {}; for k, v in pairs(o) do w.opts[k] = v end
     w.opts.onPositionChange = asPrettyUI(o.onPositionChange)
     return w end },

@@ -132,7 +132,7 @@ unless the edit turns Repeat on, which starts it.
 The ribbon icon opens it:
 
 - **Add timer**, and under the caret button beside it, **Add alarm: Daily /
-  Weekly**, **Add logout timer**, and **Add XP timer**.
+  Weekly**, **Add logout timer**, **Add XP timer**, and **Open stopwatch**.
 - **All timers**: a row of icons to restart the finished timers, delete them (it asks
   first), pause every running timer, or resume every paused one. Each is greyed out
   while there's nothing for it to do.
@@ -169,6 +169,17 @@ The ribbon icon opens it:
 
 Both open in the add window, filled in, so you can pick how they tell you, and
 both start over at login.
+
+### Stopwatches
+
+**Open stopwatch** opens a stopwatch in its own small window, and you can have as
+many open as you like. It shows the time in digital clock digits, as minutes,
+seconds, and tenths (00:00.0), with the hours in front once it reaches one.
+**Start** and **Stop** run and pause it; while it runs,
+**Lap** marks a lap, and while it's stopped, **Reset** takes it back to zero. The
+last five laps show in a table under the buttons, newest first, each with its own
+time and the total. Stopwatches aren't saved: closing one, reloading the plugin, or logging out
+discards it.
 
 ### Alarms
 

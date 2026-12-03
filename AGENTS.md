@@ -6,7 +6,8 @@ Dev plugin tools, Types, AI uploads, PrettyUI, Client API). What the plugin does
 README.md; how to run it, and every file, in DEVELOPMENT.md.
 
 ## Rules
-- Commit only when asked. The repo has no remote yet.
+- Commit only when asked, and push only when asked. The remote is `origin`,
+  git@github.com:fewfre/rs3plugin-timers.git.
 - Never edit `types/rs3/` or `types/prettyui/`: put additions in `types/local.d.lua` (Types).
 - Never delete the `dev_plugins` junction recursively: it points at this repo (Tooling).
 - Before reading anyone else's code or docs, check its licence: GPL is read-only, and
@@ -125,12 +126,14 @@ A plugin loaded from `dev_plugins` (src/dev.lua) gets these; a published one doe
   - "Use PC clock" (on by default): the PC's clock always wins, so to test the other time
     sources, untick it; the next load (`prl`) skips it, and the time comes from the chat
     line or the game clock.
-  - "Reset all settings" (at the bottom): deletes the saved settings, so every one is back
+  - "Reset all settings": deletes the saved settings, so every one is back
     at its default, as after a fresh install. Timers and the two checkboxes above are kept.
   - "Crash client": crashes the game client (src/dev.lua's `crashClient`: sounds that
     crashed it once, then stylesheet keys of 2^31 or more), so PluginShutdown doesn't
     run: to test what a crash leaves, such as the login music volume "Custom volume"
     holds (the next load puts it back if the option is still at the alarms' level).
+  - "Stopwatch at 59:50": opens a stopwatch, stopped, 10 seconds short of an hour, to
+    see the time grow to H:MM:SS.t.
 - "Test: missing sound (dev only)" in the alarm list, a name the game doesn't have: pick it
   and save to see the missing-alarm handling (the editor's note, the fallback sound).
 - Developer console lines (src/dev.lua's `dev.log`; the client prefixes each with the
