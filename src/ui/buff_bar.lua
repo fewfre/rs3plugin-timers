@@ -13,10 +13,14 @@
 --
 -- Clicking an entry that's waiting to be dismissed (app.needsDismiss: ALARM, or
 -- its sound repeating) dismisses it. BuffBar has no click option and its parts
--- are click-through; only the layer its tooltip hangs on takes the mouse, so the
--- click is hooked there, through the same internal entry lookup (tooltipTargetOf).
--- Without it, no click. Seen working in the client (Dec 2026); the entry keeps the
--- click from the game under it, as it did before the hook.
+-- are click-through; the click is hooked on the layer its tooltip hangs on,
+-- through the same internal entry lookup (tooltipTargetOf). Without it, no click.
+-- In PrettyUI 1.3.3 that layer takes the mouse; 1.4.0 makes it click-through too
+-- (so the game's camera works under the entry), which would leave the hook no
+-- click. So sync sets it to take clicks only while the entry is waiting to be
+-- dismissed, and lets them through to the game otherwise. Seen working in the
+-- client on 1.3.3 (Dec 2026).
+-- ponytail: on 1.4.0 only read from its source (Dec 2026), not yet seen.
 --
 -- The label's font fits the game's icon size (its buff bar settings: small to
 -- large), read from the bar's own slots as PrettyUI does; a size change adds the
@@ -244,10 +248,10 @@ function M.create(app)
 			tooltip = want.tip,
 		})
 		if ok and handle then
-			entries[t] = { handle = handle, kind = want.kind, key = want.key, wash = want.wash }
+			local target = tooltipTargetOf(handle)
+			entries[t] = { handle = handle, kind = want.kind, key = want.key, wash = want.wash, target = target }
 			-- A click dismisses it (deferred: it may run as PrettyUI); the entry goes
 			-- with the next sync. Returns true so later listeners still run.
-			local target = tooltipTargetOf(handle)
 			if target then
 				local dismiss = app.defer(function()
 					if entries[t] and app.needsDismiss(t) then
@@ -301,6 +305,15 @@ function M.create(app)
 			end
 			if want and not e and waitSyncs == 0 then
 				add(t, want)
+				e = entries[t]
+			end
+			-- Takes clicks only while a click would dismiss it (the file's header).
+			local through = not app.needsDismiss(t)
+			if e and e.target and e.through ~= through then
+				e.through = through
+				pcall(function()
+					e.target.clickthrough = through
+				end)
 			end
 		end
 	end

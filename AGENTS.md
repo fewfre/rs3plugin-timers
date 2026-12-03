@@ -245,10 +245,13 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
   the legacy allocation, and PrettyUI logs its "legacy category allocation" notice to the
   console (seen in the client, Nov 2026). The smoke mock's BuffBar checks for it.
 - Icons are `id.Sprite` names (Client API, "`id` and game names").
-- An entry has no click option and its parts are click-through, but the layer its
-  tooltip hangs on (`entry.tooltipTarget`, internal) takes the mouse: an `ONCLICK`
-  hook there fires, and the game under the entry doesn't get the click, with or
-  without the hook (seen in the client, Dec 2026; src/ui/buff_bar.lua).
+- An entry has no click option and its parts are click-through, but in 1.3.3 the
+  layer its tooltip hangs on (`entry.tooltipTarget`, internal) takes the mouse: an
+  `ONCLICK` hook there fires, and the game under the entry doesn't get the click,
+  with or without the hook (seen in the client, Dec 2026). 1.4.0 sets that layer
+  `clickthrough = true` in `setTooltip`, keeping its hover; src/ui/buff_bar.lua
+  sets it back while a click would dismiss the entry (read from the 1.4.0 source,
+  Dec 2026).
 
 ## Client API (confirmed)
 

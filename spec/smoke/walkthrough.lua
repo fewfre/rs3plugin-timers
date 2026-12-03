@@ -198,6 +198,8 @@ assert(popupShows("Herb run") and objs[POPUP], "finish popup shows the name")
 -- added with "Show in buff bar when finished" (Buff): the game's timer icon, DONE, its name
 assert(#BUFFS == 1 and BUFFS[1].kind == "buff" and BUFFS[1].o.label == "DONE" and BUFFS[1].o.spriteID == 10432 and BUFFS[1].o.font == 11
   and BUFFS[1].o.tooltip == "Timer finished: Herb run" and BUFFS[1].o.borderRgba == 0x7A5A14FF, "in the buff bar once finished, with the default amber border")
+assert(BUFFS[1]._bar.entriesByID[BUFFS[1]._id].tooltipTarget.clickthrough == true,
+  "nothing to dismiss: clicks go through the entry to the game")
 assert(POPUP.opts.x == (1600 - 300) // 2 and POPUP.opts.y == 20, "default spot: top centre")
 assert(POPUP.opts.respectInterfaceLock == true and POPUP.opts.title == "TIMER FINISHED", "a Window: drags by its title, no Alt, unless locked")
 -- one name: exactly as tall as its line (title 32 + 12 + line 24 + 12 + border 8), not PrettyUI's 140 minimum

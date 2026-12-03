@@ -35,8 +35,9 @@ mark behaviour not yet verified in the client.
 - Show until dismissed: its checkbox beside Repeat and the greying, and ALARM until
   dismissed, with its colours, pulse, Dismiss button, and DONE buff bar entry. An
   ALARM label in the buff bar overflowed its icon, so the entry stays DONE (Dec 2026);
-- clicking a buff bar entry dismisses it; the game under it doesn't get the click,
-  as before (Dec 2026);
+- clicking a buff bar entry dismisses it; on PrettyUI 1.3.3, an entry takes the
+  click only while there's something to dismiss, and otherwise lets it through to
+  the game (Dec 2026);
 - the plugin window's "Repeat sound every" slider, and the edit window's "Repeat
   sound until dismissed" tooltip showing its value. An edit window already open
   keeps the value it opened with (Dec 2026);
@@ -59,7 +60,10 @@ mark behaviour not yet verified in the client.
   including the panel, our drag layer, and the thin bar's X, and the overlay also
   hides those two with the panel. It wraps titles and text, which may change the
   plugin window's and the edit window's layout, and snaps dragged windows (the
-  editor and the finish popup) to screen edges and other windows.
+  editor and the finish popup) to screen edges and other windows. It makes a buff
+  bar entry's tooltip layer click-through, where our dismiss click is hooked, so
+  the plugin makes it take clicks only while there's something to dismiss (seen
+  working on 1.3.3): check that clicking still dismisses on 1.4.0.
 - **Classic UI mode.** PrettyUI 1.3.2+ ignores the game's interface lock there,
   and 1.4.0 locks its components there unless its own "Unlock PrettyUI in classic
   UI mode" setting is on (Alt-drag and resizing included). The overlay's header
