@@ -27,6 +27,8 @@ mark behaviour not yet verified in the client.
   a weekly one's day and time surviving a reload; one missed while logged out
   going off at login; pausing and resuming one; and a wide row's buttons lining up
   with other rows', Restart's place left empty;
+- the plugin window's caret row staying open after a pick (Add alarm, Add logout
+  timer, Add XP timer), as a collapsible section (Dec 2026);
 - the plugin window's All timers row: its icons line up with the label, fit the
   window's width, and the X reads as delete; and its actions (Restart finished,
   Delete finished, Pause all, Resume all) and their greying out (Dec 2026);

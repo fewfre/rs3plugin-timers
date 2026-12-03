@@ -362,37 +362,32 @@ function M.create(app)
 		})
 		flipCaret(more, moreOpen)
 		if moreOpen then
+			-- It acts as a collapsible section: it stays open after a pick, closing
+			-- only from its caret (or with the window).
 			-- Alarms (a time of day, daily or weekly), from the game's resets: one row,
 			-- "Add alarm:" then a button for each.
 			v:AddText({ text = "Add alarm:", columnGap = 4 })
 			for _, kind in ipairs({ "daily", "weekly" }) do
 				v:AddSimpleButton(kind == "daily" and "Daily" or "Weekly", app.defer(function()
-					moreOpen = false
 					actions.addResetAlarm(kind)
-					remount()
 				end), { inline = true, offsetY = (InfoIcon.TEXT_ROW - InfoIcon.BUTTON_ROW) // 2 })
 			end
 			InfoIcon.add(v, "An alarm goes off at a time of day (UTC, the game's time), every day or once a"
 				.. " week. Daily starts at the game's daily reset, 00:00; Weekly at its weekly reset,"
 				.. " Wednesday 00:00. The add window can change the time and day.", InfoIcon.BUTTON_ROW)
 			v:AddSimpleButton("Add logout timer", app.defer(function()
-				moreOpen = false
 				actions.addLogoutTimer()
-				remount()
 			end))
 			InfoIcon.add(v, "A timer that starts over whenever you click, press a key, or move the mouse"
 				.. " over the game, and finishes a minute before the game logs you out for being idle"
 				.. " (its length is read from the game).",
 				InfoIcon.BUTTON_ROW)
 			v:AddSimpleButton("Add XP timer", app.defer(function()
-				moreOpen = false
 				actions.addXpTimer()
-				remount()
 			end))
 			InfoIcon.add(v, "A timer that starts over whenever you gain XP (in any skill, or one you pick),"
 				.. " and finishes once you've gone its length without any: when AFK skilling stops, say.",
 				InfoIcon.BUTTON_ROW)
-			-- This row stays open, so several can be opened in turn.
 			v:AddSimpleButton("Open stopwatch", app.defer(function()
 				actions.openStopwatch()
 			end))

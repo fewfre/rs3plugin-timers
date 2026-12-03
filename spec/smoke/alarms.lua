@@ -16,7 +16,11 @@ r.load = function(now)
   ticks(25)
 end
 r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.AIF_DROP_DOWN_ARROW then return a end end end
-r.add = function(label) r.arrow().fn(); logic(); VIEW:find(label).fn(); logic() end
+-- (the row stays open after a pick: open it only if it's closed)
+r.add = function(label)
+  if not VIEW:find(label) then r.arrow().fn(); logic() end
+  VIEW:find(label).fn(); logic()
+end
 r.dayCombo = function() for _, a in ipairs(WINDOW.added) do
   if a.GetSelectedID and a.o.entries[1].label == "Every day" then return a end end end
 r.box = function(value) for _, a in ipairs(WINDOW.added) do

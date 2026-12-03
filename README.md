@@ -132,7 +132,8 @@ unless the edit turns Repeat on, which starts it.
 The ribbon icon opens it:
 
 - **Add timer**, and under the caret button beside it, **Add alarm: Daily /
-  Weekly**, **Add logout timer**, **Add XP timer**, and **Open stopwatch**.
+  Weekly**, **Add logout timer**, **Add XP timer**, and **Open stopwatch**. They
+  stay showing until you click the caret again.
 - **All timers**: a row of icons to restart the finished timers, delete them (it asks
   first), pause every running timer, or resume every paused one. Each is greyed out
   while there's nothing for it to do.

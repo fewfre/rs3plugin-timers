@@ -27,14 +27,13 @@ r.arrow().fn(); logic()
 assert(VIEW:find("Add logout timer") == nil, "and hides it again")
 r.arrow().fn(); logic()
 VIEW:find("Add logout timer").fn(); logic()
-assert(VIEW:find("Add logout timer") == nil, "picked: hidden again")
+assert(VIEW:find("Add logout timer") and r.caret() == true, "picked: still open, as a collapsible section is")
 -- it opens in the add window, filled in; added only on "Add timer"
 assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER" and WINDOW:find("Add timer"), "the add window opens")
 assert(fieldsOf(WINDOW)[1]:GetText() == "AFK logout" and fieldsOf(WINDOW)[3]:GetText() == "14", "filled in: AFK logout, 14 minutes")
 assert(#db["persistent-timers"] == 1, "nothing added yet")
 WINDOW:find("Cancel").fn(); logic()
 assert(#db["persistent-timers"] == 1 and #PANEL.content.kids > 0, "Cancel: nothing added")
-r.arrow().fn(); logic()
 VIEW:find("Add logout timer").fn(); logic()
 r.note = false
 for _, a in ipairs(WINDOW.added) do if type(a.content) == "string" and a.content:find("Starts over whenever") and a.content:find("Yours is currently 15 minutes.", 1, true) then r.note = true end end
@@ -124,7 +123,7 @@ r.arrow = function() for _, a in ipairs(VIEW.added) do if a.label == id.Sprite.A
 assert(VIEW:find("Add XP timer") == nil, "hidden behind the caret button")
 r.arrow().fn(); logic()
 VIEW:find("Add XP timer").fn(); logic()
-assert(VIEW:find("Add XP timer") == nil, "picked: hidden again")
+assert(VIEW:find("Add XP timer"), "picked: still open")
 assert(WINDOW and objs[WINDOW] and WINDOW.opts.title == "ADD TIMER", "the add window opens")
 assert(fieldsOf(WINDOW)[1]:GetText() == "No XP" and fieldsOf(WINDOW)[3]:GetText() == ""
   and fieldsOf(WINDOW)[4]:GetText() == "30", "filled in: No XP, 30 seconds: " .. fieldsOf(WINDOW)[3]:GetText() .. ":" .. fieldsOf(WINDOW)[4]:GetText())
