@@ -1,4 +1,5 @@
--- src/store.lua — PersistentDB access: the timer list and the settings.
+-- src/store.lua — PersistentDB access: the timer list, the settings, and the
+-- open stopwatches.
 --
 -- The only module that touches PersistentDB, so the model (src/timers.lua) and the
 -- settings' rules (src/settings.lua) stay pure. Stored values hold only strings,
@@ -19,6 +20,8 @@ local DEV_PC_CLOCK_KEY = "persistent-timers-dev-pc-clock"
 -- The player's own login music volume, while "Custom volume" holds that option
 -- (src/sound/controller.lua).
 local LOGIN_MUSIC_KEY = "persistent-timers-original-login-music"
+-- The open stopwatches (src/ui/stopwatch.lua).
+local STOPWATCHES_KEY = "persistent-timers-stopwatches"
 
 -- The saved timers (src/timers.lua's Timers.normalise: running ones wait for the
 -- time with their end time), and when they were saved (wall seconds) or nil.
@@ -90,6 +93,56 @@ function M.setLoginMusic(volume, level)
 	else
 		PersistentDB:SetStructuredData(LOGIN_MUSIC_KEY, { volume = volume, level = level })
 	end
+end
+
+-- A count stored as a string (or a number, should one be found), as a whole
+-- number of 0 or more; else nil.
+local function count(v)
+	local n = math.tointeger(tonumber(v))
+	return n and n >= 0 and n or nil
+end
+
+---@class StoredStopwatch
+---@field cs integer its time, in centiseconds
+---@field laps integer[] the time at each lap kept (centiseconds), oldest first
+---@field dropped integer laps before those, no longer kept (for the laps' numbers)
+---@field x integer? its window's position, once known
+---@field y integer?
+
+-- The saved stopwatches, oldest first; any that don't read back are dropped.
+---@return StoredStopwatch[]
+function M.loadStopwatches()
+	local stored = PersistentDB:GetStructuredData(STOPWATCHES_KEY)
+	local list = {}
+	if type(stored) ~= "table" or type(stored.stopwatches) ~= "table" then
+		return list
+	end
+	for _, s in ipairs(stored.stopwatches) do
+		local cs = type(s) == "table" and count(s.cs)
+		if cs then
+			local laps = {}
+			for _, at in ipairs(type(s.laps) == "table" and s.laps or {}) do
+				laps[#laps + 1] = count(at)
+			end
+			list[#list + 1] = { cs = cs, laps = laps, dropped = count(s.dropped) or 0, x = whole(s.x), y = whole(s.y) }
+		end
+	end
+	return list
+end
+
+-- Save the open stopwatches. The times are strings: PersistentDB keeps numbers
+-- as 32-bit floats, exact in centiseconds only to about 46 hours.
+---@param list StoredStopwatch[]
+function M.saveStopwatches(list)
+	local stored = {}
+	for i, s in ipairs(list) do
+		local laps = {}
+		for k, at in ipairs(s.laps) do
+			laps[k] = tostring(at)
+		end
+		stored[i] = { cs = tostring(s.cs), laps = laps, dropped = tostring(s.dropped or 0), x = s.x, y = s.y }
+	end
+	PersistentDB:SetStructuredData(STOPWATCHES_KEY, { stopwatches = stored })
 end
 
 -- The settings (src/settings.lua: missing or invalid fields take the defaults).

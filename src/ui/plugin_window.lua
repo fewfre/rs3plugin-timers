@@ -397,7 +397,8 @@ function M.create(app)
 				actions.openStopwatch()
 			end))
 			InfoIcon.add(v, "A stopwatch in its own window, with laps. Open as many as you like."
-				.. " They aren't saved: closing one discards it, and logging out discards them all.", InfoIcon.BUTTON_ROW)
+				.. " They're kept when you log out, paused, and open again at your next login; closing one discards it.",
+				InfoIcon.BUTTON_ROW)
 		end
 		-- With the time from the PC's clock (src/time/sync.lua), neither chat access
 		-- nor the game clock is needed for it: only the first sentence. Chat access is

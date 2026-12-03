@@ -175,11 +175,14 @@ both start over at login.
 **Open stopwatch** opens a stopwatch in its own small window, and you can have as
 many open as you like. It shows the time in digital clock digits, as minutes,
 seconds, and tenths (00:00.0), with the hours in front once it reaches one.
-**Start** and **Stop** run and pause it; while it runs,
-**Lap** marks a lap, and while it's stopped, **Reset** takes it back to zero. The
-last five laps show in a table under the buttons, newest first, each with its own
-time and the total. Stopwatches aren't saved: closing one, reloading the plugin, or logging out
-discards it.
+**Start** and **Stop** run and pause it; while it runs, **Lap** marks a lap, and
+while it's stopped, **Reset** takes it back to zero. The last five laps show in a
+table under the buttons, newest first, each with its own time and the total.
+
+Open stopwatches are saved, with their laps and where you put them. Unlike timers,
+they don't count while you're logged out: logging out pauses them, and they open
+again, stopped, at your next login, for you to start again. Closing one discards
+it.
 
 ### Alarms
 

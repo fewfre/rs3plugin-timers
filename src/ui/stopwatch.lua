@@ -3,23 +3,31 @@
 -- The plugin window opens one; any number can be open at once. Each shows its
 -- time to the tenth of a second in seven-segment digits (src/ui/common/
 -- seven_segment.lua: the game's fonts would shift as the digits change), with
--- two buttons: Start / Stop, and Lap while
--- running or Reset while stopped. Laps list under them in a small table,
--- newest first, and the window grows to fit the last few. Nothing is saved: closing a stopwatch
--- discards it, as does a reload or logging out.
+-- two buttons: Start / Stop, and Lap while running or Reset while stopped. Laps
+-- list under them in a small table, newest first, and the window grows to fit
+-- the last few.
+--
+-- The open ones are saved (src/store.lua): their times, laps, and windows'
+-- positions, at every button press, move, open, and close, and at shutdown. The
+-- next load opens them again, stopped: they don't count while the plugin isn't
+-- running, so logging out pauses them. Closing one discards it.
 --
 -- They count on the logic tick (main.lua passes each tick's length), which keeps
 -- real time (AGENTS.md, Client API), so they don't need the clock. Should the
--- plugin layer's interface unload, its windows go with it: the stopwatches are
--- forgotten then, untouched.
+-- plugin layer's interface unload, their windows go with it: they're left
+-- untouched, but kept (and saved), to open again at the next load.
 
 local textfit = require("src/ui/common/textfit")
 local Interface = require("src/ui/common/interface")
 local SevenSegment = require("src/ui/common/seven_segment")
+local store = require("src/store")
 
 local M = {}
 
 local MAX_LAPS = 5 -- laps listed; older ones drop off the bottom
+-- Laps kept: those listed, and the one before them, for the oldest one's time.
+-- Older ones are only counted, for the laps' numbers.
+local KEPT_LAPS = MAX_LAPS + 1
 local CASCADE = 24 -- each new window this far right of and below the last
 -- PrettyUI 1.3.0 Window: title bar 32, bottom border 8; window border 8 and flow
 -- padding 14 on each side.
@@ -64,6 +72,24 @@ end
 function M.create(app)
 	local open = {} -- the open stopwatches, oldest first
 	local opened = 0 -- stopwatches opened this load, for where the next one goes
+	-- The saved ones, until there's a plugin layer to open them on (onTick).
+	local pending = store.loadStopwatches() ---@type StoredStopwatch[]?
+	if #pending == 0 then
+		pending = nil
+	end
+
+	-- Save the open ones (and any saved ones not yet opened again). Not from
+	-- PrettyUI's callbacks, where PersistentDB writes fail: defer it there.
+	local function save()
+		local list = {}
+		for _, s in ipairs(pending or {}) do
+			list[#list + 1] = s
+		end
+		for _, sw in ipairs(open) do
+			list[#list + 1] = { cs = sw.cs, laps = sw.laps, dropped = sw.dropped, x = sw.x, y = sw.y }
+		end
+		store.saveStopwatches(list)
+	end
 
 	local function forget(sw)
 		for i, other in ipairs(open) do
@@ -74,8 +100,10 @@ function M.create(app)
 		end
 	end
 
-	-- A new stopwatch, at `startCs` (centiseconds; 0 if nil), stopped.
-	local function new(startCs)
+	-- A stopwatch, stopped: a new one, or a saved one (`saved`: its time, laps,
+	-- and position; any left out start at zero, with none, cascaded).
+	---@param saved { cs: integer?, laps: integer[]?, dropped: integer?, x: integer?, y: integer? }
+	local function new(saved)
 		local layer = app.layer()
 		if not layer then
 			return
@@ -93,12 +121,27 @@ function M.create(app)
 		opened = opened + 1
 		local x = math.max(0, ((layer.width or width) - width) // 2 + step)
 		local y = math.max(0, (layer.height or 0) // TOP_SHARE + step)
+		if saved.x and saved.y then -- where it was, but kept on screen
+			x = math.max(0, math.min(saved.x, (layer.width or saved.x + width) - width))
+			y = math.max(0, math.min(saved.y, (layer.height or saved.y + TITLE_BAR) - TITLE_BAR))
+		end
 
+		local laps, dropped = {}, saved.dropped or 0
+		for _, at in ipairs(saved.laps or {}) do
+			laps[#laps + 1] = at
+			if #laps > KEPT_LAPS then
+				table.remove(laps, 1)
+				dropped = dropped + 1
+			end
+		end
 		local sw = {
-			cs = startCs or 0, -- the time, in centiseconds
+			cs = saved.cs or 0, -- the time, in centiseconds
 			running = false,
-			laps = {}, -- the time at each lap (centiseconds), oldest first
+			laps = laps, -- the time at each lap kept (centiseconds), oldest first
+			dropped = dropped, -- laps before those, no longer kept
 			shown = nil, -- the time text as last set
+			x = x, -- its window's position, as last moved
+			y = y,
 		}
 		local w = prettyui.Window.new(layer, {
 			categoryID = "auto",
@@ -110,10 +153,16 @@ function M.create(app)
 			minHeight = 1,
 			scrollable = false,
 			destroyOnClose = true,
-			-- Its X destroys it: only forget it (direct: this touches only locals).
+			-- Its X destroys it: forget it, and save the rest (direct: this touches
+			-- only locals; the save is deferred).
 			onClose = function()
 				sw.window = nil
 				forget(sw)
+				app.defer(save)()
+			end,
+			onPositionChange = function(_, movedX, movedY)
+				sw.x, sw.y = movedX, movedY
+				app.defer(save)()
 			end,
 		})
 		sw.window = w
@@ -160,7 +209,7 @@ function M.create(app)
 				local at = sw.laps[n]
 				local texts = { "", "", "" }
 				if at then
-					texts = { tostring(n), M.format(at - (sw.laps[n - 1] or 0)), M.format(at) }
+					texts = { tostring(sw.dropped + n), M.format(at - (sw.laps[n - 1] or 0)), M.format(at) }
 				end
 				for k, cell in ipairs(row.cells) do
 					cell.content = texts[k]
@@ -192,6 +241,7 @@ function M.create(app)
 			end
 			sw.running = not sw.running
 			showButtons()
+			save()
 		end), { variant = "positive", width = buttonW, marginTop = 4 })
 		lapBtn = w:AddFancyButton("Reset", app.defer(function()
 			if gone() then
@@ -199,12 +249,17 @@ function M.create(app)
 			end
 			if sw.running then
 				sw.laps[#sw.laps + 1] = sw.cs
+				if #sw.laps > KEPT_LAPS then
+					table.remove(sw.laps, 1)
+					sw.dropped = sw.dropped + 1
+				end
 			else
-				sw.cs, sw.laps = 0, {}
+				sw.cs, sw.laps, sw.dropped = 0, {}, 0
 				sw.shown = nil -- shows 0 at the next tick
 			end
 			showLaps()
 			showButtons()
+			save()
 		end), { inline = true, width = buttonW })
 
 		-- The lap table. Its stripes are made first, so they're under the text (the
@@ -248,42 +303,67 @@ function M.create(app)
 		w:Show()
 	end
 
-	-- Close every stopwatch (PluginShutdown).
+	-- Close every stopwatch, and save them (PluginShutdown). Each is saved from its
+	-- own fields, not its window, so either can go first: closing does, so a save
+	-- that fails can't leave windows behind for a reload to stack on, and a window
+	-- that won't close can't stop the save. A window whose interface has unloaded
+	-- (logging out unloads it before PluginShutdown) went with it: left untouched.
 	local function destroy()
-		local all = open
-		open = {}
-		for _, sw in ipairs(all) do
-			local w = sw.window
-			sw.window = nil
-			if w then
-				w:Destroy()
+		local ok, err = pcall(function()
+			for _, sw in ipairs(open) do
+				local w = sw.window
+				sw.window = nil
+				if w and Interface.loaded(sw.interfaceID) then
+					w:Destroy()
+				end
 			end
+		end)
+		save()
+		open, pending = {}, nil
+		if not ok then
+			error(err, 0)
 		end
 	end
 
 	return {
-		open = new,
+		-- A new one, at `startCs` (centiseconds; 0 if nil; dev plugins start one
+		-- later).
+		open = function(startCs)
+			new({ cs = startCs })
+			save()
+		end,
 		destroy = destroy,
-		-- Per logic tick (`dt` seconds): count the running ones, and show each one's
-		-- time when its tenth changes. One whose interface (the plugin layer's) has
-		-- unloaded went with it: it's forgotten, untouched, as it may never come back
-		-- (src/ui/common/interface.lua).
+		-- Per logic tick (`dt` seconds): open the saved ones once there's a plugin
+		-- layer, count the running ones, and show each one's time when its tenth
+		-- changes. One whose interface (the plugin layer's) has unloaded lost its
+		-- window with it: it's left untouched from then on, but still counts and is
+		-- saved (src/ui/common/interface.lua).
 		onTick = function(dt)
+			-- One at a time, each taken off `pending` first: should one fail to open,
+			-- the error is logged, and the rest open on the next ticks, rather than
+			-- being lost from the next save.
+			while pending and app.layer() do
+				local saved = table.remove(pending, 1)
+				if #pending == 0 then
+					pending = nil
+				end
+				if saved then
+					new(saved)
+				end
+			end
 			local step = math.floor(dt * 100 + 0.5)
-			for i = #open, 1, -1 do
-				local sw = open[i]
-				if not Interface.loaded(sw.interfaceID) then
+			for _, sw in ipairs(open) do
+				if sw.window and not Interface.loaded(sw.interfaceID) then
 					sw.window = nil
-					table.remove(open, i)
-				else
-					if sw.running then
-						sw.cs = sw.cs + step
-					end
-					local text = M.format(sw.cs)
-					if text ~= sw.shown and sw.show then -- (no show: its build failed)
-						sw.shown = text
-						sw.show(text)
-					end
+				end
+				if sw.running then
+					sw.cs = sw.cs + step
+				end
+				local text = M.format(sw.cs)
+				-- (no show: its build failed)
+				if sw.window and sw.show and text ~= sw.shown then
+					sw.shown = text
+					sw.show(text)
 				end
 			end
 		end,

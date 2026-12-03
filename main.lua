@@ -174,7 +174,7 @@ end
 
 local pluginWindow = PluginWindow.create(app)
 local popup = Popup.create(app)
-local stopwatches = Stopwatch.create(app)
+local stopwatches = Stopwatch.create(app) -- opens the saved ones once there's a plugin layer
 local buffBar = BuffBar.create(app)
 local settingsActions = SettingsActions.create(app, { overlay = overlay, pluginWindow = pluginWindow, popup = popup })
 

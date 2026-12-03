@@ -9,6 +9,7 @@ assert(Stopwatch.format(0) == "00:00.0" and Stopwatch.format(6199) == "01:01.9"
 
 db["persistent-timers"] = {}
 db["persistent-timers-clock"] = {}
+db["persistent-timers-stopwatches"] = nil
 db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -188,8 +189,65 @@ assert(r.sw4 ~= r.sw2 and (r.sw4.opts.x ~= r.sw2.opts.x or r.sw4.opts.y ~= r.sw2
 PluginShutdown()
 assert(objs[r.sw2] == nil, "shutdown closes the rest")
 
+-- saved at shutdown: the two still open, oldest first, times as strings
+r.saved = db["persistent-timers-stopwatches"].stopwatches
+assert(#r.saved == 2 and type(r.saved[1].cs) == "string" and tonumber(r.saved[1].cs) >= 10 and r.saved[2].cs == "0"
+  and r.saved[1].x == r.sw2.opts.x, "saved at shutdown")
+-- the next load opens them again, stopped, where they were, with their laps
+-- (only the last six kept, the rest counted, for the numbers); one that doesn't
+-- read back is dropped
+r.saved[1].cs, r.saved[1].x, r.saved[1].y = "360000", 300, 200
+r.saved[1].laps = { "100", "200", "300", "400", "500", "600", "700", "800" }
+r.saved[3] = { cs = "abc" }
+r.n = #STOPWATCHES
+dofile("main.lua")
+layerSub({ component = comp() })
+logic()
+r.back = STOPWATCHES[r.n + 1]
+assert(#STOPWATCHES == r.n + 2 and r.time(r.back) == "1:00:00.0" and r.back.opts.x == 300 and r.back.opts.y == 200
+  and r.back:find("Start") and r.lap(r.back, 1) == "8|00:01.0|00:08.0" and r.lap(r.back, 5) == "4|00:01.0|00:04.0",
+  "opened again: " .. r.time(r.back) .. ", " .. r.lap(r.back, 1))
+ticks(10)
+assert(r.time(r.back) == "1:00:00.0", "opened again stopped")
+-- moving one, closing one, and a press each save at once
+r.back.opts.onPositionChange(r.back, 320, 210); logic()
+assert(db["persistent-timers-stopwatches"].stopwatches[1].x == 320, "moved: saved")
+STOPWATCHES[r.n + 2]:Close(); logic()
+assert(#db["persistent-timers-stopwatches"].stopwatches == 1, "closed: saved without it")
+r.back:find("Start").fn(); logic()
+ticks(5)
+r.back:find("Stop").fn(); logic()
+r.stored = db["persistent-timers-stopwatches"].stopwatches[1]
+assert(tonumber(r.stored.cs) > 360000 and #r.stored.laps == 6 and r.stored.laps[1] == "300" and r.stored.dropped == "2",
+  "stopped: saved, with six laps kept")
+PluginShutdown()
+
+-- one that fails to open (its window, here) doesn't lose the rest: they open on
+-- the next tick
+r.guard = require("src/guard")
+db["persistent-timers-stopwatches"].stopwatches[2] = { cs = "500", laps = {}, dropped = "0" }
+r.n, r.realWindow = #STOPWATCHES, prettyui.Window.new
+---@diagnostic disable-next-line: duplicate-set-field
+prettyui.Window.new = function() prettyui.Window.new = r.realWindow; error("broken on purpose") end
+dofile("main.lua")
+layerSub({ component = comp() })
+logic(); logic()
+assert((r.guard.failures["the stopwatches"] or ""):find("broken on purpose") and #STOPWATCHES == r.n + 1
+  and r.time(STOPWATCHES[r.n + 1]) == "00:05.0", "the rest opened")
+for name in pairs(r.guard.failures) do r.guard.failures[name] = nil end
+-- a window that won't close doesn't stop the save at shutdown
+STOPWATCHES[r.n + 1].Destroy = function() error("stuck on purpose") end
+STOPWATCHES[r.n + 1]:find("Start").fn(); logic()
+ticks(5)
+PluginShutdown()
+r.stored = db["persistent-timers-stopwatches"].stopwatches
+assert((r.guard.failures["the stopwatches"] or ""):find("stuck on purpose") and #r.stored == 1
+  and tonumber(r.stored[1].cs) > 500, "saved past a stuck window")
+for name in pairs(r.guard.failures) do r.guard.failures[name] = nil end
+
 -- dev plugins: "Stopwatch at 59:50", to see it reach an hour: wider, still centred
 assert(not VIEW:find("Stopwatch at 59:50"), "published: no 59:50 button")
+db["persistent-timers-stopwatches"] = nil
 Plugin.RemoteID = -6
 dofile("main.lua")
 layerSub({ component = comp() })
@@ -237,6 +295,23 @@ assert(r.broken ~= r.sw5 and objs[r.broken] and (r.guard.failures["a deferred ac
 for name in pairs(r.guard.failures) do r.guard.failures[name] = nil end
 PluginShutdown()
 assert(objs[r.broken] == nil, "a failed build's window closed at shutdown")
+-- the one whose layer unloaded was still saved: with the 59:50 one opened again,
+-- and the failed build
+assert(#db["persistent-timers-stopwatches"].stopwatches == 3, "kept: " .. #db["persistent-timers-stopwatches"].stopwatches)
+db["persistent-timers-stopwatches"] = nil
+
+-- logging out: the interface unloads, then shutdown, with no tick between; the
+-- window is left untouched, and the stopwatch still saved
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+VIEW:find("Stopwatch at 59:50").fn(); logic()
+r.out = STOPWATCHES[#STOPWATCHES]
+DEAD[88] = true
+PluginShutdown()
+DEAD[88] = nil
+assert(objs[r.out] and #db["persistent-timers-stopwatches"].stopwatches == 1, "logging out: left untouched, saved")
+db["persistent-timers-stopwatches"] = nil
 LAYER.interfaceID = nil
 Plugin.RemoteID = nil
 print("OK: stopwatches")

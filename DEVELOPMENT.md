@@ -73,7 +73,7 @@ persistent-timers/
     settings.lua         # pure: the settings' defaults and what's valid
     timer_actions.lua    # the actions that change the timers, a timer finishing, dismissing
     settings_actions.lua # the actions that change the settings
-    store.lua            # PersistentDB: timer list + settings
+    store.lua            # PersistentDB: timer list + settings + open stopwatches
     dev.lua              # dev plugins: detection, console logging, Crash client
     guard.lua            # one failing part (a changed PrettyUI internal) doesn't stop the rest
     time/                # the wall-clock time:

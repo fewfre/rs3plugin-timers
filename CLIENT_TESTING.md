@@ -50,8 +50,10 @@ mark behaviour not yet verified in the client.
   segments, and the digits all one width and height, at their larger size, with
   45-degree ends and a one-pixel gap between every pair of segments; and the lap
   table, with its header, right-aligned times, and stripes under the text; and
-  each new one opening clear of the open ones; and logging out with one running,
-  with no crash or console error (Dec 2026).
+  each new one opening clear of the open ones; logging out with one running,
+  with no crash or console error; and saved: opened again, stopped, with their
+  times, laps, and positions, after logging out and back in and after a `prl`
+  (Dec 2026).
 
 ## Not yet confirmed
 
