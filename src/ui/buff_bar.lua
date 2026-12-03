@@ -24,7 +24,7 @@
 --
 -- A bar's interface can go (logging out unloads the game's interfaces before
 -- PluginShutdown runs), and touching a component of an unloaded interface can crash
--- the client, past any pcall (src/ui/interface.lua). PrettyUI's
+-- the client, past any pcall (src/ui/common/interface.lua). PrettyUI's
 -- removeBuff/removeDebuff destroy the entry's components without checking, so an
 -- entry is only removed, and its background only pulsed, while its bar's interface
 -- is loaded (checked by number, from its component id); otherwise it is forgotten,
@@ -42,7 +42,7 @@
 
 local Timers = require("src/timers")
 local Colour = require("src/ui/colour")
-local Interface = require("src/ui/interface") -- whether a bar's interface is loaded
+local Interface = require("src/ui/common/interface") -- whether a bar's interface is loaded
 
 local M = {}
 

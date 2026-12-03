@@ -1,4 +1,4 @@
--- src/ui/fancy_combo_box.lua — PrettyUI's ordered combo box with our fixes on top.
+-- src/ui/common/fancy_combo_box.lua — PrettyUI's ordered combo box with our fixes on top.
 --
 -- Not a PrettyUI component of its own: `add` makes a plain `w:AddComboBox` and
 -- then changes it through its internals (PrettyUI 1.3.x: `_Filter`, `_Open`,

@@ -9,7 +9,7 @@
 -- while the pointer isn't over it, so it can't vanish mid-drag. The plugin
 -- window sets that and can show a test popup to place it.
 
-local textfit = require("src/ui/textfit")
+local textfit = require("src/ui/common/textfit")
 
 local M = {}
 

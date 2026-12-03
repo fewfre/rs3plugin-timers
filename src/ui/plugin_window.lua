@@ -9,12 +9,12 @@
 local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout") -- the layout choices and their tooltips
 local Settings = require("src/settings") -- the sliders' ranges and steps, and the default columns
-local textfit = require("src/ui/textfit") -- to size the columns label
-local InfoIcon = require("src/ui/info_icon") -- info icons after controls, and their sprite and size
+local textfit = require("src/ui/common/textfit") -- to size the columns label
+local InfoIcon = require("src/ui/common/info_icon") -- info icons after controls, and their sprite and size
 local Colour = require("src/ui/colour") -- the default bar colours, and picker values
-local Interface = require("src/ui/interface") -- whether the window is still loaded
+local Interface = require("src/ui/common/interface") -- whether the window is still loaded
 local dev = require("src/dev") -- the dev-only reset button
-local Hint = require("src/ui/hint") -- descriptions under the controls
+local Hint = require("src/ui/common/hint") -- descriptions under the controls
 
 local M = {}
 
@@ -152,7 +152,7 @@ function M.create(app)
 		end
 	end
 
-	-- Descriptions under the controls (src/ui/hint.lua).
+	-- Descriptions under the controls (src/ui/common/hint.lua).
 	local addHint = Hint.add
 
 	local FIT_TIP = "Size the overlay's width to its timers.<br>List: one column per timer, up"
@@ -209,7 +209,7 @@ function M.create(app)
 	end
 
 	-- The columns icon's tooltip (the other info icons are the view's own, from
-	-- src/ui/info_icon.lua). Tooltip:Destroy only touches its target while its window
+	-- src/ui/common/info_icon.lua). Tooltip:Destroy only touches its target while its window
 	-- is loaded, so it's safe after the client has closed the window too.
 	local function dropTips()
 		if columnTip then
@@ -221,7 +221,7 @@ function M.create(app)
 	-- The info icon sits just after the columns label's text, which changes
 	-- as the slider moves: placed by hand (not by PrettyUI's flow, which places an
 	-- inline control once, after the text as it was then). The others follow their
-	-- controls in the flow (src/ui/info_icon.lua).
+	-- controls in the flow (src/ui/common/info_icon.lua).
 	local ICON_SIZE = InfoIcon.SIZE
 	local function placeColumnIcon()
 		if not (columnIcon and columnText) then
@@ -253,7 +253,7 @@ function M.create(app)
 
 	-- True while the client still has the plugin window's interface loaded. Closing
 	-- the window unloads it, and its components must not be touched after that, not
-	-- even to read their id (src/ui/interface.lua): so the id is read at mount and
+	-- even to read their id (src/ui/common/interface.lua): so the id is read at mount and
 	-- checked by number.
 	local function loaded()
 		return view ~= nil and Interface.loaded(viewInterfaceID)
@@ -413,7 +413,7 @@ function M.create(app)
 
 		v:AddTitle("Overlay")
 		-- One checkbox per row, so an info icon can follow a label and carry what it
-		-- does (src/ui/info_icon.lua). No gap between them, as one group would have.
+		-- does (src/ui/common/info_icon.lua). No gap between them, as one group would have.
 		local function toggle(text, value, selected, onChange, tip, last)
 			return InfoIcon.checkbox(v, { text = text, value = value, selected = selected }, tip, last, {
 				onChange = app.defer(function(_, _, _, isSelected)

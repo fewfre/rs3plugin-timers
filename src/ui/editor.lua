@@ -9,11 +9,11 @@
 local Timers = require("src/timers")
 local sound = require("src/sound/controller")
 local activity = require("src/triggers/activity")
-local InfoIcon = require("src/ui/info_icon")
-local textfit = require("src/ui/textfit")
+local InfoIcon = require("src/ui/common/info_icon")
+local textfit = require("src/ui/common/textfit")
 local Colour = require("src/ui/colour")
-local FancyComboBox = require("src/ui/fancy_combo_box")
-local Hint = require("src/ui/hint") -- the special timers' descriptions
+local FancyComboBox = require("src/ui/common/fancy_combo_box")
+local Hint = require("src/ui/common/hint") -- the special timers' descriptions
 
 local M = {}
 
@@ -381,7 +381,7 @@ function M.create(app)
 		local speaker = w:AddSprite(SPEAKER_SPRITE, { inline = true, x = pad, size = SPEAKER,
 			offsetY = (InfoIcon.TEXT_ROW - SPEAKER) // 2 })
 		if speaker and speaker.root then
-			speaker.root.spriteID = SPEAKER_SPRITE -- drawn by spriteID (src/ui/info_icon.lua)
+			speaker.root.spriteID = SPEAKER_SPRITE -- drawn by spriteID (src/ui/common/info_icon.lua)
 		end
 		local currentKey = timer and timer.sound or Timers.DEFAULT_SOUND
 		-- Kept open after a pick, so sounds can be previewed one after another.

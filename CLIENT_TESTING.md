@@ -79,7 +79,7 @@ mark behaviour not yet verified in the client.
 - **PrettyUI internals**, read from its source (1.3.x; each also in 1.4.0) rather
   than its docs, so an update could change them: the `dockResize` handles
   (src/ui/overlay/resize_handles.lua), `Tooltip.attach`'s hover handlers
-  (src/ui/delayed_tooltip.lua),
+  (src/ui/common/delayed_tooltip.lua),
   `panel.dock.scroll` (its `scrollbarVisible`, and the `_onScrollWheel` handler
   wheel turns are forwarded to), `panel.dock.container`, the frame sprites
   (`panel.dock.top` ... `bottomRight`, hidden with the border),
@@ -90,6 +90,6 @@ mark behaviour not yet verified in the client.
   and a BuffBar entry's background through `handle._bar.entriesByID[handle._id]`,
   as PrettyUI's own handle methods find it. The panel and window ones are
   declared, marked internal, in `types/local.d.lua`; the combo box's are read
-  through checks in src/ui/fancy_combo_box.lua (without them, the lists work as
+  through checks in src/ui/common/fancy_combo_box.lua (without them, the lists work as
   PrettyUI's own), and the BuffBar entry through checks in src/ui/buff_bar.lua
   (without it, the buff bar entry doesn't pulse).

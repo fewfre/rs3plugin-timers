@@ -1,4 +1,4 @@
--- src/ui/info_icon.lua — The game's info icon after a control, carrying its tooltip.
+-- src/ui/common/info_icon.lua — The game's info icon after a control, carrying its tooltip.
 --
 -- Added to a PrettyUI host's flow (inline, after the control just added), so the
 -- host owns the icon and its tooltip and cleans them up with the window. Tooltips

@@ -1,4 +1,4 @@
--- src/ui/delayed_tooltip.lua — PrettyUI tooltips that wait a moment before showing.
+-- src/ui/common/delayed_tooltip.lua — PrettyUI tooltips that wait a moment before showing.
 --
 -- Not a PrettyUI component of its own: a plain `prettyui.Tooltip.attach`, given
 -- hover handlers (PrettyUI 1.3.x, `hoverHandlers`: types/local.d.lua) that start

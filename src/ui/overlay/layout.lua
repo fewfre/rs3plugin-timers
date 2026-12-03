@@ -3,11 +3,11 @@
 -- The sizes (interface units), the layouts' cells (LAYOUTS), and the arithmetic
 -- that build, layout, and the resize checks in src/ui/overlay/overlay.lua share, so
 -- they agree, and the plugin window's "Auto-fit width" (fitWidth). Measures text
--- (src/ui/textfit.lua) but builds nothing.
+-- (src/ui/common/textfit.lua) but builds nothing.
 
 local Timers = require("src/timers") -- names and countdowns, to measure
 local Settings = require("src/settings") -- the default width and columns
-local textfit = require("src/ui/textfit")
+local textfit = require("src/ui/common/textfit")
 
 local M = {}
 

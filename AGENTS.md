@@ -33,8 +33,10 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
   (`app.settings`) in `src/settings_actions.lua`.
 - `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them,
   and main.lua does what the timers do with the time), `triggers/` (what restarts timers),
-  `sound/`, and `ui/` (`ui/overlay/` splits the overlay: the panel, its cells, its layout
-  arithmetic, notices, menus). DEVELOPMENT.md's Layout section lists every file.
+  `sound/`, and `ui/` (`ui/overlay/` splits the overlay: the panel, its band, its
+  contents and cells, its layout arithmetic, notices, menus; `ui/common/` holds the
+  generic UI helpers, which know nothing of timers). DEVELOPMENT.md's Layout section
+  lists every file.
 - Modules `require` the modules they use; `app` (main.lua) carries only the session's
   state, actions, and callbacks, and each module's "app fields used" comment lists what it
   reads.
@@ -218,7 +220,7 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 
 ### Controls
 - `AddSprite` (PrettyUI 1.3.0's Sprite) sets `root.sprite`, which the client doesn't draw:
-  set `root.spriteID` too (src/ui/info_icon.lua does).
+  set `root.spriteID` too (src/ui/common/info_icon.lua does).
 - A Slider places its handle from its track's width when made, before the client has
   sized a full-width track, and again only when its value changes: at its max the handle
   didn't show. src/ui/plugin_window.lua sets each slider to another value and back a tick

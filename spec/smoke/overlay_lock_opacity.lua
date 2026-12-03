@@ -34,6 +34,24 @@ assert(d.front == FRONT, "drag layer raised after PrettyUI's drag")
 -- PrettyUI moved the panel (Alt-drag, or held on screen): the drag layer follows
 PANEL.root.x = 300; logic()
 assert(d.x == 300 + 4, "drag layer follows the panel: " .. d.x)
+-- rebuilt mid-drag (here, Compact ticked in the plugin window): the drag ends where
+-- it got to, saved, and the new panel and drag layer are there, over the band
+do local compactBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.compact ~= nil then compactBox = a end end
+  MOUSE.x, MOUSE.y = 100, 130
+  d.hooks[ui.Hook.ONCLICK](d, 50, 6)
+  MOUSE.x, MOUSE.y = 120, 140
+  d.hooks[ui.Hook.ONHOLD](d, 0, 0)
+  assert(PANEL.root.x == 320 and PANEL.root.y == 100 and d.width == LAYER.width, "dragging: " .. PANEL.root.x)
+  local oldPanel = PANEL
+  compactBox:click("compact"); ticks(3)
+  local s = db["persistent-timers-settings"]
+  assert(PANEL ~= oldPanel and s.overlayCompact == true, "rebuilt")
+  assert(s.overlayX == 320 and s.overlayY == 100 and PANEL.root.x == 320 and PANEL.root.y == 100,
+    "where the drag got to is saved, and the new panel is there: " .. tostring(s.overlayX) .. "," .. tostring(s.overlayY))
+  local nd = dragLayer()
+  assert(d.dead and nd and nd ~= d and nd.x == 320 + 4 and nd.y == 100 + 4 and nd.height == 26, "a new drag layer, over the band")
+  compactBox:click("compact"); ticks(3)
+  d = dragLayer() end
 -- locked: no drag layer (and a click on a stale one does nothing)
 ---@diagnostic disable-next-line: missing-fields
 var.VarPlayer.TOPLEVEL_V2_CUSTOMIZATION_LOCK = { value = 1 }

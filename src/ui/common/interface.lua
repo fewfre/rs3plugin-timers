@@ -1,4 +1,4 @@
--- src/ui/interface.lua — Whether a game interface is still loaded, by its number.
+-- src/ui/common/interface.lua — Whether a game interface is still loaded, by its number.
 --
 -- A component of an unloaded interface must not be touched, not even to read its
 -- id (PrettyUI's rule): that can crash the client, past any pcall. Logging out

@@ -1,4 +1,4 @@
--- src/ui/hint.lua — Descriptions under controls, read as secondary to the labels and
+-- src/ui/common/hint.lua — Descriptions under controls, read as secondary to the labels and
 -- values: the grey of the game's own secondary text (its news panel's category and
 -- date lines, under F0BE79 titles and E3D7CF body text; sampled from a screenshot,
 -- Nov 2026), a size smaller than the labels. The plugin window's and the edit

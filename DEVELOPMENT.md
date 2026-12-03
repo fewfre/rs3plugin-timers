@@ -88,7 +88,9 @@ persistent-timers/
       list.lua           # the alarm sounds offered, and the fallbacks (data only)
     ui/
       overlay/             # the always-visible PrettyUI Panel of timers:
-        overlay.lua        #   building it, dragging, resizing, refreshing
+        overlay.lua        #   the panel: building it, its height, resizing, its frame, menus, its tick
+        band.lua           #   the header or thin bar along its top, and dragging the overlay by it
+        contents.lua       #   what scrolls: the cells, the notice line, the empty text, the click catcher
         cells.lua          #   one timer's cell: built, placed, kept up to date
         components.lua     #   the native parts and labels both build with
         layout.lua         #   its layouts, how cells fit a width, and "Auto-fit width"
@@ -96,16 +98,17 @@ persistent-timers/
         menus.lua          #   a timer's action menu, and the layout menu
         resize_handles.lua #   width-only resizing (PrettyUI's resize handles, changed)
       editor.lua           # PrettyUI add/edit Window
-      fancy_combo_box.lua  # PrettyUI's combo box with our list fixes (filtering, closing, icons)
-      delayed_tooltip.lua  # PrettyUI tooltips that wait a moment before showing
       plugin_window.lua    # the plugin window, from the ribbon icon (ContentLayerReady -> SimpleView)
       popup.lua            # movable "timer finished" popup (PrettyUI Window)
       buff_bar.lua         # finished timers in the game's buff/debuff bars (PrettyUI BuffBar)
       colour.lua           # bar colours and the finished-timer pulse (pure)
-      interface.lua        # whether a game interface is still loaded
-      textfit.lua          # cut labels to a pixel width with "..."
-      info_icon.lua        # the game's info icon after a control, carrying its tooltip
-      hint.lua             # descriptions under controls, in the game's secondary grey
+      common/              # generic UI helpers, nothing timer-specific:
+        textfit.lua        #   cut labels to a pixel width with "..."
+        info_icon.lua      #   the game's info icon after a control, carrying its tooltip
+        hint.lua           #   descriptions under controls, in the game's secondary grey
+        fancy_combo_box.lua #  PrettyUI's combo box with our list fixes (filtering, closing, icons)
+        delayed_tooltip.lua #  PrettyUI tooltips that wait a moment before showing
+        interface.lua      #   whether a game interface is still loaded
   spec/run.lua           # runs every spec
   spec/*_spec.lua        # offline tests of the pure modules (timers, settings and colours; the clock)
   spec/ui_smoke.lua      # headless run of main.lua against a mocked client + PrettyUI:

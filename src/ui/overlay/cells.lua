@@ -14,7 +14,7 @@
 local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout")
 local Colour = require("src/ui/colour") -- bar colours and the finished-timer pulse
-local textfit = require("src/ui/textfit")
+local textfit = require("src/ui/common/textfit")
 local Components = require("src/ui/overlay/components")
 
 local M = {}
