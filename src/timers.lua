@@ -27,6 +27,8 @@ local HOUR, MIN, SEC = 3600, 60, 1
 -- are silent, as in Alt1. The model and the editor's sound list both use it.
 Timers.DEFAULT_SOUND = ""
 
+---@alias TimerKind "logout"|"xp"|"alarm"
+
 ---@class Timer
 ---@field name string "" shows the duration instead (Timers.displayName)
 ---@field length number seconds
@@ -39,10 +41,13 @@ Timers.DEFAULT_SOUND = ""
 ---@field fillColour string? bar colour while running, "RRGGBB" (nil: the default)
 ---@field doneColour string? bar colour once finished, "RRGGBB" (nil: the default)
 ---@field buffBar "buff"|"debuff"|nil the game bar it shows in once finished (src/ui/buff_bar.lua)
----@field restartOn "activity"|"xp"|nil what restarts it (Timers.RESTART_ON: src/triggers/)
----@field xpSkill string? an XP timer's skill (a Timers.SKILLS key; nil: any skill)
----@field repeats boolean starts its next round as soon as it finishes (never with restartOn)
+---@field repeats boolean starts its next round as soon as it finishes (never for a logout or XP timer)
 ---@field repeatSound boolean once finished, its alarm plays every Timers.SOUND_EVERY s until dismissed
+---@field kind TimerKind? what sort of timer it is (Timers.KINDS); nil: a plain one
+---@field xpSkill string? an XP timer's skill (a Timers.SKILLS key; nil: any skill)
+---@field atMinute integer? an alarm's time of day, minutes past 00:00 UTC
+---@field atDay integer? an alarm's day, 0 (Sunday) to 6; nil: every day
+---@field aligning boolean? an alarm waiting for the time, to be placed then (not saved; Timers.align)
 
 -- Create a fresh timer. `length` is the total duration in seconds.
 -- A blank name is kept blank: Timers.displayName shows the duration instead.
@@ -54,7 +59,8 @@ function Timers.new(name, length)
 		remaining = math.max(0, length or 0),
 		paused = false,
 		-- Starts its next round as soon as it finishes (after the alarm), keeping its
-		-- rhythm (Timers.tick, settle). Never with `restartOn`, which restarts it already.
+		-- rhythm (Timers.tick, settle). Never for a timer with a trigger
+		-- (Timers.restartOn), which restarts it already; always for an alarm.
 		repeats = false,
 		notify = false,
 		pulse = false,
@@ -68,11 +74,8 @@ function Timers.new(name, length)
 		-- finished (Timers.BUFF_BARS).
 		fillColour = nil,
 		doneColour = nil,
-		-- What restarts it (Timers.RESTART_ON), nil for nothing: "activity" for the
-		-- plugin window's "Add logout timer" (it finishes before the game's idle
-		-- logout), "xp" for its "Add XP timer". Set only on such a preset; the add
-		-- window keeps it when saving one (actions.saveTimer).
-		restartOn = nil,
+		-- What sort of timer it is (Timers.KINDS), nil for a plain one.
+		kind = nil,
 		-- An XP timer's skill (Timers.SKILLS), nil for any: only XP in it restarts it.
 		xpSkill = nil,
 	}
@@ -81,15 +84,117 @@ end
 -- How often "Repeat sound until dismissed" plays the alarm again, in seconds.
 Timers.SOUND_EVERY = 5
 
+---------------------------------------------------------------- kinds ----
+-- What sort of timer it is (`kind`), nil for a plain one. Set when it's made from
+-- one of the plugin window's presets, and kept when the add window saves it
+-- (actions.saveTimer):
+--   "logout"  "Add logout timer": starts over on any player activity, finishing
+--             before the game's idle logout (src/triggers/activity.lua);
+--   "xp"      "Add XP timer": starts over on an XP gain, in its `xpSkill` if set
+--             (src/triggers/xp.lua);
+--   "alarm"   "Add alarm": goes off at a time of day, `atMinute`, every day or on
+--             its `atDay` (below).
+-- A kind's own fields are kept only on a timer of that kind (Timers.normalise).
+Timers.KINDS = { logout = true, xp = true, alarm = true }
+
+-- What restarts a timer of a kind that restarts on something: its trigger, a key
+-- of main.lua's restartSources (checked at load). Such a timer counts from login:
+-- it starts over at load, clock catch-ups skip it, and it never repeats (its
+-- trigger restarts it already).
+Timers.TRIGGERS = { logout = "activity", xp = "xp" }
+
+-- The trigger that restarts `t` (a Timers.TRIGGERS value), or nil.
+function Timers.restartOn(t)
+	return Timers.TRIGGERS[t.kind]
+end
+
+-------------------------------------------------------------- alarms ----
+-- An alarm goes off at a time of day (UTC, the game's time), every day or once a
+-- week on its day: a repeating timer a day or a week long, placed to end then
+-- (Timers.align). Its rounds then keep step as any repeating timer's do, across
+-- logouts too. It can't be restarted: it follows the clock. Paused, it's off (it
+-- doesn't go off); resumed, it's placed at its next time again (main.lua).
+
+Timers.DAY, Timers.WEEK = 24 * HOUR, 7 * 24 * HOUR
+
+-- The plugin window's presets: the game's daily reset (00:00 UTC) and weekly reset
+-- (Wednesday, 00:00 UTC).
+Timers.RESETS = {
+	daily = { name = "Daily reset", atMinute = 0 },
+	weekly = { name = "Weekly reset", atMinute = 0, atDay = 3 },
+}
+
+function Timers.isAlarm(t)
+	return t.kind == "alarm"
+end
+
+-- `v` as a whole number from `low` to `high`, else nil. PersistentDB gives numbers
+-- back as floats (425.0), so a whole float counts.
+local function wholeIn(v, low, high)
+	v = tonumber(v)
+	v = v and math.tointeger(v)
+	return v and v >= low and v <= high and v or nil
+end
+-- A valid time of day (whole minutes, 0 to 23:59), else nil.
+local function cleanMinute(v)
+	return wholeIn(v, 0, 24 * 60 - 1)
+end
+-- A valid day (0, Sunday, to 6), else nil (every day).
+local function cleanDay(v)
+	return wholeIn(v, 0, 6)
+end
+
+-- An alarm's round: a day, or a week for one with a day.
+function Timers.alarmPeriod(t)
+	return t.atDay and Timers.WEEK or Timers.DAY
+end
+
+-- Seconds from `now` (Unix seconds) to an alarm's next time: more than 0, at most
+-- its period. 1 Jan 1970 was a Thursday, so a week's phase counts from 4 days in.
+function Timers.untilAlarm(t, now)
+	local period = Timers.alarmPeriod(t)
+	local target = (t.atDay or 0) * Timers.DAY + t.atMinute * MIN
+	local phase = t.atDay and (now + 4 * Timers.DAY) % Timers.WEEK or now % Timers.DAY
+	local left = (target - phase) % period
+	return left > 0 and left or period
+end
+
+-- A new alarm, waiting to be placed (Timers.align) once it's saved.
+---@return Timer
+function Timers.newAlarm(name, atMinute, atDay)
+	local t = Timers.new(name, 0)
+	t.kind = "alarm"
+	t.atMinute = cleanMinute(atMinute) or 0
+	t.atDay = cleanDay(atDay)
+	t.length = Timers.alarmPeriod(t)
+	t.remaining = t.length
+	t.repeats = true
+	t.aligning = true
+	return t
+end
+
+-- Place an alarm at its next time from `now` (Unix seconds). With `now` nil (the
+-- time unknown), a running one waits until it's known (Timers.settle places it
+-- then). An alarm waits only so (`aligning`): a saved end (`endsAt`, kept while it
+-- waits) is only when it was due, which tells settle whether it went off while
+-- away. A paused one stays paused; resuming places it again.
+function Timers.align(t, now)
+	t.length = Timers.alarmPeriod(t)
+	if now then
+		t.remaining = Timers.untilAlarm(t, now)
+		t.endsAt, t.aligning = nil, nil
+	elseif t.paused then
+		-- Placed when resumed; never shown as finished (a save left with nothing:
+		-- the full length).
+		t.remaining = t.remaining > 0 and math.min(t.remaining, t.length) or t.length
+	else
+		t.remaining = t.length
+		t.aligning = true
+	end
+end
+
 -- Where a finished timer can show in the game's own bars (src/ui/buff_bar.lua).
 Timers.BUFF_BARS = { buff = true, debuff = true }
-
--- What can restart a timer (its `restartOn`): "activity", any player input
--- (src/triggers/activity.lua); "xp", an XP gain (in its `xpSkill`, else any skill:
--- src/triggers/xp.lua). Such a timer
--- counts from login: it starts over at load, and clock catch-ups skip it. Each
--- needs its module in main.lua's restartSources (checked at load).
-Timers.RESTART_ON = { activity = true, xp = true }
 
 -- The skills an XP timer can watch, in the editor's order: the key is the
 -- SkillType name, `id` its number (the official docs' SkillType, which
@@ -131,10 +236,10 @@ for _, skill in ipairs(Timers.SKILLS) do
 	Timers.SKILL_BY_KEY[skill.key] = skill
 end
 
--- A valid xpSkill for a timer that restarts on `restartOn`: `key` for an XP timer
--- and a known skill, else nil (any skill).
-local function cleanSkill(restartOn, key)
-	return restartOn == "xp" and Timers.SKILL_BY_KEY[key] and key or nil
+-- A valid xpSkill for a timer of `kind`: `key` for an XP timer and a known skill,
+-- else nil (any skill).
+local function cleanSkill(kind, key)
+	return kind == "xp" and Timers.SKILL_BY_KEY[key] and key or nil
 end
 
 -- A bar colour as stored (src/ui/colour.lua): six hex digits, upper case ("2F5F7F"),
@@ -160,9 +265,10 @@ function Timers.isPaused(t)
 end
 
 -- Loaded running, waiting for the time to be known: `endsAt` (wall seconds) is set
--- and `remaining` isn't real yet. Timers.settle ends the wait.
+-- and `remaining` isn't real yet. Timers.settle ends the wait. (An alarm waits to
+-- be placed, `aligning`, with or without an `endsAt`: Timers.align.)
 function Timers.isWaiting(t)
-	return t.endsAt ~= nil
+	return t.endsAt ~= nil or t.aligning == true
 end
 
 -- True while the timer is counting down (not paused, not finished).
@@ -219,7 +325,7 @@ end
 
 -- (Not while waiting: what's left isn't known yet.)
 function Timers.pause(t)
-	if t.remaining > 0 and not Timers.isWaiting(t) then
+	if Timers.canPause(t) then
 		t.paused = true
 	end
 end
@@ -235,7 +341,7 @@ function Timers.restart(t)
 	t.endsAt = nil
 end
 
--- Restart the timers that restart on `trigger` (a Timers.RESTART_ON key) and are
+-- Restart the timers that restart on `trigger` (a Timers.TRIGGERS value) and are
 -- counting or finished (paused ones stay as they are), as it happens. `accepts(t)`
 -- (optional) narrows it further (an XP timer's skill). Returns the ones that had
 -- finished (a list, maybe empty), so the caller can redraw at once and take them
@@ -243,7 +349,7 @@ end
 function Timers.restartAllOn(list, trigger, accepts)
 	local wereDone = {}
 	for _, t in ipairs(list) do
-		if t.restartOn == trigger and not t.paused and t.remaining < t.length
+		if Timers.restartOn(t) == trigger and not t.paused and t.remaining < t.length
 			and (not accepts or accepts(t)) then
 			if t.remaining <= 0 then
 				wereDone[#wereDone + 1] = t
@@ -257,7 +363,7 @@ end
 -- Whether any timer in the list restarts on `trigger`.
 function Timers.anyRestartOn(list, trigger)
 	for _, t in ipairs(list) do
-		if t.restartOn == trigger then
+		if Timers.restartOn(t) == trigger then
 			return true
 		end
 	end
@@ -281,9 +387,11 @@ function Timers.move(list, timer, delta)
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,
--- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound?, xpSkill? }
--- (sound nil keeps the current one; xpSkill counts only for an XP timer). A timer
--- with `restartOn` starts over, as at its trigger (a paused one stays paused).
+-- repeats, repeatSound, fillColour?, doneColour?, buffBar?, sound?, xpSkill?,
+-- atMinute?, atDay? } (sound nil keeps the current one; xpSkill counts only for an
+-- XP timer; atMinute and atDay only for an alarm, which the caller then places with
+-- Timers.align: length and repeats don't apply to it). A timer with a trigger
+-- (Timers.restartOn) starts over, as at its trigger (a paused one stays paused).
 -- Otherwise, like Alt1, which kept the start time: elapsed time is kept when the
 -- length changes. A timer whose new length is
 -- already used up finishes there and then (paused or not): returns true, so the
@@ -295,16 +403,23 @@ function Timers.applyEdit(t, fields)
 	t.name = Timers.cleanName(fields.name) or ""
 	t.notify = fields.notify == true
 	t.pulse = fields.pulse == true
-	t.repeats = fields.repeats == true and not t.restartOn
+	t.repeats = fields.repeats == true and not Timers.restartOn(t)
 	t.repeatSound = fields.repeatSound == true
 	t.fillColour = Timers.cleanColour(fields.fillColour)
 	t.doneColour = Timers.cleanColour(fields.doneColour)
 	t.buffBar = Timers.BUFF_BARS[fields.buffBar] and fields.buffBar or nil
-	t.xpSkill = cleanSkill(t.restartOn, fields.xpSkill)
+	t.xpSkill = cleanSkill(t.kind, fields.xpSkill)
 	if fields.sound ~= nil then
 		t.sound = fields.sound
 	end
-	if t.restartOn then
+	if Timers.isAlarm(t) then
+		t.atMinute = cleanMinute(fields.atMinute) or t.atMinute or 0
+		t.atDay = cleanDay(fields.atDay)
+		t.length = Timers.alarmPeriod(t)
+		t.repeats = true
+		return false
+	end
+	if Timers.restartOn(t) then
 		local paused = t.paused
 		t.length = fields.length or t.length
 		Timers.restart(t)
@@ -344,11 +459,18 @@ end
 -- The time is known (`now`, wall seconds): every waiting timer gets what's left of
 -- it (its end less now, at most its length) and stops waiting. Returns those that
 -- ran out while away, to fire their finishes (a repeating one is then in the
--- round it would be in by now).
+-- round it would be in by now). An alarm is placed at its next time; it finishes
+-- (once) if its saved end has passed.
 function Timers.settle(list, now)
 	local finished = {}
 	for _, t in ipairs(list) do
-		if Timers.isWaiting(t) then
+		if Timers.isAlarm(t) and Timers.isWaiting(t) then
+			local missed = t.endsAt ~= nil and t.endsAt <= now
+			Timers.align(t, now)
+			if missed then
+				finished[#finished + 1] = t
+			end
+		elseif Timers.isWaiting(t) then
 			local left = t.endsAt - now
 			t.endsAt = nil
 			if left <= 0 or t.length <= 0 then -- a zero-length one is over at once
@@ -472,6 +594,23 @@ function Timers.parseDuration(hoursText, minutesText, secondsText)
 	return math.min(total, Timers.MAX_LENGTH)
 end
 
+-- Parse an alarm's hours and minutes text (UTC) into minutes past 00:00. Blank
+-- counts as 0. Returns the minutes, or nil plus a message for the user.
+function Timers.parseTimeOfDay(hoursText, minutesText)
+	local function whole(text)
+		text = (text or ""):match("^%s*(.-)%s*$")
+		if text == "" then
+			return 0
+		end
+		return text:match("^%d+$") and tonumber(text) or nil
+	end
+	local h, m = whole(hoursText), whole(minutesText)
+	if not h or not m or h > 23 or m > 59 then
+		return nil, "The time must be 00:00 to 23:59"
+	end
+	return h * 60 + m
+end
+
 -- Clean a typed timer name: strip ui.Text markup (<col=..>, <br>) and stray
 -- angle brackets, and trim spaces. Returns nil for a blank result.
 function Timers.cleanName(name)
@@ -483,9 +622,22 @@ function Timers.cleanName(name)
 	return name ~= "" and name or nil
 end
 
--- Name shown for a timer: its own, or its duration like Alt1 ("1h 30m").
+-- An alarm's label, for a blank name: the reset it's at ("Daily reset",
+-- Timers.RESETS), else its time ("Daily 07:05 UTC", "Mon 07:05 UTC").
+function Timers.alarmLabel(t)
+	local at = t.atMinute or 0
+	for _, reset in pairs(Timers.RESETS) do
+		if reset.atMinute == at and reset.atDay == t.atDay then
+			return reset.name
+		end
+	end
+	return (t.atDay and WEEKDAYS[t.atDay + 1] or "Daily") .. " " .. pad2(at // 60) .. ":" .. pad2(at % 60) .. " UTC"
+end
+
+-- Name shown for a timer: its own, or its duration like Alt1 ("1h 30m"); an
+-- alarm's, its time.
 function Timers.displayName(t)
-	return Timers.cleanName(t.name) or Timers.initialLabel(t.length)
+	return Timers.cleanName(t.name) or (Timers.isAlarm(t) and Timers.alarmLabel(t)) or Timers.initialLabel(t.length)
 end
 
 ----------------------------------------------------------- persistence ----
@@ -514,6 +666,7 @@ function Timers.normalise(list)
 		if type(t) == "table" then
 			local length = math.max(0, finite(t.length) or 0)
 			local paused = t.paused == true
+			local kind = Timers.KINDS[t.kind] and t.kind or nil
 			local endsAt = not paused and finite(t.endsAt) or nil
 			out[#out + 1] = {
 				name = type(t.name) == "string" and t.name or "",
@@ -528,17 +681,25 @@ function Timers.normalise(list)
 				fillColour = Timers.cleanColour(t.fillColour),
 				doneColour = Timers.cleanColour(t.doneColour),
 				buffBar = Timers.BUFF_BARS[t.buffBar] and t.buffBar or nil,
-				restartOn = Timers.RESTART_ON[t.restartOn] and t.restartOn or nil,
-				xpSkill = cleanSkill(t.restartOn, t.xpSkill),
-				repeats = t.repeats == true and not Timers.RESTART_ON[t.restartOn],
+				kind = kind,
+				xpSkill = cleanSkill(kind, t.xpSkill),
+				repeats = t.repeats == true and not Timers.TRIGGERS[kind],
 				repeatSound = t.repeatSound == true,
 			}
+			local loaded = out[#out]
+			if kind == "alarm" then
+				-- An alarm: a day or a week long, repeating. A running one waits to be
+				-- placed once the time is known (settle), its saved end (if any) kept as
+				-- when it was due; a paused one keeps what it had left, as shown.
+				loaded.atMinute, loaded.atDay = cleanMinute(t.atMinute) or 0, cleanDay(t.atDay)
+				loaded.repeats = true
+				Timers.align(loaded, nil)
+			end
 			-- A timer that restarts on something counts from login (for activity,
 			-- logging in resets the game's idle timer): it starts over at load, so
 			-- neither the time away nor its end time counts. A paused one keeps what it
 			-- had left, as paused timers do.
-			local loaded = out[#out]
-			if loaded.restartOn and not paused then
+			if Timers.restartOn(loaded) and not paused then
 				loaded.endsAt = nil
 				loaded.remaining = length
 			end
@@ -566,13 +727,15 @@ function Timers.toStored(list, now, nowFor)
 			fillColour = t.fillColour,
 			doneColour = t.doneColour,
 			buffBar = t.buffBar,
-			restartOn = t.restartOn,
+			kind = t.kind,
 			xpSkill = t.xpSkill,
 			repeats = t.repeats == true,
 			repeatSound = t.repeatSound == true,
+			atMinute = t.atMinute,
+			atDay = t.atDay,
 		}
 		local at = now and nowFor and nowFor(t) or now
-		local endsAt = t.endsAt or (at and Timers.isRunning(t) and at + t.remaining) or nil
+		local endsAt = t.endsAt or (at and not t.aligning and Timers.isRunning(t) and at + t.remaining) or nil
 		if endsAt then
 			entry.endsAt = string.format("%.3f", endsAt)
 		else

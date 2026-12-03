@@ -254,10 +254,11 @@ ok_(Colour.fillOf(nil, nil) == Colour.DEFAULT_FILL and Colour.doneOf({}, {}) == 
   "fillOf / doneOf: the timer's own, else the settings', else the built-in")
 ok_(Colour.rgba("2F5F7F") == 0x2F5F7FFF and Colour.rgba("2F5F7F", 0xCC) == 0x2F5F7FCC
   and Colour.hex(0x2F5F7FCC) == "2F5F7F", "rgba / hex")
--- activity timers (logout timers): restart on activity, start over at load
+-- logout timers: restart on activity, start over at load
 do
   local a, b, c, d = T.new("a", 600), T.new("b", 600), T.new("c", 600), T.new("d", 600)
-  a.restartOn, b.restartOn, c.restartOn = "activity", "activity", "activity"
+  a.kind, b.kind, c.kind = "logout", "logout", "logout"
+  ok_(T.restartOn(a) == "activity" and T.restartOn(d) == nil, "restartOn: a logout timer's trigger, none for others")
   a.remaining, b.remaining, c.remaining, d.remaining = 100, 0, 50, 100
   c.paused = true
   local done = T.restartAllOn({ a, b, c, d }, "activity")
@@ -272,18 +273,20 @@ do
     and T.anyRestartOn({ a }, "xp") == false, "anyRestartOn")
   a.remaining = 10
   local stored = T.toStored({ a, d }, 1000)
-  ok_(stored[1].restartOn == "activity" and stored[2].restartOn == nil, "toStored: restartOn kept, none for others")
+  ok_(stored[1].kind == "logout" and stored[2].kind == nil, "toStored: kind kept, none for others")
   local loaded = T.normalise(stored)
-  ok_(loaded[1].restartOn == "activity" and loaded[1].remaining == 600 and not T.isWaiting(loaded[1]),
-    "normalise: an activity timer starts over, not waiting")
-  ok_(loaded[2].restartOn == nil and T.isWaiting(loaded[2]), "normalise: others wait as before")
-  ok_(T.normalise({ { name = "x", length = 60, restartOn = "bogus" } })[1].restartOn == nil,
-    "normalise: an unknown trigger is dropped")
-  ok_(T.normalise({ { name = "x", length = 60, restartOn = "xp" } })[1].restartOn == "xp",
+  ok_(loaded[1].kind == "logout" and loaded[1].remaining == 600 and not T.isWaiting(loaded[1]),
+    "normalise: a logout timer starts over, not waiting")
+  ok_(loaded[2].kind == nil and T.isWaiting(loaded[2]), "normalise: others wait as before")
+  ok_(T.normalise({ { name = "x", length = 60, kind = "bogus" } })[1].kind == nil,
+    "normalise: an unknown kind is dropped")
+  ok_(T.normalise({ { name = "x", length = 60, kind = "xp" } })[1].kind == "xp",
     "normalise: an XP timer is kept")
+  ok_(T.normalise({ { name = "x", length = 60, atMinute = 5, atDay = 2 } })[1].atMinute == nil,
+    "normalise: an alarm's fields dropped from a timer that isn't one")
   -- an XP timer's skill: kept only for an XP timer and a known skill
-  local sk = T.normalise({ { length = 60, restartOn = "xp", xpSkill = "FLETCHING" },
-    { length = 60, restartOn = "xp", xpSkill = "COMBAT" }, { length = 60, restartOn = "activity", xpSkill = "FLETCHING" } })
+  local sk = T.normalise({ { length = 60, kind = "xp", xpSkill = "FLETCHING" },
+    { length = 60, kind = "xp", xpSkill = "COMBAT" }, { length = 60, kind = "logout", xpSkill = "FLETCHING" } })
   ok_(sk[1].xpSkill == "FLETCHING" and sk[2].xpSkill == nil and sk[3].xpSkill == nil,
     "normalise: xpSkill kept for an XP timer's known skill, else any")
   ok_(T.toStored({ sk[1] })[1].xpSkill == "FLETCHING", "toStored: xpSkill kept")
@@ -293,16 +296,16 @@ do
   ok_(sk[1].xpSkill == nil, "applyEdit: no skill is any skill")
   T.applyEdit(sk[3], { name = "x", length = 60, xpSkill = "MINING" })
   ok_(sk[3].xpSkill == nil, "applyEdit: only an XP timer takes a skill")
-  -- saving a timer with restartOn starts it over, whatever its state; paused stays paused
+  -- saving a timer with a trigger starts it over, whatever its state; paused stays paused
   sk[1].remaining, sk[1].paused = 20, true
-  eq(T.applyEdit(sk[1], { name = "x", length = 90 }), false, "applyEdit: a restartOn timer doesn't finish")
-  ok_(sk[1].length == 90 and sk[1].remaining == 90 and sk[1].paused, "applyEdit: a paused restartOn timer starts over, paused")
+  eq(T.applyEdit(sk[1], { name = "x", length = 90 }), false, "applyEdit: an XP timer doesn't finish")
+  ok_(sk[1].length == 90 and sk[1].remaining == 90 and sk[1].paused, "applyEdit: a paused XP timer starts over, paused")
   sk[1].paused = false
   T.applyEdit(sk[1], { name = "x", length = 90 })
-  ok_(sk[1].remaining == 90 and not sk[1].paused, "applyEdit: a running restartOn timer keeps running")
+  ok_(sk[1].remaining == 90 and not sk[1].paused, "applyEdit: a running XP timer keeps running")
   sk[3].remaining = 0
   T.applyEdit(sk[3], { name = "x", length = 30 })
-  ok_(sk[3].length == 30 and sk[3].remaining == 30, "applyEdit: a finished restartOn timer starts over too")
+  ok_(sk[3].length == 30 and sk[3].remaining == 30, "applyEdit: a finished logout timer starts over too")
   ok_(#T.SKILLS == 29, "29 skills")
   local seenIds = {}
   for _, s in ipairs(T.SKILLS) do seenIds[s.id] = true end
@@ -312,7 +315,7 @@ do
   -- restartAllOn with a filter, as src/triggers/xp.lua's matches gives it
   local xp = require("src/triggers/xp")
   local fl, anyXp = T.new("f", 100), T.new("a", 100)
-  fl.restartOn, fl.xpSkill, anyXp.restartOn = "xp", "FLETCHING", "xp"
+  fl.kind, fl.xpSkill, anyXp.kind = "xp", "FLETCHING", "xp"
   fl.remaining, anyXp.remaining = 10, 10
   local attack = { [0] = true }
   T.restartAllOn({ fl, anyXp }, "xp", function(t) return xp.matches(t, attack) end)
@@ -370,13 +373,13 @@ do
   T.applyEdit(g, { name = "g", length = 60 })
   eq(g.remaining, 0, "repeat left off: a finished timer stays finished")
   local lo = T.new("lo", 60)
-  lo.restartOn = "activity"
+  lo.kind = "logout"
   T.applyEdit(lo, { name = "lo", length = 60, repeats = true, repeatSound = true })
   ok_(lo.repeats == false and lo.repeatSound == true, "a logout timer never repeats; its alarm can")
   local n = T.normalise(T.toStored({ (function() local x = T.new("s", 60); x.repeats, x.repeatSound = true, true; return x end)() }))
   ok_(n[1].repeats and n[1].repeatSound, "repeat and repeated alarm: stored and loaded")
-  local n2 = T.normalise({ { length = 60, repeats = true, restartOn = "xp" }, { length = 60, repeats = "yes" } })
-  ok_(not n2[1].repeats and not n2[2].repeats and not n2[2].repeatSound, "normalise: no repeat with restartOn; bad values off")
+  local n2 = T.normalise({ { length = 60, repeats = true, kind = "xp" }, { length = 60, repeats = "yes" } })
+  ok_(not n2[1].repeats and not n2[2].repeats and not n2[2].repeatSound, "normalise: no repeat for an XP timer; bad values off")
 end
 
 -- end times, for the compact tooltip: UTC, the day added when it isn't today
@@ -424,6 +427,90 @@ do
     eq(back[key], value, "settings: round trip keeps " .. key)
   end
   eq(set.defaultFillColour, "AABBCC", "settings: colours upper case")
+end
+
+-- alarms: a time of day (UTC), daily or weekly; 1796169600 is Wed 2 Dec 2026, 00:00 UTC
+do
+  local WED = 1796169600
+  local daily = T.newAlarm("", 7 * 60 + 5) -- 07:05 every day
+  local weekly = T.newAlarm("Weekly reset", 0, 3) -- Wednesday 00:00
+  ok_(T.isAlarm(daily) and not T.isAlarm(T.new("x", 10)), "isAlarm")
+  eq(daily.length, T.DAY, "daily: a day long")
+  eq(weekly.length, T.WEEK, "weekly: a week long")
+  ok_(daily.repeats and T.isWaiting(daily), "new: repeats, waits to be placed")
+  eq(T.displayName(daily), "Daily 07:05 UTC", "blank name: its time")
+  eq(T.alarmLabel(weekly), "Weekly reset", "label: at the weekly reset, its name")
+  eq(T.alarmLabel(T.newAlarm("", 0)), "Daily reset", "label: at the daily reset, its name")
+  eq(T.alarmLabel(T.newAlarm("", 0, 1)), "Mon 00:00 UTC", "label: another day, its time")
+  eq(T.untilAlarm(daily, WED), 7 * 3600 + 5 * 60, "daily: later today")
+  eq(T.untilAlarm(daily, WED + 8 * 3600), T.DAY - 55 * 60, "daily: past, so tomorrow")
+  eq(T.untilAlarm(weekly, WED), T.WEEK, "weekly: exactly now, so next week")
+  eq(T.untilAlarm(weekly, WED - 60), 60, "weekly: Tuesday 23:59, a minute")
+  eq(T.untilAlarm(weekly, WED + 1), T.WEEK - 1, "weekly: just past")
+  eq(T.untilAlarm(T.newAlarm("", 0, 0), WED), 4 * T.DAY, "Sunday from Wednesday: 4 days")
+  -- placed: counts down, finishes, and goes straight on to its next time
+  T.align(weekly, WED - 10)
+  ok_(not T.isWaiting(weekly) and weekly.remaining == 10, "align: placed")
+  eq(T.tick(weekly, 10), true, "finishes at its time")
+  eq(weekly.remaining, T.WEEK, "then a week to the next")
+  -- paused, it's off; align (an edit) keeps it paused, with what's left from then
+  ok_(T.canPause(weekly), "an alarm can pause")
+  T.pause(weekly)
+  ok_(weekly.paused and not T.tick(weekly, 60) and weekly.remaining == T.WEEK, "paused: it doesn't count")
+  T.align(weekly, WED + 60)
+  ok_(weekly.paused and not T.isWaiting(weekly) and weekly.remaining == T.WEEK - 60, "align: still paused")
+  T.align(weekly, nil)
+  ok_(weekly.paused and not T.isWaiting(weekly), "align, time unknown: paused, not waiting")
+  -- resumed (main.lua places it again); with the time unknown, it waits
+  T.resume(weekly)
+  T.align(weekly, nil)
+  ok_(T.isWaiting(weekly), "align, time unknown: waits")
+  -- saved: by its end; loaded: waits, then settle places it, finishing if its end passed
+  T.align(daily, WED)
+  local stored = T.toStored({ daily, weekly }, WED)
+  eq(stored[1].endsAt, string.format("%.3f", WED + 7 * 3600 + 5 * 60), "saved by its end")
+  ok_(stored[2].endsAt == nil and stored[2].atDay == 3, "a waiting one: no end, its day kept")
+  local loaded = T.normalise(stored)
+  ok_(loaded[1].atMinute == 425 and not loaded[1].paused and loaded[1].repeats and T.isWaiting(loaded[1]),
+    "loaded: an alarm, waiting")
+  ok_(loaded[2].aligning and loaded[2].length == T.WEEK, "loaded without an end: to be placed")
+  -- edited while it waits (the time unknown): when it was due is kept, so it still
+  -- goes off at settle if that passed, and it's saved again with it
+  local e = T.normalise(stored)[1]
+  T.applyEdit(e, { name = "x", atMinute = 60 })
+  T.align(e, nil)
+  ok_(T.isWaiting(e) and e.endsAt == WED + 7 * 3600 + 5 * 60, "edited while waiting: its due time kept")
+  ok_(T.toStored({ e })[1].endsAt ~= nil, "saved while waiting: its due time kept")
+  ok_(#T.settle({ e }, WED + 8 * 3600) == 1 and e.remaining == T.DAY - 7 * 3600,
+    "settle: goes off, then placed at its new time, 01:00")
+  -- a paused one: saved and loaded paused, with what it had left
+  local p = T.newAlarm("", 425)
+  T.align(p, WED)
+  T.pause(p)
+  local lp = T.normalise(T.toStored({ p }, WED))[1]
+  ok_(lp.paused and not T.isWaiting(lp) and lp.endsAt == nil and lp.remaining == 425 * 60,
+    "loaded paused: not waiting, what it had left")
+  local p0 = T.normalise({ { kind = "alarm", paused = true, remaining = 0, length = T.DAY } })[1]
+  ok_(p0.paused and p0.remaining == T.DAY and not T.isFinished(p0), "loaded paused with nothing left: never finished")
+  -- PersistentDB gives numbers back as floats: a whole one still counts
+  local fl = T.normalise({ { kind = "alarm", atMinute = 425.0, atDay = 1.0, length = 1 } })[1]
+  ok_(fl.atMinute == 425 and math.type(fl.atMinute) == "integer" and fl.atDay == 1 and fl.length == T.WEEK,
+    "normalise: whole floats kept as the time and day")
+  ok_(T.normalise({ { kind = "alarm", atMinute = 7.5 } })[1].atMinute == 0, "normalise: a time that isn't whole: 00:00")
+  local finished = T.settle(loaded, WED + 8 * 3600) -- an hour past 07:05
+  ok_(#finished == 1 and finished[1] == loaded[1], "settle: the one whose time passed finishes")
+  eq(loaded[1].remaining, T.DAY - 55 * 60, "and is placed at the next")
+  ok_(not T.isWaiting(loaded[2]) and loaded[2].remaining == T.WEEK - 8 * 3600, "the other placed, no finish")
+  -- an edit: the new time and day (the caller places it)
+  eq(T.applyEdit(loaded[1], { name = "x", length = 5, atMinute = 60, atDay = 1 }), false, "edit: no finish")
+  ok_(loaded[1].atMinute == 60 and loaded[1].atDay == 1 and loaded[1].length == T.WEEK, "edit: daily to Monday")
+  T.applyEdit(loaded[1], { name = "x", atMinute = 60 })
+  ok_(loaded[1].atDay == nil and loaded[1].length == T.DAY, "edit: back to every day")
+  -- the editor's time
+  eq(T.parseTimeOfDay("7", "05"), 425, "parse: 07:05")
+  eq(T.parseTimeOfDay("", ""), 0, "parse: blank is 00:00")
+  eq(T.parseTimeOfDay("24", "0"), nil, "parse: 24:00 refused")
+  eq(T.parseTimeOfDay("1", "60"), nil, "parse: 60 minutes refused")
 end
 
 print(string.format("timers_spec: %d passed, %d failed", pass, fail))

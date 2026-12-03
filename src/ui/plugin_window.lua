@@ -14,6 +14,7 @@ local InfoIcon = require("src/ui/info_icon") -- info icons after controls, and t
 local Colour = require("src/ui/colour") -- the default bar colours, and picker values
 local Interface = require("src/ui/interface") -- whether the window is still loaded
 local dev = require("src/dev") -- the dev-only reset button
+local Hint = require("src/ui/hint") -- descriptions under the controls
 
 local M = {}
 
@@ -60,7 +61,7 @@ local AUDIO_CHOICES = {
 --   pickers' windows)
 --   usesSystemTime (the time came from the PC's clock at load), chatOffered
 --   (plugin.json offers chat access), devChatAccess, and devPcClock (dev plugins)
---   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), stopAllSounds(),
+--   actions: openEditor(nil), addLogoutTimer(), addXpTimer(), addResetAlarm(kind), stopAllSounds(),
 --            restartFinished(), confirmDeleteFinished(), pauseAll(), resumeAll(), and the
 --            settings' (src/settings_actions.lua): setOverlayVisible, setOverlayHeader,
 --            setOverlayBorder, setOverlayManualHeight, setOverlayLayout, setOverlayCompact,
@@ -151,15 +152,8 @@ function M.create(app)
 		end
 	end
 
-	-- Descriptions under the controls, read as secondary to the labels and values:
-	-- the grey of the game's own secondary text (its news panel's category and date
-	-- lines, under F0BE79 titles and E3D7CF body text; sampled from a screenshot,
-	-- Nov 2026), a size smaller than the labels.
-	local HINT_COLOUR = 0x8E8E8EFF
-	local HINT_FONT = id.Font.MUSEO_SANS_11PT_REGULAR
-	local function addHint(v, text)
-		return v:AddText({ text = text, colour = HINT_COLOUR, font = HINT_FONT })
-	end
+	-- Descriptions under the controls (src/ui/hint.lua).
+	local addHint = Hint.add
 
 	local FIT_TIP = "Size the overlay's width to its timers.<br>List: one column per timer, up"
 		.. " to Max columns, each wide enough for the longest name in full. Wider than the"
@@ -357,6 +351,19 @@ function M.create(app)
 		})
 		flipCaret(more, moreOpen)
 		if moreOpen then
+			-- Alarms (a time of day, daily or weekly), from the game's resets: one row,
+			-- "Add alarm:" then a button for each.
+			v:AddText({ text = "Add alarm:", columnGap = 4 })
+			for _, kind in ipairs({ "daily", "weekly" }) do
+				v:AddSimpleButton(kind == "daily" and "Daily" or "Weekly", app.defer(function()
+					moreOpen = false
+					actions.addResetAlarm(kind)
+					remount()
+				end), { inline = true, offsetY = (InfoIcon.TEXT_ROW - InfoIcon.BUTTON_ROW) // 2 })
+			end
+			InfoIcon.add(v, "An alarm goes off at a time of day (UTC, the game's time), every day or once a"
+				.. " week. Daily starts at the game's daily reset, 00:00; Weekly at its weekly reset,"
+				.. " Wednesday 00:00. The add window can change the time and day.", InfoIcon.BUTTON_ROW)
 			v:AddSimpleButton("Add logout timer", app.defer(function()
 				moreOpen = false
 				actions.addLogoutTimer()
@@ -387,7 +394,6 @@ function M.create(app)
 		-- Every timer at once (main.lua's bulk actions): one row of the overlay's icons
 		-- after a label, each with its tooltip (none while greyed out).
 		-- The row lines up and fits (seen in the client, Dec 2026).
-		-- ponytail: the actions and their greying out only run headless (spec/smoke/bulk.lua).
 		v:AddText({ text = "All timers:", columnGap = 4 })
 		local function bulk(sprite, tip, action, applies)
 			local button = v:AddSpriteButton(sprite, app.defer(action), {

@@ -33,13 +33,13 @@ local guard = require("src/guard") -- one failing part doesn't stop the rest
 guard.reset() -- this load's failures are logged afresh
 local activity = require("src/triggers/activity")
 local xp = require("src/triggers/xp")
--- What restarts timers, by Timers.RESTART_ON key; each listens only while some
+-- What restarts timers, by trigger (Timers.TRIGGERS' values); each listens only while some
 -- timer restarts on it (setActive), and take() says whether it happened this tick
 -- (truthy). A source with matches(t, taken) restarts only the timers it accepts
 -- (an XP timer's skill).
 local restartSources = { activity = activity, xp = xp }
 -- One per trigger: a timer whose trigger had none would load but never restart.
-for trigger in pairs(Timers.RESTART_ON) do
+for _, trigger in pairs(Timers.TRIGGERS) do
 	assert(restartSources[trigger], "no restart source for trigger " .. trigger)
 end
 
@@ -206,8 +206,19 @@ local function listenForRestarts()
 	end
 end
 
+-- Place an alarm at its next time (Timers.align), from `wall`: never ahead of the
+-- real time, so it errs late, by what owesCatchUp takes off (as for the timers
+-- settled from a save); with the time unknown, it waits until it's known.
+local function placeAlarm(t)
+	Timers.align(t, clock.wall)
+	if owesCatchUp and clock.wall then
+		owesCatchUp[t] = true
+	end
+end
+
 function actions.saveTimer(timer, fields)
 	local finished = false
+	local saved = timer
 	if timer and indexOf(timer) then
 		-- Editing it is seeing it: its sound stops and its popup line goes (the
 		-- popup too, if that was its only line).
@@ -222,10 +233,15 @@ function actions.saveTimer(timer, fields)
 		end
 	else
 		local t = Timers.new(fields.name, fields.length)
-		-- A preset (actions.openEditor's `adding`) keeps its kind.
-		t.restartOn = timer and timer.restartOn or nil
+		-- A preset (actions.openEditor's `adding`) keeps its kind (an alarm's time
+		-- and day come with the fields).
+		t.kind = timer and timer.kind or nil
 		Timers.applyEdit(t, fields) -- the other fields, by the same rules as an edit
 		timers[#timers + 1] = t
+		saved = t
+	end
+	if saved and Timers.isAlarm(saved) then
+		placeAlarm(saved) -- at its (maybe new) time
 	end
 	if finished then
 		onFinished({ timer }) -- alarm and popup as at any finish; saves
@@ -237,10 +253,19 @@ function actions.saveTimer(timer, fields)
 	pluginWindow.refresh()
 end
 
+-- Resume `timer` (no save or redraw: the caller's). An alarm counts down to its
+-- next time from now, not from where it was paused: it follows the clock.
+local function resumeOne(timer)
+	Timers.resume(timer)
+	if Timers.isAlarm(timer) then
+		placeAlarm(timer)
+	end
+end
+
 function actions.togglePause(timer)
 	sound.stopRepeating(timer)
 	if Timers.isPaused(timer) then
-		Timers.resume(timer)
+		resumeOne(timer)
 	else
 		Timers.pause(timer)
 	end
@@ -258,7 +283,7 @@ function actions.addLogoutTimer()
 	local minutes = activity.logoutMinutes() or 5
 	-- At least a minute, should the game ever give a 1-minute logout.
 	local t = Timers.new("AFK logout", math.max(60, minutes * 60 - LOGOUT_WARN))
-	t.restartOn = "activity" -- how it notifies (alarm, popup, ...) is the player's pick, in the window
+	t.kind = "logout" -- how it notifies (alarm, popup, ...) is the player's pick, in the window
 	actions.openEditor(t, true)
 end
 
@@ -267,13 +292,28 @@ end
 -- stopped). 30 seconds to start with; the add window changes it.
 function actions.addXpTimer()
 	local t = Timers.new("No XP", 30)
-	t.restartOn = "xp"
+	t.kind = "xp"
 	actions.openEditor(t, true)
 end
 
--- Start `timer` over (no save or redraw: the caller's).
+-- The plugin window's "Add alarm:" Daily and Weekly (`kind`, a Timers.RESETS key):
+-- an alarm at the game's reset, opening in the add window, where its time and day
+-- can change (any time of day, daily or weekly). Its name starts blank, so it
+-- shows the reset's name, or its time once that's changed (Timers.alarmLabel).
+function actions.addResetAlarm(kind)
+	local preset = Timers.RESETS[kind]
+	actions.openEditor(Timers.newAlarm("", preset.atMinute, preset.atDay), true)
+end
+
+-- Start `timer` over (no save or redraw: the caller's). Nothing offers it for an
+-- alarm, which follows the clock and never stays finished; should something, it's
+-- placed at its next time, unpaused, as a restart unpauses any timer.
 local function restartOne(timer)
 	sound.stopRepeating(timer)
+	if Timers.isAlarm(timer) then
+		resumeOne(timer)
+		return
+	end
 	if owesCatchUp then
 		owesCatchUp[timer] = nil -- starts over on real ticks
 	end
@@ -422,7 +462,7 @@ function actions.resumeAll()
 	local any = false
 	for _, t in ipairs(timers) do
 		if Timers.isPaused(t) then
-			Timers.resume(t)
+			resumeOne(t)
 			any = true
 		end
 	end
@@ -588,7 +628,7 @@ end)
 -- the seconds are time the clock says was missed rather than ticked: a minute
 -- change after a game clock reading, the chat line's exact time, or ticks missed
 -- later. The first catch-up counts only for the timers that owe it (owesCatchUp),
--- and none counts for a timer that restarts on something (`restartOn`): that one
+-- and none counts for a timer that restarts on something (Timers.restartOn): that one
 -- counts from login (the game's idle timer starts there), so it would only end it
 -- early. The callers clear owesCatchUp once the time is exact (a minute change, or
 -- the chat line), as a game clock's first reading at load can catch up without
@@ -597,7 +637,7 @@ local function countDown(seconds, catchUp)
 	local finished = {}
 	local owed = catchUp and owesCatchUp
 	for _, t in ipairs(timers) do
-		local counts = not catchUp or (not t.restartOn and (not owed or owed[t]))
+		local counts = not catchUp or (not Timers.restartOn(t) and (not owed or owed[t]))
 		if counts and Timers.tick(t, seconds) then
 			finished[#finished + 1] = t
 		end

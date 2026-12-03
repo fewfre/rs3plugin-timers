@@ -57,6 +57,10 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
   `remaining`. Loaded, running timers wait (`Timers.isWaiting`) until the time is known
   (src/time/clock.lua), then `Timers.settle`. Nothing is live yet, so breaking changes to
   saved data need no migration.
+- A timer's `kind` (src/timers.lua, "Kinds") says what sort it is: nil for a plain timer,
+  or "logout", "xp", or "alarm". What restarts one comes from its kind
+  (`Timers.restartOn`), and a kind's own fields (`xpSkill`; `atMinute`, `atDay`) are kept
+  only on a timer of that kind. Test the kind, not the presence of a field.
 
 ## Before you finish
 1. Run the specs from the repo root: `lua spec/run.lua` (it runs `spec/timers_spec.lua`,
@@ -288,7 +292,8 @@ Global `prettyui`, loaded via plugin.json `requiredDependencies` (mod.io 6398181
 ### Storage
 - `PersistentDB` stores numbers as 32-bit floats (34.86 reads back as 34.86000061035156).
   Near today's Unix time that's 128-s steps, so store large numbers such as timestamps as
-  strings.
+  strings. A whole number may come back as a float too (425.0; the smoke mock gives them
+  back so): check one with `math.tointeger`, not `math.type(v) == "integer"`.
 - The beta client's PersistentDB is SQLite: `C:\ProgramData\Jagex\RuneScape-BETA\plugins\PluginData.db`,
   table `DataStore (PluginID, Key, Type, Value)`. Open it read-only (`?mode=ro`) to see what
   the plugin stored.

@@ -105,6 +105,7 @@ persistent-timers/
       interface.lua        # whether a game interface is still loaded
       textfit.lua          # cut labels to a pixel width with "..."
       info_icon.lua        # the game's info icon after a control, carrying its tooltip
+      hint.lua             # descriptions under controls, in the game's secondary grey
   spec/run.lua           # runs every spec
   spec/*_spec.lua        # offline tests of the pure modules (timers, settings and colours; the clock)
   spec/ui_smoke.lua      # headless run of main.lua against a mocked client + PrettyUI:
@@ -125,6 +126,13 @@ settings' in `src/settings_actions.lua`.
   `os` library in the sandbox, a running timer is stored by its end time, and in a
   session `remaining` counts down per `Event.Logic` tick (which keeps real time).
   Timers err towards finishing late, never early.
+- **Alarms** (a time of day, UTC) are repeating timers a day or a week long, placed
+  to end at their time (`Timers.align`, from the clock's `wall`, which is never
+  ahead of the real time) whenever they're added, edited, resumed, or loaded. From
+  then on they count down and save like any repeating timer, so their rounds stay
+  on their time. Until the time is known they wait (`aligning`); a saved end time is
+  then only when one was due, so `Timers.settle` can tell it went off while away.
+  The sandbox can't give the player's time zone, so they're UTC only.
 - **The PC's clock**: the sandbox has no `os.time`, but Lua 5.4's
   `math.randomseed()`, called with no arguments, reseeds Lua's random numbers from
   the C clock and returns the Unix time. The plugin reads it once per load, only

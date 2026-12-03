@@ -40,7 +40,8 @@ local function newPanel(layer, x, y, width, lines)
 	})
 end
 
--- Timer `t`'s action menu at x, y on `layer`: Restart, Edit, Delete, and arrows
+-- Timer `t`'s action menu at x, y on `layer`: Restart (not for an alarm, which
+-- follows the clock), Edit, Delete, and arrows
 -- to reorder (with more than one timer): up / down while the overlay shows one
 -- timer per line, else left / right. o: { pause (add Pause / Resume), index, and
 -- count (its place in the list), oneColumn (one timer per line), close() (closes
@@ -50,7 +51,8 @@ end
 function M.actions(app, layer, x, y, t, o)
 	local actions = app.actions
 	local reorder = o.count > 1
-	local lines = 3 + (reorder and 1 or 0) + (o.pause and 1 or 0)
+	local restart = not Timers.isAlarm(t)
+	local lines = 2 + (restart and 1 or 0) + (reorder and 1 or 0) + (o.pause and 1 or 0)
 	local m = newPanel(layer, x, y, M.MENU_W, lines)
 	local itemW = M.MENU_W - 2 * PANEL_BORDER - 2 * MENU_PAD
 	local function item(label, action)
@@ -63,7 +65,9 @@ function M.actions(app, layer, x, y, t, o)
 	if o.pause then
 		item(Timers.isPaused(t) and "Resume" or "Pause", actions.togglePause)
 	end
-	item("Restart", actions.restart)
+	if restart then
+		item("Restart", actions.restart)
+	end
 	item("Edit", actions.openEditor)
 	item("Delete", actions.confirmDelete)
 	if reorder then

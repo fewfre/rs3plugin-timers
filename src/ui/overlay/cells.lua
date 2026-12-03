@@ -192,8 +192,9 @@ function M.build(host, content, t, spec)
 		end)
 		cell.stopBtn.root.hidden = true -- refresh() shows it
 		-- A wide list row's own Restart (place() shows it), so the main button
-		-- can stay Pause / Resume.
-		if spec.time == "centre" then
+		-- can stay Pause / Resume. Not for an alarm (it follows the clock): its
+		-- place is left empty, so the buttons line up with the other rows'.
+		if spec.time == "centre" and not Timers.isAlarm(t) then
 			cell.restartBtn = host.button(content, "REFRESH", "Restart", function()
 				actions.restart(t)
 			end)
@@ -213,7 +214,7 @@ end
 function M.place(cell, t, x, y, w, h)
 	local spec = cell.spec
 	cell.w, cell.h = w, h
-	cell.wide = cell.restartBtn ~= nil and w >= LIST_WIDE_W -- refresh() follows it
+	cell.wide = spec.time == "centre" and w >= LIST_WIDE_W -- refresh() follows it
 	cell.root:SetPos(x, y)
 	cell.root:SetSize(w, h)
 	cell.track:SetSize(w, h)
@@ -329,7 +330,8 @@ function M.refresh(cell, t, app)
 	-- Main button: restart once done (its alarm stops with it), else resume /
 	-- pause; on a wide row, with its own Restart beside it, only resume / pause,
 	-- greyed out once done. Greyed out too while the timer waits for the time
-	-- (what's left isn't known, so it can't pause).
+	-- (what's left isn't known, so it can't pause). An alarm never stays done, so
+	-- it's always Pause / Resume.
 	if cell.mainBtn then
 		local restarts = done and not cell.wide
 		local mode = restarts and "REFRESH" or paused and "PLAY" or "PAUSE"

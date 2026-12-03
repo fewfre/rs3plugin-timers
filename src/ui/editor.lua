@@ -13,6 +13,7 @@ local InfoIcon = require("src/ui/info_icon")
 local textfit = require("src/ui/textfit")
 local Colour = require("src/ui/colour")
 local FancyComboBox = require("src/ui/fancy_combo_box")
+local Hint = require("src/ui/hint") -- the special timers' descriptions
 
 local M = {}
 
@@ -55,13 +56,28 @@ local function fancyWidth(label)
 	return 50 + math.ceil((#label * 9 + 24) / 25) * 25
 end
 
+-- A row label's width: its text plus a little (then the row's usual 8 px gap).
+function M.labelWidth(label)
+	return (textfit.width(label) or #label * 8) + LABEL_GAP
+end
+
+-- An alarm's row labels ("Day", "Time"): one width, so the day list and the HH
+-- field line up.
+local function alarmLabelWidth()
+	return math.max(M.labelWidth("Day"), M.labelWidth("Time"))
+end
+
 -- "Time", then HH : MM : SS in one flow row of `w`, filled from `timer` (nil: blank).
--- Returns the three fields.
-local function addTimeRow(w, timer)
+-- Returns the three fields. For an alarm (`alarm`), HH : MM UTC, its time of day:
+-- returns the two.
+local function addTimeRow(w, timer, alarm)
 	-- 0 shows as the placeholder (HH, MM, SS: greyed, gone once typing starts),
-	-- not as text to delete; a blank field counts as 0 (Timers.parseDuration).
+	-- not as text to delete; a blank field counts as 0 (Timers.parseDuration). An
+	-- alarm's are a time, so 00 shows as 00.
 	local hours, minutes, seconds = 0, 0, 0
-	if timer then
+	if alarm then
+		hours, minutes = timer.atMinute // 60, timer.atMinute % 60
+	elseif timer then
 		hours, minutes, seconds = Timers.toHMS(timer.length)
 	end
 
@@ -77,7 +93,8 @@ local function addTimeRow(w, timer)
 			w:AddText({ text = ":", inline = true, width = colonW, height = FIELD_H })
 		end
 		-- Minutes and seconds as two digits ("1 : 05 : 00" reads as a time).
-		local text = value > 0 and (first and tostring(value) or string.format("%02d", value)) or ""
+		local text = alarm and string.format("%02d", value)
+			or value > 0 and (first and tostring(value) or string.format("%02d", value)) or ""
 		local field = w:AddTextField({
 			inline = true,
 			width = fieldW,
@@ -103,14 +120,29 @@ local function addTimeRow(w, timer)
 	-- its text plus a little, then the row's usual 8 px gap.
 	w:AddText({
 		text = "Time",
-		width = (textfit.width("Time") or 34) + LABEL_GAP,
+		width = alarm and alarmLabelWidth() or M.labelWidth("Time"),
 		height = FIELD_H,
 		marginTop = 8,
 	})
-	local hoursField = timeField(hours, "HH", 3, true)
+	local hoursField = timeField(hours, "HH", alarm and 2 or 3, true)
 	local minutesField = timeField(minutes, "MM", 2)
+	if alarm then
+		-- What the time is in, after it: "00 : 00 UTC".
+		w:AddText({ text = "UTC", inline = true, width = (textfit.width("UTC") or 30) + 4, height = FIELD_H })
+		return hoursField, minutesField
+	end
 	local secondsField = timeField(seconds, "SS", 2)
 	return hoursField, minutesField, secondsField
+end
+
+-- An alarm's day choices, Monday first: entry 0 is every day, 1 to 7 Monday to
+-- Sunday (Timers' atDay: 0 is Sunday).
+local DAY_NAMES = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" }
+local function dayEntry(atDay)
+	return atDay == nil and 0 or atDay == 0 and 7 or atDay
+end
+local function entryDay(entryID)
+	return entryID and entryID >= 1 and entryID <= 7 and entryID % 7 or nil
 end
 
 -- An XP timer's skill list: each skill's icon beside its name, from the cache's
@@ -131,7 +163,8 @@ end
 --   layer() -> parent, settings (the default colours), defer(fn)
 --   actions: saveTimer(timer?, fields)
 --     fields = { name, length, notify, pulse, repeats, repeatSound, buffBar?,
---                fillColour?, doneColour?, sound?, xpSkill? } (Timers.applyEdit)
+--                fillColour?, doneColour?, sound?, xpSkill?, atMinute?, atDay? }
+--                (Timers.applyEdit)
 function M.create(app)
 	local window ---@type PrettyUI.Window?
 	local editing = nil -- the timer being edited, or the preset being added; nil when adding a blank one
@@ -160,13 +193,15 @@ function M.create(app)
 		-- overflow 340). Sized for the longer label in both modes, so adding and
 		-- editing open the same window.
 		local isNew = timer == nil or adding == true
-		local saveLabel = isNew and "Add timer" or "Save"
-		local widest = math.max(fancyWidth("Save"), fancyWidth("Add timer"))
+		-- An alarm (the plugin window's reset presets): a time of day, not a length.
+		local alarm = timer ~= nil and Timers.isAlarm(timer)
+		local saveLabel = isNew and (alarm and "Add alarm" or "Add timer") or "Save"
+		local widest = math.max(fancyWidth("Save"), fancyWidth("Add timer"), fancyWidth("Add alarm"))
 		local width = math.max(MIN_WIDTH, widest + BUTTON_GAP + fancyWidth("Cancel") + SIDES)
 
 		local w = prettyui.Window.new(layer, {
 			categoryID = "auto",
-			title = isNew and "ADD TIMER" or "EDIT TIMER",
+			title = (isNew and "ADD " or "EDIT ") .. (alarm and "ALARM" or "TIMER"),
 			x = -width // 2,
 			y = -BUILD_HEIGHT // 2,
 			xAnchor = 0.5,
@@ -189,26 +224,46 @@ function M.create(app)
 		w:AddText("Name")
 		local nameField = w:AddTextField({
 			text = timer and timer.name or "",
-			placeholder = "Optional - shows the duration if blank",
+			-- An alarm's: what a blank name shows ("Daily reset", "Mon 07:05 UTC"), as it
+			-- opened.
+			placeholder = alarm and Timers.alarmLabel(timer) or "Optional - shows the duration if blank",
 			maxLength = NAME_MAX,
 		})
 
-		local hoursField, minutesField, secondsField = addTimeRow(w, timer)
-		if timer and timer.restartOn == "activity" then
+		-- An alarm's day first, then its time, each labelled on its left (the two labels
+		-- one width, so the list and the HH field line up), then what it does.
+		local dayCombo ---@type PrettyUI.ComboBox?
+		if alarm then
+			---@cast timer -nil
+			local labelW = alarmLabelWidth()
+			w:AddText({ text = "Day", width = labelW, height = FIELD_H, marginTop = 8 })
+			local entries = { { label = "Every day", id = 0, order = 0 } }
+			for i, name in ipairs(DAY_NAMES) do
+				entries[#entries + 1] = { label = name, id = i, order = i }
+			end
+			dayCombo = FancyComboBox.add(w, { entries = entries, selectedID = dayEntry(timer.atDay),
+				maxVisibleEntries = 8, inline = true, width = width - SIDES - labelW - 8 })
+		end
+		local hoursField, minutesField, secondsField = addTimeRow(w, timer, alarm)
+		if alarm then
+			Hint.add(w, "Goes off at this time every day, or once a week on the day picked. The time is"
+				.. " UTC, the game's time: the daily reset is 00:00, and the weekly reset Wednesday 00:00.")
+		end
+		if timer and timer.kind == "logout" then
 			-- A logout timer (the plugin window's "Add logout timer", src/triggers/activity.lua).
 			-- The player's current idle logout length, so they can check the timer's.
 			local logoutMinutes = activity.logoutMinutes()
 			local current = logoutMinutes and ("Yours is currently " .. logoutMinutes .. " minutes.")
 				or "Yours couldn't be read right now."
-			w:AddText("Starts over whenever you click, press a key, or move the mouse over the"
+			Hint.add(w, "Starts over whenever you click, press a key, or move the mouse over the"
 				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
 				.. current)
 		end
 		-- An XP timer (the plugin window's "Add XP timer", src/triggers/xp.lua): the
 		-- skill whose XP restarts it, or any (entry 0; the rest are Timers.SKILLS).
 		local skillCombo ---@type PrettyUI.ComboBox?
-		if timer and timer.restartOn == "xp" then
-			w:AddText("Starts over whenever you gain XP in the skill below (or any skill), so it"
+		if timer and timer.kind == "xp" then
+			Hint.add(w, "Starts over whenever you gain XP in the skill below (or any skill), so it"
 				.. " finishes once you have gone this long without any.")
 			w:AddText({ text = "Skill", marginTop = 4 })
 			local entries, selected = { { label = "Any skill", id = 0, order = 0 } }, 0
@@ -232,7 +287,8 @@ function M.create(app)
 		-- carrying what it does (not on the checkbox: hovering to toggle it would show
 		-- the tooltip in the way). The window owns the icons and their tooltips.
 		-- Repeat (made below) isn't offered for a logout or XP timer: what it watches
-		-- restarts it. A repeating timer never stays finished, so ticking Repeat greys
+		-- restarts it. An alarm always repeats: its Repeat shows ticked and greyed out,
+		-- to say so. A repeating timer never stays finished, so ticking Repeat greys
 		-- out Pulse and the buff bar (their ticks kept, for if it's unticked).
 		local pulse, buffBox, buffRadio ---@type PrettyUI.CheckboxButton?, PrettyUI.CheckboxButton?, PrettyUI.RadioButton?
 		local repeatBox ---@type PrettyUI.CheckboxButton|false
@@ -245,48 +301,58 @@ function M.create(app)
 				end
 			end
 		end
-		repeatBox = not (timer and timer.restartOn) and InfoIcon.checkbox(w,
-			{ text = "Repeat", value = "repeats", selected = timer ~= nil and timer.repeats },
-			"Starts again as soon as it finishes (after its alarm and popup), so it never shows as"
-				.. " finished. It keeps its rhythm: rounds that end while you're logged out count, and"
-				.. " it carries on in the one it would be in by now.",
+		repeatBox = not (timer and Timers.restartOn(timer)) and InfoIcon.checkbox(w,
+			{ text = "Repeat", value = "repeats", selected = alarm or (timer ~= nil and timer.repeats) },
+			alarm and ("An alarm always repeats: as soon as it goes off, it counts down to its next"
+					.. " time, so it never shows as finished. One that went off while you were logged out"
+					.. " goes off once at login.")
+				or ("Starts again as soon as it finishes (after its alarm and popup), so it never shows as"
+					.. " finished. It keeps its rhythm: rounds that end while you're logged out count, and"
+					.. " it carries on in the one it would be in by now."),
 			false, { onChange = greyForRepeat })
+		if alarm and repeatBox then
+			repeatBox:SetDisabled(true)
+		end
+		-- An alarm never stays finished, so Pulse and the buff bar, which show a
+		-- finished timer, aren't there at all for it (greyed out, they'd never apply).
 		local notify = InfoIcon.checkbox(w,
 			{ text = "Popup when finished", value = "notify", selected = timer ~= nil and timer.notify },
 			"Shows a popup with the timer's name when it finishes. Drag the popup by its title"
-				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
-		pulse = InfoIcon.checkbox(w,
-			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
-			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it;"
-				.. " a bright finished colour dims a little instead. Every pulsing timer keeps in step.")
-		-- The game's buff bar or debuff bar, chosen on the same row, after the info
-		-- icon, and only shown while it's ticked (on its own row it would leave a gap:
-		-- PrettyUI's flow can't take a row out).
-		local buffKind = timer and timer.buffBar
-		buffBox = InfoIcon.checkbox(w,
-			{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
-			"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
-				.. " debuff bar until you restart it, with the timer's name in the icon's tooltip. A"
-				.. " buff's border is the timer's finished colour; a debuff's is always red. With"
-				.. " 'Pulse when finished', the icon's background pulses too.",
-			true,
-			{
-				-- Runs as PrettyUI: upvalues only.
-				onChange = function()
-					if buffRadio and buffRadio.root and buffBox then
-						buffRadio.root.hidden = not buffBox:IsSelected("buff")
-					end
-				end,
+				.. " bar to move it, or place it with 'Show test popup' in the plugin window.", alarm)
+		if not alarm then
+			pulse = InfoIcon.checkbox(w,
+				{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
+				"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it;"
+					.. " a bright finished colour dims a little instead. Every pulsing timer keeps in step.")
+			-- The game's buff bar or debuff bar, chosen on the same row, after the info
+			-- icon, and only shown while it's ticked (on its own row it would leave a gap:
+			-- PrettyUI's flow can't take a row out).
+			local buffKind = timer and timer.buffBar
+			buffBox = InfoIcon.checkbox(w,
+				{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
+				"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
+					.. " debuff bar until you restart it, with the timer's name in the icon's tooltip. A"
+					.. " buff's border is the timer's finished colour; a debuff's is always red. With"
+					.. " 'Pulse when finished', the icon's background pulses too.",
+				true,
+				{
+					-- Runs as PrettyUI: upvalues only.
+					onChange = function()
+						if buffRadio and buffRadio.root and buffBox then
+							buffRadio.root.hidden = not buffBox:IsSelected("buff")
+						end
+					end,
+				})
+			buffRadio = w:AddRadioButton({
+				{ text = "Buff", value = "buff" },
+				{ text = "Debuff", value = "debuff" },
+			}, {
+				inline = true, -- on the checkbox's row, and the two choices side by side
+				selectedValue = buffKind or "buff",
 			})
-		buffRadio = w:AddRadioButton({
-			{ text = "Buff", value = "buff" },
-			{ text = "Debuff", value = "debuff" },
-		}, {
-			inline = true, -- on the checkbox's row, and the two choices side by side
-			selectedValue = buffKind or "buff",
-		})
-		if buffRadio.root then
-			buffRadio.root.hidden = buffKind == nil
+			if buffRadio.root then
+				buffRadio.root.hidden = buffKind == nil
+			end
 		end
 		greyForRepeat()
 
@@ -349,20 +415,26 @@ function M.create(app)
 			windowTitle = "Running colour",
 		})
 		w:AddText({ text = "Running", inline = true, width = LABEL_W })
-		local donePicker = w:AddColourPicker({
-			inline = true,
-			value = colours.done.start,
-			buttonSize = SWATCH,
-			windowTitle = "Finished colour",
-		})
-		w:AddText({ text = "Finished", inline = true, width = LABEL_W })
+		-- No finished colour for an alarm: it never shows as finished.
+		local donePicker ---@type PrettyUI.ColourPicker?
+		if not alarm then
+			donePicker = w:AddColourPicker({
+				inline = true,
+				value = colours.done.start,
+				buttonSize = SWATCH,
+				windowTitle = "Finished colour",
+			})
+			w:AddText({ text = "Finished", inline = true, width = LABEL_W })
+		end
 		w:AddSimpleButton("Default", app.defer(function()
 			if window == w then
 				-- Following the defaults again, whatever they are when it's saved.
 				colours.fill = { start = pickerValue(Colour.fillOf(nil, app.settings)) }
 				colours.done = { start = pickerValue(Colour.doneOf(nil, app.settings)) }
 				fillPicker:SetValue(colours.fill.start, false)
-				donePicker:SetValue(colours.done.start, false)
+				if donePicker then
+					donePicker:SetValue(colours.done.start, false)
+				end
 			end
 		end), { inline = true })
 
@@ -388,9 +460,14 @@ function M.create(app)
 			if not current() then
 				return
 			end
-			local length, problem = Timers.parseDuration(hoursField:GetText(), minutesField:GetText(),
-				secondsField:GetText())
-			if not length then
+			local length, atMinute, problem
+			if alarm then
+				atMinute, problem = Timers.parseTimeOfDay(hoursField:GetText(), minutesField:GetText())
+			elseif secondsField then
+				length, problem = Timers.parseDuration(hoursField:GetText(), minutesField:GetText(),
+					secondsField:GetText())
+			end
+			if not (length or atMinute) then
 				errorText.content = problem
 				return
 			end
@@ -398,17 +475,20 @@ function M.create(app)
 				name = Timers.cleanName(nameField:GetText()) or "",
 				length = length,
 				notify = notify:IsSelected("notify"),
-				pulse = pulse:IsSelected("pulse"),
+				pulse = pulse ~= nil and pulse:IsSelected("pulse"),
 				repeats = repeatBox and repeatBox:IsSelected("repeats") or false,
 				repeatSound = repeatSoundBox:IsSelected("repeatSound"),
 				buffBar = buffBox and buffBox:IsSelected("buff") and buffRadio and buffRadio:GetSelectedValue() or nil,
 				-- The defaults are stored as none, so they follow any change to them.
 				fillColour = ownColour(fillPicker, colours.fill, Colour.fillOf(nil, app.settings)),
-				doneColour = ownColour(donePicker, colours.done, Colour.doneOf(nil, app.settings)),
+				doneColour = donePicker and ownColour(donePicker, colours.done, Colour.doneOf(nil, app.settings)),
 				-- nil (unreadable selection) keeps the timer's current sound
 				sound = sound.keyForIndex(soundCombo:GetSelectedID()),
 				-- An XP timer's skill (nil: any skill).
 				xpSkill = skillCombo and (Timers.SKILLS[skillCombo:GetSelectedID()] or {}).key,
+				-- An alarm's time and day (nil: every day).
+				atMinute = atMinute,
+				atDay = dayCombo and entryDay(dayCombo:GetSelectedID()),
 			})
 			-- Close (destroyOnClose) rather than Destroy: it is PrettyUI's own path
 			-- for closing a window from one of its buttons.

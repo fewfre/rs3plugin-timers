@@ -48,7 +48,7 @@ assert(not r.repeatBox and r.soundBox, "logout timer: no Repeat checkbox, but th
 for _, a in ipairs(WINDOW.added) do if a.IsSelected and a.choices[1].value == "notify" then a:click("notify") end end
 WINDOW:find("Add timer").fn(); logic()
 r.t = db["persistent-timers"][2]
-assert(r.t and r.t.restartOn == "activity" and r.t.length == 14 * 60 and r.t.notify == true, "added: a logout timer, 14 minutes, its popup on")
+assert(r.t and r.t.kind == "logout" and r.t.length == 14 * 60 and r.t.notify == true, "added: a logout timer, 14 minutes, its popup on")
 assert(PROBE_SUBS.KeyDown[r.sub] and PROBE_SUBS.MiniMenuEntrySelected[r.sub], "listening")
 ticks(60 * 50)
 -- a key press, a click (menu action) or the mouse moving: back to the full length
@@ -113,7 +113,7 @@ print("OK: logout timer")
 local r = { sub = "persistent-timers-xp" }
 -- with a logout timer too, so activity is being watched and can be shown to leave it alone
 db["persistent-timers"] = { { name = "Other", length = 600, remaining = 600 },
-  { name = "AFK logout", length = 840, remaining = 840, restartOn = "activity" } }
+  { name = "AFK logout", length = 840, remaining = 840, kind = "logout" } }
 db["persistent-timers-clock"] = {}
 db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
 dofile("main.lua")
@@ -140,7 +140,7 @@ assert(r.skillCombo() and r.skillCombo():GetSelectedID() == 0 and #r.skillCombo(
 for _, e in ipairs(r.skillCombo().o.entries) do if e.label == "Attack" then r.skillCombo():pick(e.id) end end
 WINDOW:find("Add timer").fn(); logic()
 r.t = db["persistent-timers"][3]
-assert(r.t and r.t.restartOn == "xp" and r.t.length == 120 and r.t.xpSkill == "ATTACK",
+assert(r.t and r.t.kind == "xp" and r.t.length == 120 and r.t.xpSkill == "ATTACK",
   "added: an XP timer for Attack, 2 minutes")
 assert(PROBE_SUBS.SkillTransmit[r.sub] and PROBE_SUBS.KeyDown["persistent-timers-activity"],
   "listening for XP, and for activity (the logout timer)")
@@ -174,7 +174,7 @@ PluginShutdown()
 print("OK: XP timer")
 
 -- an XP timer for one skill: XP in another (combat) doesn't restart it, its own does
-db["persistent-timers"] = { { name = "Fletch", length = 120, remaining = 120, restartOn = "xp", xpSkill = "FLETCHING" } }
+db["persistent-timers"] = { { name = "Fletch", length = 120, remaining = 120, kind = "xp", xpSkill = "FLETCHING" } }
 db["persistent-timers-clock"] = {}
 dofile("main.lua")
 layerSub({ component = comp() })

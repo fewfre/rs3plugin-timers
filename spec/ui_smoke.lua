@@ -36,6 +36,7 @@ for _, area in ipairs({
 	"editor",
 	"repeat", -- Repeat and the repeated sound
 	"bulk", -- the plugin window's bulk actions
+	"alarms", -- a time of day, daily or weekly
 	"guards", -- a PrettyUI internal that changed: only its part drops out
 	"no_timers", -- last: it unsets prettyui
 }) do

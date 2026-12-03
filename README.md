@@ -75,7 +75,8 @@ Picked in the plugin window or from the header's layout button.
 - **Time** as HH : MM : SS: a blank field is 0, minutes and seconds over 59 carry
   over, and the most is 999:59:59.
 - **Repeat**: the timer starts again as soon as it finishes (after its alarm and
-  popup), keeping its rhythm across logouts. Not for logout or XP timers. It greys
+  popup), keeping its rhythm across logouts. Not for logout or XP timers, and
+  alarms always repeat. It greys
   out Pulse and the buff bar, which a repeating timer never uses.
 - **Popup when finished**, **Pulse when finished**, **Show in buff bar** (Buff or
   Debuff).
@@ -116,8 +117,8 @@ unless the edit turns Repeat on, which starts it.
 
 The ribbon icon opens it:
 
-- **Add timer**, and under the caret button beside it, **Add logout timer** and
-  **Add XP timer**.
+- **Add timer**, and under the caret button beside it, **Add alarm: Daily /
+  Weekly**, **Add logout timer**, and **Add XP timer**.
 - **All timers**: a row of icons to restart the finished timers, delete them (it asks
   first), pause every running timer, or resume every paused one. Each is greyed out
   while there's nothing for it to do.
@@ -153,6 +154,26 @@ The ribbon icon opens it:
 
 Both open in the add window, filled in, so you can pick how they tell you, and
 both start over at login.
+
+### Alarms
+
+An alarm goes off at a time of day instead of after a length: every day, or once a
+week on its day. **Add alarm: Daily** starts one at the game's daily reset (00:00
+UTC), and **Weekly** at its weekly reset (Wednesday, 00:00 UTC). In the add or edit
+window, **Day** sets Every day or one day of the week, and **Time** the time
+(HH : MM UTC, 00:00 to 23:59). Times are UTC, the game's time.
+
+- It goes off (alarm, popup, and so on) at its time, then counts down to the next
+  one at once, so it never shows as finished. Its Repeat shows ticked and greyed
+  out, to say so.
+- Pausing it turns it off: it doesn't go off until it's resumed, and then counts
+  down to its next time. It can't be restarted (it follows the clock), so its row
+  has no Restart button, and its menu no Restart.
+- One that went off while you were logged out goes off once at login, then counts
+  down to its next time.
+- Its name starts blank: a blank name shows the reset it's at ("Daily reset",
+  "Weekly reset"), or else its time, like "Mon 07:05 UTC".
+- It has no Pulse, buff bar, or finished colour, which only show a finished timer.
 
 ### Saving, and time spent logged out
 

@@ -20,8 +20,18 @@ mark behaviour not yet verified in the client.
 - repeating timers (Repeat, and turning it on for a finished one), and "Repeat
   sound until dismissed" with its ways to stop (the speaker buttons on rows and
   cards, the compact marker and click, the popup's X, the plugin window's speaker);
+- alarms (Dec 2026): the plugin window's "Add alarm: Daily / Weekly" row; the add
+  window (Day and Time labelled on their left, "UTC" after the time, Repeat ticked
+  and greyed out, no Pulse, buff bar, or finished colour, the name blank with the
+  reset's name as its placeholder); daily and weekly ones going off at their time;
+  a weekly one's day and time surviving a reload; one missed while logged out
+  going off at login; pausing and resuming one; and a wide row's buttons lining up
+  with other rows', Restart's place left empty;
 - the plugin window's All timers row: its icons line up with the label, fit the
-  window's width, and the X reads as delete.
+  window's width, and the X reads as delete; and its actions (Restart finished,
+  Delete finished, Pause all, Resume all) and their greying out (Dec 2026);
+- the edit window's descriptions of alarms, logout, and XP timers, in the plugin
+  window's grey (Dec 2026).
 
 ## Not yet confirmed
 
@@ -46,9 +56,6 @@ mark behaviour not yet verified in the client.
   skill or a picked one): whether Event.SkillTransmit fires for every skill at
   login, and that its `skill` is the docs' SkillType number for every skill, not
   only the few tried (src/triggers/xp.lua).
-- **The plugin window's bulk actions** (Restart finished, Delete finished, Pause
-  all, Resume all): the row is seen, but what each does, and their greying out as
-  timers change, has only run headless (spec/smoke/bulk.lua).
 - **End times** in compact tooltips ("ends 14:32 UTC"): only run headless so far
   (spec/ui_smoke.lua).
 - **Chat access allowed in the Plugin Hub mid-session** (only should it be offered
