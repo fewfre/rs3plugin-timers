@@ -498,3 +498,73 @@ assert(longTime.content == "59:59" and longTime.width == 5 * 7 + 8, "under an ho
 assert(longName.width > nameBefore and longName.width == (284 // 2) - (43 // 2) - 10, "the name gets the room: " .. longName.width)
 PluginShutdown()
 print("OK: the countdown's width follows its format")
+
+-- the countdowns change together, once a second: two timers started half a second
+-- apart (their seconds roll over half a second apart) change on the same ticks
+db["persistent-timers"] = {}
+db["persistent-timers-clock"] = {}
+db["persistent-timers-settings"] = { overlayX = 40, overlayY = 120, overlayWidth = 300, overlayVisible = true }
+dofile("main.lua")
+layerSub({ component = comp() })
+ticks(25)
+do
+  local function addTimer(name)
+    VIEW:find("Add timer").fn(); logic()
+    local f = fieldsOf(WINDOW); f[1].text = name; f[3].text = "10"; logic()
+    WINDOW:find("Add timer").fn(); logic()
+  end
+  local function timeOf(name)
+    for _, k in ipairs(PANEL.content.kids) do
+      local named, time = false, nil
+      for _, c in ipairs(k.kids or {}) do
+        if c.content == name then named = true elseif type(c.content) == "string" and c.content:find("%d:%d") then time = c.content end
+      end
+      if named then return time end
+    end
+  end
+  addTimer("Early"); ticks(25); addTimer("Late"); ticks(10)
+  local last, changed = {}, { Early = {}, Late = {} }
+  for tick = 1, 300 do
+    logic()
+    for name, list in pairs(changed) do
+      local shown = timeOf(name)
+      if last[name] and shown ~= last[name] then list[#list + 1] = tick end
+      last[name] = shown
+    end
+  end
+  -- (the first beat after adding one may leave the other's rounded second as it was)
+  local all = table.concat(changed.Early, ",") .. " / " .. table.concat(changed.Late, ",")
+  assert(#changed.Early >= 5 and #changed.Late >= 5, "both counting: " .. all)
+  local beat = changed.Late[#changed.Late]
+  for _, list in pairs(changed) do
+    for _, tick in ipairs(list) do
+      assert((beat - tick) % 50 == 0, "only on the shared beat, a second apart: " .. all)
+    end
+  end
+  assert(changed.Early[#changed.Early] == beat, "the last change on the same tick: " .. all)
+  -- the bars move between refreshes, a pixel at a time, and are written only when
+  -- they move: a 30 s timer's often, a 10 minute one's hardly at all
+  VIEW:find("Add timer").fn(); logic()
+  local f = fieldsOf(WINDOW); f[1].text = "Short"; f[4].text = "30"; logic()
+  WINDOW:find("Add timer").fn(); ticks(5)
+  local function fillOf(name)
+    for _, k in ipairs(PANEL.content.kids) do
+      for _, c in ipairs(k.kids or {}) do if c.content == name then return k.kids[2] end end
+    end
+  end
+  local writes = {}
+  for _, name in ipairs({ "Short", "Early" }) do
+    local fill, list = fillOf(name), {}
+    writes[name] = list
+    local set = fill.SetSize
+    fill.SetSize = function(self, w, h) list[#list + 1] = w; set(self, w, h) end
+  end
+  ticks(50)
+  local short = writes.Short
+  assert(#short >= 5 and #writes.Early <= 1, "written as they move: " .. #short .. ", " .. #writes.Early)
+  for i = 2, #short do
+    assert(short[i] == short[i - 1] + 1, "a pixel at a time: " .. table.concat(short, ","))
+  end
+end
+PluginShutdown()
+print("OK: the countdowns change together")

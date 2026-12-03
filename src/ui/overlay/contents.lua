@@ -152,20 +152,23 @@ function M.create(host)
 			return cells[t]
 		end,
 		-- Update every cell in place (src/ui/overlay/cells.lua): name, countdown,
-		-- progress fill, colours, buttons, and a compact cell's tooltip.
-		refresh = function()
+		-- progress fill, colours, buttons, and a compact cell's tooltip. With
+		-- `keepTime`, the countdowns (and compact tooltips) stay as last shown.
+		refresh = function(keepTime)
 			for _, t in ipairs(app.timers) do
 				local cell = cells[t]
 				if cell then
-					Cells.refresh(cell, t, app)
+					Cells.refresh(cell, t, app, keepTime)
 				end
 			end
 		end,
-		-- A finished (or ALARM), pulsing cell's fill, a step further through its pulse.
-		pulse = function()
+		-- Every couple of ticks: a running cell's fill as far as it has got, and a
+		-- finished (or ALARM), pulsing cell's a step further through its pulse.
+		animate = function()
 			for _, t in ipairs(app.timers) do
 				local cell = cells[t]
 				if cell then
+					Cells.bar(cell, t)
 					Cells.pulse(cell, t, app)
 				end
 			end

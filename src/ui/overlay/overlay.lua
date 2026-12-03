@@ -90,8 +90,15 @@ local BORDER_REVEAL_ALPHA = 0.5
 local BORDER_REVEAL_FRAME = 0.35 -- the frame, when it shows only while customising
 -- Once a resize's edge has been still this many ticks, its new size is saved.
 local RESIZE_SAVE_TICKS = 25
--- Finished-timer pulse (src/ui/colour.lua), updated every PULSE_EVERY ticks.
-local PULSE_EVERY = 2
+-- The running timers' bars, and the finished-timer pulse (src/ui/colour.lua),
+-- updated every ANIMATE_EVERY ticks.
+-- ponytail: smooth with 8 timers in the client; many more not yet tried.
+local ANIMATE_EVERY = 2
+-- The countdowns change only every TIME_EVERY ticks (a second), together: each timer
+-- counts from when it started, so redrawn as their seconds roll over, they'd change
+-- half a second apart. The bars move more often (ANIMATE_EVERY), and a change
+-- (pause, finish, edit) shows at once.
+local TIME_EVERY = 50
 
 
 -- Whether the plugin layer's interface is still loaded (src/ui/common/interface.lua): its
@@ -798,12 +805,13 @@ function M.create(app)
 		end
 	end
 
-	-- Update every cell in place (src/ui/overlay/contents.lua).
-	refresh = function()
+	-- Update every cell in place (src/ui/overlay/contents.lua); with `keepTime`, all
+	-- but their countdowns (TIME_EVERY).
+	refresh = function(keepTime)
 		if not panel or not interfaceLoaded(builtInterfaceID) then
 			return
 		end
-		contents.refresh()
+		contents.refresh(keepTime)
 	end
 
 	return {
@@ -878,10 +886,10 @@ function M.create(app)
 			elseif resized then
 				applyResize()
 			elseif refreshDue then
-				refresh()
+				refresh(app.ticks() % TIME_EVERY ~= 0)
 			end
-			if tickCount % PULSE_EVERY == 0 then
-				contents.pulse()
+			if tickCount % ANIMATE_EVERY == 0 then
+				contents.animate()
 			end
 			delayedTips.onTick()
 		end,

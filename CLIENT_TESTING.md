@@ -39,7 +39,10 @@ mark behaviour not yet verified in the client.
   as before (Dec 2026);
 - the plugin window's "Repeat sound every" slider, and the edit window's "Repeat
   sound until dismissed" tooltip showing its value. An edit window already open
-  keeps the value it opened with (Dec 2026).
+  keeps the value it opened with (Dec 2026);
+- the overlay's countdowns ticking over together, once a second, and a 30 s
+  timer's bar moving smoothly in between, with no slowdown with 8 timers
+  (Dec 2026).
 
 ## Not yet confirmed
 
@@ -48,6 +51,9 @@ mark behaviour not yet verified in the client.
   minute change, which needs the clock shown; with only chat access, nothing
   corrects it mid-session. Probably seconds at most.
 - **The row padding** and the "game clock hidden" notice line.
+- **Many timers** (a stress test): the bars are written every other tick
+  (src/ui/overlay/overlay.lua's ANIMATE_EVERY) as they move, so dozens of short
+  timers mean dozens of writes a tick. 8 showed no slowdown (Dec 2026).
 - **PrettyUI 1.4.0** (tagged 24 Nov 2026, in review; the client has 1.3.3). From
   its source: on the world map it hides every top-level component it built,
   including the panel, our drag layer, and the thin bar's X, and the overlay also

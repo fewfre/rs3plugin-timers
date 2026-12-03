@@ -54,14 +54,14 @@ ticks(60 * 50)
 -- a key press, a click (menu action) or the mouse moving: back to the full length
 r.row = function(name) for _, k in ipairs(PANEL.content.kids) do if k.kids then for _, c in ipairs(k.kids) do if c.content == name then return k end end end end end
 PROBE_SUBS.KeyDown[r.sub]({ gameKey = 1 }); logic()
-ticks(25)
+ticks(50) -- the next beat: running timers' countdowns change once a second
 r.time = function() local row = r.row("AFK logout"); for _, c in ipairs(row.kids) do if type(c.content) == "string" and c.content:find("%d:%d") then return c.content end end end
 assert(r.time() == "14:00" or r.time() == "13:59", "a key press: starts over: " .. tostring(r.time()))
 ticks(60 * 50)
-PROBE_SUBS.MiniMenuEntrySelected[r.sub]({ entry = {} }); logic(); ticks(25)
+PROBE_SUBS.MiniMenuEntrySelected[r.sub]({ entry = {} }); logic(); ticks(50)
 assert(r.time() == "14:00" or r.time() == "13:59", "a click: starts over: " .. tostring(r.time()))
 ticks(60 * 50)
-MOUSE.x = MOUSE.x + 3; logic(); ticks(25)
+MOUSE.x = MOUSE.x + 3; logic(); ticks(50)
 assert(r.time() == "14:00" or r.time() == "13:59", "the mouse moving: starts over: " .. tostring(r.time()))
 -- left alone it finishes, with its popup; activity then starts it over at once
 ticks(14 * 60 * 50 + 50)
@@ -150,10 +150,10 @@ ticks(60 * 50)
 -- activity alone, or a skill change without an XP gain (a boost), doesn't restart it
 MOUSE.x = MOUSE.x + 3; logic()
 PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 500, oldGameplayLevel = 10, newGameplayLevel = 12 }); logic()
-ticks(25)
+ticks(50)
 assert(r.time() == "01:00" or r.time() == "00:59", "no XP gained: keeps counting: " .. tostring(r.time()))
 PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 525, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
-ticks(25)
+ticks(50)
 assert(r.time() == "02:00" or r.time() == "01:59", "XP gained: starts over: " .. tostring(r.time()))
 -- left alone it finishes; XP then starts it over at once
 ticks(2 * 60 * 50 + 50)
@@ -185,7 +185,7 @@ PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 500, newXP = 600, oldGamepl
 ticks(25)
 assert(tostring(r.fletchTime()):find("^01:2"), "Attack XP: keeps counting: " .. tostring(r.fletchTime()))
 PROBE_SUBS.SkillTransmit[r.sub]({ skill = 9, oldXP = 500, newXP = 510, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
-ticks(25)
+ticks(50)
 assert(r.fletchTime() == "02:00" or r.fletchTime() == "01:59", "Fletching XP: starts over: " .. tostring(r.fletchTime()))
 -- the edit window shows it picked; saving starts it over; switched to Any skill,
 -- Attack XP restarts it too
@@ -224,7 +224,7 @@ assert(db["persistent-timers"][1].xpSkill == nil, "saved for any skill")
 assert(r.fletchTime() == "02:00", "saved: starts over: " .. tostring(r.fletchTime()))
 ticks(30 * 50)
 PROBE_SUBS.SkillTransmit[r.sub]({ skill = 0, oldXP = 600, newXP = 700, oldGameplayLevel = 10, newGameplayLevel = 10 }); logic()
-ticks(25)
+ticks(50)
 assert(r.fletchTime() == "02:00" or r.fletchTime() == "01:59", "any skill: Attack XP starts it over: " .. tostring(r.fletchTime()))
 PluginShutdown()
 print("OK: XP timer for one skill")

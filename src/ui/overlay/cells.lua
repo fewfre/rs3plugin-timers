@@ -9,7 +9,8 @@
 -- cell has none, takes the click itself (it opens the action menu), and has a
 -- tooltip with the details. src/ui/overlay/overlay.lua builds one per timer
 -- (build), places them for the panel's width (place: at build and after a resize),
--- and updates them in place (refresh, every 500 ms; pulse, a finished timer's fill).
+-- and updates them in place (refresh, every 500 ms; bar, a running timer's fill, and
+-- pulse, a finished one's, every couple of ticks).
 
 local Timers = require("src/timers")
 local Layout = require("src/ui/overlay/layout")
@@ -267,13 +268,27 @@ function M.place(cell, t, x, y, w, h)
 	end
 end
 
+-- Size the fill to `progress` (0 to 1) of the cell, writing it only when it changed
+-- by a whole pixel (bar() asks often).
+local function setFill(cell, progress)
+	local w, h = math.floor((cell.w or 0) * progress + 0.5), cell.h or ROW_H
+	if cell.fillW ~= w or cell.fillH ~= h then
+		cell.fill:SetSize(w, h)
+		cell.fillW, cell.fillH = w, h
+	end
+end
+
 -- Update timer `t`'s cell in place: name, countdown, progress fill, colours, the
--- pause/play button, the speaker, and a compact cell's tooltip.
-function M.refresh(cell, t, app)
+-- pause/play button, the speaker, and a compact cell's tooltip; with `keepTime`,
+-- all but the countdown and the tooltip.
+function M.refresh(cell, t, app, keepTime)
 	local paused = Timers.isPaused(t)
 	local done = t.remaining <= 0
 	local alerting = Timers.isAlerting(t) -- DONE or ALARM: its finished colours
-	local status = statusOf(t)
+	-- With `keepTime`, the countdown stays as last shown, so every timer's seconds
+	-- change on the same tick (src/ui/overlay/overlay.lua's TIME_EVERY).
+	local status = keepTime and cell.statusShown or statusOf(t)
+	cell.statusShown = status
 	local soundRepeating = app.isSoundRepeating(t)
 	-- Compact: the speaker while there's something to dismiss (its alarm keeps
 	-- playing, or ALARM); a pill shows it instead of its name, a row beside the
@@ -332,8 +347,7 @@ function M.refresh(cell, t, app)
 	cell.fill.rgba = alerting and doneFill(t, app) or paused and FILL_PAUSED or runningFill(t, app.settings)
 	-- (Not placed yet: no fill. build() places every cell before its first refresh.)
 	-- ALARM fills the bar, as DONE does, while its next round counts underneath.
-	local progress = alerting and 1 or Timers.progress(t)
-	cell.fill:SetSize(math.floor((cell.w or 0) * progress + 0.5), cell.h or ROW_H)
+	setFill(cell, alerting and 1 or Timers.progress(t))
 	if cell.time then
 		-- A card's countdown, while the speaker button shortens its line, cut
 		-- to fit ("DONE" always does; a repeating timer's time may not).
@@ -364,7 +378,7 @@ function M.refresh(cell, t, app)
 
 	-- Compact: the full name and the countdown in its tooltip, and while it
 	-- runs, when it ends (once the time is known).
-	if cell.tip then
+	if cell.tip and not keepTime then
 		local now = app.now()
 		local tipText = app.isSoundRepeating(t) and display .. ": sound playing, click to stop it"
 			or alerting and t.wentOff and display .. ": went off, click to dismiss"
@@ -376,6 +390,15 @@ function M.refresh(cell, t, app)
 			cell.tip:SetText(tipText)
 			cell.tipShown = tipText
 		end
+	end
+end
+
+-- A running timer's fill, as far as it has got: between refreshes, so a short
+-- timer's bar moves a pixel at a time rather than in half-second jumps. A long
+-- one's is written only when it moves a whole pixel.
+function M.bar(cell, t)
+	if not Timers.isAlerting(t) then
+		setFill(cell, Timers.progress(t))
 	end
 end
 

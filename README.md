@@ -34,6 +34,10 @@ went off, until dismissed) and its buttons:
   per line, else left and right (the menu stays open under the moved timer). A
   click elsewhere on the overlay closes it.
 
+The countdowns all tick over together, once a second, so the time shown can trail
+the real one by up to a second. The progress bars move smoothly between them, and
+when timers finish isn't affected.
+
 The header holds **+** (add a timer), the eye (hide the overlay) and the layout
 button, which opens a menu of the layouts and Compact. The plugin window can hide
 the header.
