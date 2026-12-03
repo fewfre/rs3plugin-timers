@@ -48,7 +48,7 @@ assert(iconX and iconX > (columnLabel.x or 0), "after the label's text")
 assert(PANEL.opts.maxWidth == nil, "no max width of our own (PrettyUI stops at the screen edge)")
 -- the header's layout icon: a menu of the two layouts, the current one greyed out, and Compact
 local layoutIcon = btn("LIST_LAYOUT")
-assert(layoutIcon and layoutIcon.tooltip.text:find("%- List") and layoutIcon.tooltip.text:find("Compact: Smaller"),
+assert(layoutIcon and layoutIcon.tooltip.text:find("%- List") and layoutIcon.tooltip.text:find("Compact: smaller"),
   "layout icon with the layouts and Compact in its tooltip")
 layoutIcon.action(); logic()
 assert(objs[MENU] and #MENU.added == 3 and MENU.added[1].label == "List" and MENU.added[1].disabled
@@ -350,7 +350,7 @@ fitBtn.fn(); logic()
 assert(db["persistent-timers-settings"].overlayWidth == 300, "hidden: nothing fitted")
 local showBox; for _, a in ipairs(VIEW.added) do if a.IsSelected and a.sel.overlay ~= nil then showBox = a end end
 showBox:click("overlay"); for _ = 1, 30 do logic() end -- shown, then the plugin window's refresh
-assert(not fitBtn.disabled and fitIcon.o.tooltip:find("^Size the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
+assert(not fitBtn.disabled and fitIcon.o.tooltip:find("^Sizes the overlay's width"), "shown: Auto-fit enabled again, the icon says what it does")
 PluginShutdown()
 
 -- too many timers for the game window: the overlay is as tall as the window and

@@ -8,9 +8,9 @@ local M = {}
 local TIME_NOTICES = {
 	checking = {
 		text = "Checking the time...",
-		tip = "Timers that were running wait for the time, to count the time you were away."
-			.. " The game clock gives only whole minutes, and right after a relog its reading may"
-			.. " be an old one, so they can wait until its minute next changes (up to a minute).",
+		tip = "Running timers wait for the current time, to count the time you were away. The game"
+			.. " clock gives only whole minutes and can be out of date just after logging in, so this"
+			.. " can take up to a minute.",
 		-- Added only while plugin.json offers chat access (app.chatOffered; DORMANT:
 		-- src/time/chat_clock.lua OFFERED).
 		chatTip = " With chat access allowed (Plugin Hub), the exact time comes from a chat line"
@@ -18,14 +18,14 @@ local TIME_NOTICES = {
 	},
 	unknown = {
 		text = "Time unknown: show the game clock",
-		tip = "Timers that were running can't count the time you were away until the plugin"
+		tip = "Running timers can't count the time you were away until the plugin"
 			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock).",
 	},
 	-- The same, while chat access isn't granted: it gives the time too (from a chat line).
 	-- Only while plugin.json offers it (DORMANT: src/time/chat_clock.lua OFFERED).
 	noChat = {
 		text = "Time unknown: show clock / allow chat",
-		tip = "Timers that were running can't count the time you were away until the plugin"
+		tip = "Running timers can't count the time you were away until the plugin"
 			.. " knows the time. Show the game clock (Settings > Interfaces > Game Clock), or"
 			.. " allow this plugin chat access in the Plugin Hub: it then reads the time from"
 			.. " a chat line it posts.",

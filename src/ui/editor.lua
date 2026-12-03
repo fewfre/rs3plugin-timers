@@ -246,8 +246,8 @@ function M.create(app)
 		end
 		local hoursField, minutesField, secondsField = addTimeRow(w, timer, alarm)
 		if alarm then
-			Hint.add(w, "Goes off at this time every day, or once a week on the day picked. The time is"
-				.. " UTC, the game's time: the daily reset is 00:00, and the weekly reset Wednesday 00:00.")
+			Hint.add(w, "Goes off at this time every day, or once a week on the day picked. Times are UTC,"
+				.. " the game's time: the daily reset is 00:00, the weekly reset Wednesday 00:00.")
 		end
 		if timer and timer.kind == "logout" then
 			-- A logout timer (the plugin window's "Add logout timer", src/triggers/activity.lua).
@@ -256,7 +256,7 @@ function M.create(app)
 			local current = logoutMinutes and ("Yours is currently " .. logoutMinutes .. " minutes.")
 				or "Yours couldn't be read right now."
 			Hint.add(w, "Starts over whenever you click, press a key, or move the mouse over the"
-				.. " game, so it finishes before the game's idle logout (5 to 15 minutes). "
+				.. " game, and finishes a minute before the game's idle logout (5 to 15 minutes). "
 				.. current)
 		end
 		-- An XP timer (the plugin window's "Add XP timer", src/triggers/xp.lua): the
@@ -264,7 +264,7 @@ function M.create(app)
 		local skillCombo ---@type PrettyUI.ComboBox?
 		if timer and timer.kind == "xp" then
 			Hint.add(w, "Starts over whenever you gain XP in the skill below (or any skill), so it"
-				.. " finishes once you have gone this long without any.")
+				.. " finishes once you've gone this long without any.")
 			w:AddText({ text = "Skill", marginTop = 4 })
 			local entries, selected = { { label = "Any skill", id = 0, order = 0 } }, 0
 			for i, skill in ipairs(Timers.SKILLS) do
@@ -312,9 +312,9 @@ function M.create(app)
 			{ text = "Repeat", value = "repeats", selected = alarm or (timer ~= nil and timer.repeats) },
 			alarm and ("An alarm always repeats: as soon as it goes off, it counts down to its next"
 					.. " time. One that went off while you were logged out goes off once at login.")
-				or ("Starts again as soon as it finishes (after its alarm and popup), so it never shows as"
-					.. " finished, unless 'Show until dismissed'. It keeps its rhythm: rounds that end while"
-					.. " you're logged out count, and it carries on in the one it would be in by now."),
+				or ("Starts again as soon as it finishes, after its alarm and popup, so it never shows as"
+					.. " finished (unless 'Show until dismissed' is on). It keeps its rhythm across logouts,"
+					.. " carrying on in whichever round it would be in by now."),
 			false, { onChange = greyForRepeat })
 		if repeatBox then
 			if alarm then
@@ -323,11 +323,10 @@ function M.create(app)
 			untilBox = InfoIcon.checkbox(w,
 				{ text = "Show until dismissed", value = "untilDismissed",
 					selected = timer ~= nil and timer.untilDismissed },
-				"Once it goes off, it shows ALARM in place of its countdown, in its finished colour (with"
-					.. " Pulse and the buff bar, if ticked). Dismiss it with its speaker button (or, compact,"
-					.. " by clicking the timer), its buff bar entry, its popup's X, or the speaker by the"
-					.. " plugin window's title; pausing, editing, or restarting it dismisses it too."
-					.. "<br>The timer still counts down while waiting to be dismissed.",
+				"Once it goes off, it shows ALARM in place of its countdown, in its finished colour,"
+					.. " until dismissed: click its speaker button (while compact, the timer), its buff bar entry,"
+					.. " its popup's X, or the speaker by the plugin window's title. Pausing, editing, or"
+					.. " restarting it also dismisses it. Its next round counts down meanwhile.",
 				false, { inline = true, onChange = greyForRepeat })
 		end
 		local notify = InfoIcon.checkbox(w,
@@ -336,20 +335,19 @@ function M.create(app)
 				.. " bar to move it, or place it with 'Show test popup' in the plugin window.")
 		pulse = InfoIcon.checkbox(w,
 			{ text = "Pulse when finished", value = "pulse", selected = timer ~= nil and timer.pulse },
-			"The timer's bar slowly brightens and dims (once every 2 seconds) until you restart it, or"
-				.. " with 'Show until dismissed', until it's dismissed; a bright finished colour dims a"
-				.. " little instead. Every pulsing timer keeps in step.")
+			"Once finished, the timer's bar slowly brightens and dims (every 2 seconds) until you"
+				.. " restart it (or, with 'Show until dismissed', dismiss it). A bright finished colour"
+				.. " dims a little instead. All pulsing timers pulse in step.")
 		-- The game's buff bar or debuff bar, chosen on the same row, after the info
 		-- icon, and only shown while it's ticked (on its own row it would leave a gap:
 		-- PrettyUI's flow can't take a row out).
 		local buffKind = timer and timer.buffBar
 		buffBox = InfoIcon.checkbox(w,
 			{ text = "Show in buff bar", value = "buff", selected = buffKind ~= nil },
-			"When the timer finishes, puts a timer icon labelled DONE in the game's buff bar or"
-				.. " debuff bar until you restart it (with 'Show until dismissed', until it's"
-				.. " dismissed), with the timer's name in the icon's tooltip. A buff's border is the"
-				.. " timer's finished colour; a debuff's is always red. With 'Pulse when finished', the"
-				.. " icon's background pulses too.",
+			"When the timer finishes, puts an entry in the game's buff or debuff bar, with the"
+				.. " timer's name in its tooltip, until you restart it (or, with 'Show until dismissed',"
+				.. " dismiss it). A buff's border is the timer's finished colour; a debuff's is always"
+				.. " red. With 'Pulse when finished', the icon pulses too.",
 			true,
 			{
 				-- Runs as PrettyUI: upvalues only.
@@ -408,12 +406,11 @@ function M.create(app)
 		local repeatSoundBox = InfoIcon.checkbox(w,
 			{ text = "Repeat sound until dismissed", value = "repeatSound",
 				selected = timer ~= nil and timer.repeatSound },
-			"Once it finishes, the alarm plays again every " .. app.settings.repeatSoundSeconds .. " seconds (set"
-				.. " in the plugin window's Audio section) until you"
-				.. " restart, pause, edit, or delete the timer, click its speaker button (or, compact, the"
-				.. " timer) or its buff bar entry, close its popup, or click the speaker by the plugin"
-				.. " window's title. A logout or XP timer also stops it by starting over. It stops at"
-				.. " logout.",
+			"Once it finishes, the alarm plays again every " .. app.settings.repeatSoundSeconds
+				.. " seconds (set in the plugin window's Audio section) until dismissed: restart, pause,"
+				.. " edit, or delete the timer, or click its speaker button (while compact, the timer), its"
+				.. " buff bar entry, its popup's X, or the speaker by the plugin window's title. A logout"
+				.. " or XP timer also stops it by starting over, and it stops when you log out.",
 			true)
 		-- Bar colours, while running and once finished; Default puts both back to the
 		-- defaults (the plugin window's, else the built-in ones). Each picker opens its

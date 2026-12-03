@@ -104,7 +104,8 @@ function M.create(host)
 			end),
 			-- The layout choice, as in the plugin window: a menu of them under the icon.
 			layoutBtn = host.button(content, LAYOUTS[layoutName].base == "list" and "LIST_LAYOUT" or "GRID_LAYOUT",
-				"Layout<br>" .. Layout.LAYOUT_TIP .. "<br>- Compact: " .. Layout.COMPACT_TIP, function()
+				"Layout<br>" .. Layout.LAYOUT_TIP .. "<br>- Compact: "
+					.. Layout.COMPACT_TIP:gsub("^%u", string.lower), function()
 					host.toggleLayoutMenu()
 				end, true),
 		}

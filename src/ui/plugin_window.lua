@@ -42,14 +42,14 @@ end
 -- each on its own row with an info icon saying what it does, pros and cons.
 local AUDIO_CHOICES = {
 	{ key = "game", label = "Game volume",
-		tip = "Alarms play like the game's own sound effects: the game's Sound Effects volume sets"
-			.. " how loud they are, and muting the game's sound silences them. The default." },
+		tip = "The default. Alarms play like the game's own sound effects: its Sound Effects volume"
+			.. " sets how loud they are, and muting the game silences them." },
 	{ key = "full", label = "Full volume",
-		tip = "Alarms play at the game's master volume, past its Sound Effects volume and its mute:"
-			.. " as loud as they get, and heard even with the game's sound muted. No volume control of its own." },
+		tip = "Alarms play at the game's master volume, ignoring its Sound Effects volume and mute:"
+			.. " as loud as they get, even with the game muted. No volume control of its own." },
 	{ key = "custom", label = "Custom volume",
-		tip = "Alarms play at the volume set below, past the game's Sound Effects volume and its mute."
-			.. " Even at 100% they're a little quieter than Full volume.<br><br>To do this, the plugin uses"
+		tip = "Alarms play at the volume set below, ignoring the game's Sound Effects volume and"
+			.. " mute. Even at 100% they're a little quieter than Full volume.<br><br>To do this, the plugin uses"
 			.. " the game's login screen music volume while it runs (only the login screen plays that"
 			.. " music). Your own setting is put back when you log out, close the game, or pick another"
 			.. " choice." },
@@ -162,10 +162,10 @@ function M.create(app)
 	-- Descriptions under the controls (src/ui/common/hint.lua).
 	local addHint = Hint.add
 
-	local FIT_TIP = "Size the overlay's width to its timers.<br>List: one column per timer, up"
-		.. " to Max columns, each wide enough for the longest name in full. Wider than the"
-		.. " screen, it stops at the screen's edge, and long names may be cut.<br>Cards: all on"
-		.. " one line, or, if that's wider than the screen, over the fewest lines that fit."
+	local FIT_TIP = "Sizes the overlay's width to its timers.<br>List: one column per timer, up"
+		.. " to Max columns, each wide enough for the longest name. If that's wider than the"
+		.. " screen, it stops at the edge, and long names may be cut.<br>Cards: all on one"
+		.. " line, or over the fewest lines that fit the screen."
 	local FIT_TIP_DISABLED = "Disabled while the overlay is hidden: show it with the \"Show timers overlay\" checkbox above."
 	-- Greyed out while the overlay isn't shown (it measures the overlay as built). A
 	-- disabled button shows no tooltip, so the info icon beside it says why.
@@ -389,7 +389,7 @@ function M.create(app)
 				remount()
 			end))
 			InfoIcon.add(v, "A timer that starts over whenever you gain XP (in any skill, or one you pick),"
-				.. " and finishes once you have gone its length without any, say when AFK skilling stops.",
+				.. " and finishes once you've gone its length without any: when AFK skilling stops, say.",
 				InfoIcon.BUTTON_ROW)
 		end
 		-- With the time from the PC's clock (src/time/sync.lua), neither chat access
@@ -436,9 +436,9 @@ function M.create(app)
 			actions.setOverlayHeader,
 			"The TIMERS title with the add, layout, and hide buttons. Without it, use this"
 				.. " window for those; while the game's interface is unlocked, a thin bar along"
-				.. " the overlay's top drags it, and its X hides it.<br><br>Alt-drag moves the"
-				.. " overlay even while the game's interface is locked, so you can place it again"
-				.. " after its height changes.", true)
+				.. " the overlay's top drags it, and its X hides it.<br><br>Locking the interface"
+				.. " hides that bar, changing the overlay's height; Alt-drag moves it even while"
+				.. " locked, so you can put it back in place.", true)
 		-- What each layout is: on an info icon after the label. The layouts side by
 		-- side under it, then Compact (either layout, smaller).
 		-- A smaller gap before the icon than the flow's 8 (PrettyUI already adds 4
@@ -461,10 +461,9 @@ function M.create(app)
 			actions.setOverlayCompact, Layout.COMPACT_TIP, true)
 		-- The list's columns. Applied as the slider moves (the overlay rebuilds),
 		-- saved once it stops.
-		local columnHelp = "List only. Timers fill each line left to right, then the next, and the columns share"
-			.. " the overlay's width, never more of them than timers. While the overlay is too narrow for"
-			.. " them all, fewer show; widen it"
-			.. " to see the rest."
+		local columnHelp = "List only. Timers fill each line left to right, and the columns share the"
+			.. " overlay's width (never more columns than timers). If the overlay is too narrow for"
+			.. " them all, fewer columns show; widen it for more."
 		-- The label, with the game's info icon just after its text: hover the icon for
 		-- what the slider does. Not on the slider itself: its tooltip only shows in
 		-- the gaps between its parts, which take the hover themselves.
@@ -506,9 +505,9 @@ function M.create(app)
 		-- How it looks, then how it's sized: just above the hint on moving and resizing it.
 		borderToggle = toggle("Show overlay border", "border", app.settings.overlayBorder ~= false,
 			actions.setOverlayBorder,
-			"Off: The overlay's frame is hidden. It shows faintly while the game's interface is"
-				.. " unlocked, or while you hold Alt over the overlay, with the background at least"
-				.. " 50% opaque, so you can see its edges to move or resize it.")
+			"Off: Hides the overlay's frame. It shows faintly, with the background at least 50%"
+				.. " opaque, while the game's interface is unlocked or you hold Alt over the overlay,"
+				.. " so you can find its edges to move or resize it.")
 		heightToggle = toggle("Manual overlay height", "height", app.settings.overlayManualHeight == true,
 			actions.setOverlayManualHeight,
 			"On: Drag the overlay's top or bottom edge to set its height.<br>Off: It fits"
@@ -635,7 +634,7 @@ function M.create(app)
 				donePicker:SetValue(Colour.rgba(Colour.DEFAULT_DONE), false)
 			end
 		end))
-		addHint(v, "The bar colours timers use, unless overwritten in a timer's edit window. Reset puts back the blue and amber.")
+		addHint(v, "The bar colours timers use unless they set their own in their edit window. Reset puts back the blue and amber.")
 
 		if dev.isDevPlugin() then
 			v:AddTitle("Dev")
