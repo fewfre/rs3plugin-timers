@@ -1,7 +1,8 @@
 -- src/settings_actions.lua — The actions that change the settings (app.settings,
 -- src/settings.lua's rules): the plugin window's controls, and the overlay's own
 -- (hide, layout, its size, and place). Each saves the settings and brings the overlay,
--- the popup, and the plugin window in line. The timers' actions are main.lua's.
+-- the popup, and the plugin window in line. The timers' actions are in
+-- src/timer_actions.lua.
 
 local Timers = require("src/timers") -- cleanColour
 local Settings = require("src/settings")

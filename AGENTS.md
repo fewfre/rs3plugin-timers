@@ -29,7 +29,7 @@ README.md; how to run it, and every file, in DEVELOPMENT.md.
 ## Conventions
 - `src/timers.lua`, `src/settings.lua`, `src/time/clock.lua` and `src/ui/colour.lua` make no
   API calls, so the specs run on plain Lua; PersistentDB is only touched in `src/store.lua`.
-  State changes go through the actions: the timers' in `main.lua`, the settings'
+  State changes go through the actions: the timers' in `src/timer_actions.lua`, the settings'
   (`app.settings`) in `src/settings_actions.lua`.
 - `src/` is grouped by feature: `time/` (the clock and its sources; `sync.lua` reads them,
   and main.lua does what the timers do with the time), `triggers/` (what restarts timers),

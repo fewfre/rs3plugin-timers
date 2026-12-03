@@ -392,8 +392,8 @@ function M.create(app)
 				.. " be shown (Settings > Interfaces > Game Clock).")
 			or ("Timers keep counting while you are logged out. To catch up after a login, the game"
 				.. " clock must be shown (Settings > Interfaces > Game Clock)."))
-		-- Every timer at once (main.lua's bulk actions): one row of the overlay's icons
-		-- after a label, each with its tooltip (none while greyed out).
+		-- Every timer at once (src/timer_actions.lua's bulk actions): one row of the
+		-- overlay's icons after a label, each with its tooltip (none while greyed out).
 		-- The row lines up and fits (seen in the client, Dec 2026).
 		v:AddText({ text = "All timers:", columnGap = 4 })
 		local function bulk(sprite, tip, action, applies)

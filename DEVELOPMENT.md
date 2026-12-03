@@ -67,10 +67,11 @@ is zipped, by `tools/package.py`. The folder:
 ```
 persistent-timers/
   plugin.json            # manifest: name, version, contact, ribbon icon, PrettyUI dependency
-  main.lua               # entry: wiring, the timers' actions, Event.Logic loop, PluginShutdown
+  main.lua               # entry: wiring, what the timers do with the time, Event.Logic loop, PluginShutdown
   src/
     timers.lua           # pure model: tick/pause/restart, edit rules, formatting, parsing
     settings.lua         # pure: the settings' defaults and what's valid
+    timer_actions.lua    # the actions that change the timers, a timer finishing, dismissing
     settings_actions.lua # the actions that change the settings
     store.lua            # PersistentDB: timer list + settings
     dev.lua              # dev plugins: detection, console logging, Crash client
@@ -120,8 +121,8 @@ persistent-timers/
 The split follows [Chore Tracker](https://github.com/UberMouse/rsplugins): a
 pure core (`timers.lua`, `settings.lua`, `time/clock.lua`, `ui/colour.lua`) with
 no API calls, tested on plain Lua, and a thin shell of client-facing modules.
-Every state change goes through an action: the timers' in `main.lua`, the
-settings' in `src/settings_actions.lua`.
+Every state change goes through an action: the timers' in `src/timer_actions.lua`,
+the settings' in `src/settings_actions.lua`.
 
 ## How it works
 
@@ -137,7 +138,7 @@ settings' in `src/settings_actions.lua`.
   then only when one was due, so `Timers.settle` can tell it went off while away.
   The sandbox can't give the player's time zone, so they're UTC only.
 - **Show until dismissed**: a repeating timer (or alarm) with `untilDismissed` that
-  goes off is `wentOff` (saved) until dismissed (main.lua's `dismiss`: the ways that
+  goes off is `wentOff` (saved) until dismissed (src/timer_actions.lua's `dismiss`: the ways that
   stop a repeated sound), and meanwhile shows ALARM, pulses, and shows in the buff
   bar as a finished timer does (`Timers.isAlerting`).
 - **The PC's clock**: the sandbox has no `os.time`, but Lua 5.4's

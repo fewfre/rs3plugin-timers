@@ -118,7 +118,8 @@ end
 -- week on its day: a repeating timer a day or a week long, placed to end then
 -- (Timers.align). Its rounds then keep step as any repeating timer's do, across
 -- logouts too. It can't be restarted: it follows the clock. Paused, it's off (it
--- doesn't go off); resumed, it's placed at its next time again (main.lua).
+-- doesn't go off); resumed, it's placed at its next time again
+-- (src/timer_actions.lua).
 
 Timers.DAY, Timers.WEEK = 24 * HOUR, 7 * 24 * HOUR
 
@@ -352,7 +353,7 @@ end
 -- Showing that it went off (DONE or ALARM; its pulse and buff bar entry): finished,
 -- or a repeating timer (or alarm) with "Show until dismissed" that went off and isn't
 -- dismissed yet (`wentOff`), while its next round already counts. Not while it
--- waits for the time (loaded, it shows WAITING until settled). main.lua's
+-- waits for the time (loaded, it shows WAITING until settled). src/timer_actions.lua's
 -- dismiss() and its callers are what clear `wentOff`.
 function Timers.isAlerting(t)
 	return not Timers.isWaiting(t) and (t.remaining <= 0 or t.wentOff == true)
@@ -387,20 +388,25 @@ function Timers.anyRestartOn(list, trigger)
 	return false
 end
 
+-- `timer`'s place in `list`, nil if it isn't there.
+function Timers.indexOf(list, timer)
+	for i, t in ipairs(list) do
+		if t == timer then
+			return i
+		end
+	end
+end
+
 -- Move `timer` one place up (delta -1) or down (+1) in `list`, in place.
 -- Returns true if it moved (false at either end, or if it isn't in the list).
 function Timers.move(list, timer, delta)
-	for i, t in ipairs(list) do
-		if t == timer then
-			local j = i + delta
-			if j < 1 or j > #list then
-				return false
-			end
-			list[i], list[j] = list[j], list[i]
-			return true
-		end
+	local i = Timers.indexOf(list, timer)
+	local j = i and i + delta
+	if not j or j < 1 or j > #list then
+		return false
 	end
-	return false
+	list[i], list[j] = list[j], list[i]
+	return true
 end
 
 -- Apply an editor save to a timer. fields = { name, length, notify, pulse,

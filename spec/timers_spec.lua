@@ -179,6 +179,8 @@ eq(T.move(list, c, 1), false, "move: already last")
 eq(T.move(list, a, 1), true, "move: down")
 ok_(list[2] == c and list[3] == a, "move: swapped with the one below")
 eq(T.move(list, T.new("z", 60), 1), false, "move: not in the list")
+eq(T.indexOf(list, c), 2, "indexOf")
+eq(T.indexOf(list, T.new("z", 60)), nil, "indexOf: not in the list")
 
 -- normalise stored data
 local n = T.normalise({ { name = "a", length = 60, remaining = 999 }, "junk", { length = "120" } })
